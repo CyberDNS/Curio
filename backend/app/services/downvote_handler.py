@@ -1,8 +1,8 @@
 from sqlalchemy.orm import Session
 from typing import List, Optional, Tuple
 from app.models.article import Article
-from openai import AsyncOpenAI
 from app.core.config import settings
+from app.services.llm_client import create_chat_client
 import numpy as np
 import json
 import logging
@@ -23,7 +23,7 @@ class DownvoteHandler:
     def __init__(self, db: Session, user_id: int):
         self.db = db
         self.user_id = user_id
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        self.client = create_chat_client()
         self._prototypes: Optional[List[np.ndarray]] = None
         self._downvote_count: int = 0
 
@@ -45,6 +45,9 @@ class DownvoteHandler:
 
         Uses k-means clustering to find representative vectors, reducing
         memory footprint and comparison cost from O(N) to O(k) where k ≈ 10.
+
+        Embeddings of different lengths (left over from another embedding model)
+        cannot be compared, so each length gets its own prototypes.
         """
         downvoted = self._load_downvoted_articles()
         self._downvote_count = len(downvoted)
@@ -68,6 +71,19 @@ class DownvoteHandler:
         if not embeddings:
             return []
 
+        embeddings_by_length = {}
+        for embedding in embeddings:
+            embeddings_by_length.setdefault(len(embedding), []).append(embedding)
+
+        prototypes = []
+        for group in embeddings_by_length.values():
+            prototypes.extend(self._cluster_embeddings(group, max_prototypes))
+        return prototypes
+
+    def _cluster_embeddings(
+        self, embeddings: List[List[float]], max_prototypes: int
+    ) -> List[np.ndarray]:
+        """Reduce embeddings of the same length to at most max_prototypes vectors."""
         embeddings_array = np.array(embeddings)
 
         # If we have fewer articles than max_prototypes, use all as prototypes
@@ -141,8 +157,12 @@ class DownvoteHandler:
         similarities = [
             self.cosine_similarity(article_embedding, prototype)
             for prototype in prototypes
+            if prototype.shape == article_embedding.shape
         ]
-        max_similarity = max(similarities) if similarities else 0.0
+        if not similarities:
+            # All downvoted articles were embedded with another model
+            return None, None
+        max_similarity = max(similarities)
 
         # Find the actual most similar downvoted article for reference
         # (We compare to prototypes for performance, but return actual article for context)
@@ -156,6 +176,8 @@ class DownvoteHandler:
         for downvoted in downvoted_articles[:20]:  # Check top 20 for performance
             try:
                 downvoted_embedding = np.array(json.loads(downvoted.title_embedding))
+                if downvoted_embedding.shape != article_embedding.shape:
+                    continue
                 similarity = self.cosine_similarity(
                     article_embedding, downvoted_embedding
                 )

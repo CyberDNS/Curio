@@ -1,5 +1,5 @@
 """
-Duplicate detection service using OpenAI embeddings and cosine similarity.
+Duplicate detection service using embeddings and cosine similarity.
 
 Embeddings are generated from the combination of article title and LLM summary,
 providing better semantic matching than title-only comparison. This helps catch:
@@ -14,9 +14,9 @@ from typing import List, Optional, Tuple
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
-import openai
 from app.models.article import Article
 from app.core.config import settings
+from app.services.llm_client import create_embedding_client
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ class DuplicateDetector:
 
     def __init__(self, db: Session):
         self.db = db
-        self.client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
+        self.client = create_embedding_client()
         self.embedding_model = settings.EMBEDDING_MODEL
         self.similarity_threshold = settings.DUPLICATE_SIMILARITY_THRESHOLD
 
@@ -60,7 +60,7 @@ class DuplicateDetector:
 
     def generate_embedding(self, text: str) -> Optional[List[float]]:
         """
-        Generate embedding for a text using OpenAI API.
+        Generate embedding for a text using the configured embedding provider.
 
         Args:
             text: Text to generate embedding for (title + summary)
@@ -240,6 +240,10 @@ class DuplicateDetector:
         Returns:
             The original article if this is a duplicate, None otherwise
         """
+        if not self.embedding_model:
+            logger.debug("Embeddings are turned off, skipping duplicate detection")
+            return None
+
         # Generate embedding if not present
         # Note: We use title_embedding field but it now stores title+summary embedding
         if article.title_embedding is None or (
