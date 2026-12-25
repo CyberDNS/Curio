@@ -201,14 +201,32 @@ Go to **Settings → Categories** to organize your feeds:
 
 ### Environment Variables
 
-| Variable             | Required | Default               | Description                                 |
-| -------------------- | -------- | --------------------- | ------------------------------------------- |
-| `OPENAI_API_KEY`     | Yes      | -                     | Your OpenAI API key                         |
-| `SECRET_KEY`         | Yes      | -                     | Random string for JWT tokens (min 32 chars) |
-| `POSTGRES_PASSWORD`  | Yes      | -                     | Database password                           |
-| `DEV_MODE`           | No       | `false`               | Set to `true` for single-user mode          |
-| `LLM_MODEL`          | No       | `gpt-4-turbo-preview` | OpenAI model to use                         |
-| `RSS_FETCH_INTERVAL` | No       | `60`                  | Minutes between automatic feed updates      |
+| Variable             | Required | Default                  | Description                                 |
+| -------------------- | -------- | ------------------------ | ------------------------------------------- |
+| `OPENAI_API_KEY`     | Yes      | -                        | API key of your LLM provider                |
+| `OPENAI_BASE_URL`    | No       | OpenAI                   | URL of another OpenAI-compatible API        |
+| `LLM_MODEL`          | No       | `gpt-5-nano`             | Model to use                                |
+| `EMBEDDING_MODEL`    | No       | `text-embedding-3-small` | Embedding model; empty turns embeddings off |
+| `EMBEDDING_BASE_URL` | No       | `OPENAI_BASE_URL`        | Separate API URL for embeddings             |
+| `EMBEDDING_API_KEY`  | No       | `OPENAI_API_KEY`         | Separate API key for embeddings             |
+| `SECRET_KEY`         | Yes      | -                        | Random string for JWT tokens (min 32 chars) |
+| `POSTGRES_PASSWORD`  | Yes      | -                        | Database password                           |
+| `DEV_MODE`           | No       | `false`                  | Set to `true` for single-user mode          |
+| `RSS_FETCH_INTERVAL` | No       | `60`                     | Minutes between automatic feed updates      |
+
+### Using Another LLM Provider
+
+Curio works with OpenAI-compatible APIs whose model supports JSON output. For example, DeepSeek for the articles and OpenAI for the embeddings:
+
+```
+OPENAI_BASE_URL=https://api.deepseek.com
+OPENAI_API_KEY=your-deepseek-key
+LLM_MODEL=deepseek-flash
+EMBEDDING_BASE_URL=https://api.openai.com/v1
+EMBEDDING_API_KEY=your-openai-key
+```
+
+Duplicate detection and downvote filtering need embeddings. If you have no provider for them, set `EMBEDDING_MODEL=` (empty) to turn both off.
 
 ### Customizing Your Newspaper
 

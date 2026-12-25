@@ -94,9 +94,10 @@ Please select articles that match these interests and provide concise summaries.
       <div className="border border-yellow-200 bg-yellow-50 p-4">
         <h4 className="font-semibold text-yellow-900 mb-2">Note</h4>
         <p className="text-sm text-yellow-800">
-          AI processing uses OpenAI's API. Make sure you have configured your
-          API key in the backend environment variables. Processing large numbers
-          of articles may incur API costs.
+          AI processing uses OpenAI's API, or the OpenAI-compatible provider set
+          in the backend environment variables. Make sure you have configured
+          your API key there. Processing large numbers of articles may incur API
+          costs.
         </p>
       </div>
     </div>

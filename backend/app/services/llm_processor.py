@@ -1,4 +1,3 @@
-from openai import AsyncOpenAI
 from typing import List, Dict, Optional
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
@@ -8,6 +7,7 @@ from app.models.settings import UserSettings
 from app.core.config import settings
 from app.services.duplicate_detector import DuplicateDetector
 from app.services.downvote_handler import DownvoteHandler
+from app.services.llm_client import create_chat_client
 from app.services.rate_limiter import (
     TokenBucketRateLimiter,
     estimate_request_tokens,
@@ -56,7 +56,7 @@ async def _get_article_lock(article_id: int) -> asyncio.Lock:
 class LLMProcessor:
     def __init__(self, db: Session):
         self.db = db
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        self.client = create_chat_client()
         self.duplicate_detector = DuplicateDetector(db)
         # Use shared instances to coordinate across parallel requests
         self.rate_limiter = _get_shared_rate_limiter()

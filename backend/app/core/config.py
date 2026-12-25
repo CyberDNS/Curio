@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     # LLM
     OPENAI_API_KEY: str
+    OPENAI_BASE_URL: Optional[str] = None  # OpenAI-compatible API (default: OpenAI)
     LLM_MODEL: str = "gpt-5-nano"
 
     # LLM Rate Limiting & Parallelization
@@ -26,7 +27,10 @@ class Settings(BaseSettings):
     LLM_MAX_INPUT_TOKENS: int = 2000  # Max tokens to send per request
 
     # Embeddings for duplicate detection
+    # An empty EMBEDDING_MODEL turns off duplicate detection and downvote filtering
     EMBEDDING_MODEL: str = "text-embedding-3-small"
+    EMBEDDING_BASE_URL: Optional[str] = None  # Default: same as OPENAI_BASE_URL
+    EMBEDDING_API_KEY: Optional[str] = None  # Default: same as OPENAI_API_KEY
     DUPLICATE_SIMILARITY_THRESHOLD: float = 0.85
 
     # Downvote filtering
