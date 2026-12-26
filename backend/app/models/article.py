@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import relationship
@@ -22,6 +23,8 @@ class Article(Base):
     __table_args__ = (
         Index("ix_articles_user_published", "user_id", "published_date"),
         Index("ix_articles_user_category", "user_id", "category_id"),
+        # Every user has their own copy of an article, once per link
+        UniqueConstraint("user_id", "link", name="uq_articles_user_link"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -35,7 +38,7 @@ class Article(Base):
 
     # Original article data from RSS
     title = Column(String, nullable=False)
-    link = Column(String, unique=True, nullable=False, index=True)
+    link = Column(String, nullable=False, index=True)
     description = Column(Text)
     content = Column(Text)
     author = Column(String)
