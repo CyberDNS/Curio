@@ -81,12 +81,12 @@ class TestClients:
 
 @pytest.mark.unit
 class TestEmbeddingsOff:
-    def test_no_embedding_request(self, monkeypatch, db_session, test_article):
+    async def test_no_embedding_request(self, monkeypatch, db_session, test_article):
         monkeypatch.setattr(settings, "EMBEDDING_MODEL", "")
         detector = DuplicateDetector(db_session)
 
         with patch.object(detector, "generate_embedding") as generate:
-            assert detector.process_article_for_duplicates(test_article) is None
+            assert await detector.process_article_for_duplicates(test_article) is None
 
         generate.assert_not_called()
         assert test_article.title_embedding is None
@@ -98,7 +98,7 @@ class TestChangedEmbeddingModel:
 
     @staticmethod
     def _downvote(db_session, articles, embeddings):
-        for article, embedding in zip(articles, embeddings):
+        for article, embedding in zip(articles, embeddings, strict=True):
             article.user_vote = -1
             article.title_embedding = json.dumps(embedding)
         db_session.commit()

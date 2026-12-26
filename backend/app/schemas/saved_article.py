@@ -1,6 +1,7 @@
-from pydantic import BaseModel, field_validator
 from datetime import datetime
-from typing import Optional, List
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
 from .article import Article
 
 
@@ -29,8 +30,7 @@ class Tag(TagBase):
     user_id: int
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SavedArticleBase(BaseModel):
@@ -38,21 +38,20 @@ class SavedArticleBase(BaseModel):
 
 
 class SavedArticleCreate(SavedArticleBase):
-    tag_names: Optional[List[str]] = []  # List of tag names to associate
+    tag_names: list[str] | None = []  # List of tag names to associate
 
 
 class SavedArticleUpdateTags(BaseModel):
-    tag_names: List[str]  # Replace all tags with this list
+    tag_names: list[str]  # Replace all tags with this list
 
 
 class SavedArticle(SavedArticleBase):
     id: int
     user_id: int
     saved_at: datetime
-    tags: List[Tag] = []
+    tags: list[Tag] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SavedArticleWithArticle(SavedArticle):
@@ -60,5 +59,4 @@ class SavedArticleWithArticle(SavedArticle):
 
     article: Article
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

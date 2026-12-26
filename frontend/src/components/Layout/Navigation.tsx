@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getCategories, getUnreadCounts } from "../../services/api";
 import {
@@ -31,7 +31,9 @@ function UnreadDot({
 
 export default function Navigation() {
   const location = useLocation();
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  // The page the More menu was opened on, so that it closes when the route changes
+  const [menuOpenedAt, setMenuOpenedAt] = useState<string | null>(null);
+  const showMoreMenu = menuOpenedAt === location.pathname;
   const [visibleCount, setVisibleCount] = useState<number | null>(null); // null = show all
 
   const moreMenuRef = useRef<HTMLLIElement>(null);
@@ -94,7 +96,7 @@ export default function Navigation() {
     const moreButtonWidth = 100;
 
     const fixedWidth = todayWidth + allWidth + savedWidth;
-    let availableWidth = containerWidth - fixedWidth;
+    const availableWidth = containerWidth - fixedWidth;
 
     // Measure each category and count how many fit
     let count = 0;
@@ -174,17 +176,12 @@ export default function Navigation() {
         moreMenuRef.current &&
         !moreMenuRef.current.contains(event.target as Node)
       ) {
-        setShowMoreMenu(false);
+        setMenuOpenedAt(null);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  // Close menu on route change
-  useEffect(() => {
-    setShowMoreMenu(false);
-  }, [location.pathname]);
 
   const navLinkClass = (active: boolean) =>
     `flex items-center gap-2 px-4 py-3 text-sm font-semibold uppercase tracking-wider whitespace-nowrap border-b-2 transition-colors ${
@@ -236,9 +233,9 @@ export default function Navigation() {
 
         <ul ref={navRef} className="flex">
           {/* Today - always visible */}
-          <li className="flex-shrink-0">
+          <li className="shrink-0">
             <Link to="/" className={navLinkClass(isActive("/"))}>
-              <Home className="w-4 h-4 flex-shrink-0" />
+              <Home className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Today</span>
               <UnreadDot count={unreadCounts.today || 0} />
             </Link>
@@ -248,7 +245,7 @@ export default function Navigation() {
           {visibleCategories.map((category) => (
             <li
               key={category.id}
-              className="flex-shrink-0"
+              className="shrink-0"
               ref={(el) => {
                 if (el) categoryRefs.current.set(category.id, el);
                 else categoryRefs.current.delete(category.id);
@@ -266,15 +263,17 @@ export default function Navigation() {
 
           {/* More dropdown for overflow categories */}
           {overflowCategories.length > 0 && (
-            <li className="relative flex-shrink-0" ref={moreMenuRef}>
+            <li className="relative shrink-0" ref={moreMenuRef}>
               <button
-                onClick={() => setShowMoreMenu(!showMoreMenu)}
+                onClick={() =>
+                  setMenuOpenedAt(showMoreMenu ? null : location.pathname)
+                }
                 className={navLinkClass(!!activeOverflowCategory)}
               >
                 <span>More</span>
                 <UnreadDot count={overflowUnreadCount} />
                 <ChevronDown
-                  className={`w-3 h-3 transition-transform flex-shrink-0 ${
+                  className={`w-3 h-3 transition-transform shrink-0 ${
                     showMoreMenu ? "rotate-180" : ""
                   }`}
                 />
@@ -306,10 +305,10 @@ export default function Navigation() {
           )}
 
           {/* Spacer to push All and Saved to the right */}
-          <li className="flex-grow"></li>
+          <li className="grow"></li>
 
           {/* All - always visible, pinned to right */}
-          <li className="flex-shrink-0">
+          <li className="shrink-0">
             <Link to="/all" className={navLinkClass(isActive("/all"))}>
               <List className="w-4 h-4" />
               <span className="hidden sm:inline">All</span>
@@ -317,7 +316,7 @@ export default function Navigation() {
           </li>
 
           {/* Saved - always visible, pinned to right */}
-          <li className="flex-shrink-0">
+          <li className="shrink-0">
             <Link to="/saved" className={navLinkClass(isActive("/saved"))}>
               <Bookmark className="w-4 h-4" />
               <span className="hidden sm:inline">Saved</span>

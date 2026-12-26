@@ -62,14 +62,14 @@ export default function ArticleMeta({
 
       {/* Category */}
       {config.category && categoryName && (
-        <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-xs">
+        <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded-sm text-xs">
           {categoryName}
         </span>
       )}
 
       {/* Unread Badge */}
       {config.unreadBadge && !article.is_read && (
-        <span className="bg-blue-500 text-white px-2 py-0.5 rounded text-xs">
+        <span className="bg-blue-500 text-white px-2 py-0.5 rounded-sm text-xs">
           UNREAD
         </span>
       )}

@@ -1,14 +1,15 @@
-from fastapi import Depends, HTTPException, status, Request
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import jwt, JWTError
-from sqlalchemy.orm import Session
-from app.core.database import get_db
-from app.core.config import settings
-from app.models.user import User
-from typing import Optional, Tuple
-from datetime import datetime, timedelta, timezone
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60  # 1 hour (reduced from 7 days for security)
 REFRESH_TOKEN_EXPIRE_DAYS = 7  # 7 days for refresh tokens
 
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     """
     Create a JWT access token.
 
@@ -38,17 +39,15 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 
     # Use timezone-aware datetime
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = datetime.now(UTC) + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(
-            minutes=ACCESS_TOKEN_EXPIRE_MINUTES
-        )
+        expire = datetime.now(UTC) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
     # Add standard JWT claims
     to_encode.update(
         {
             "exp": expire,
-            "iat": datetime.now(timezone.utc),
+            "iat": datetime.now(UTC),
             "jti": str(uuid.uuid4()),  # JWT ID for tracking
             "type": "access",
         }
@@ -72,12 +71,12 @@ def create_refresh_token(data: dict) -> str:
     if "sub" in to_encode:
         to_encode["sub"] = str(to_encode["sub"])
 
-    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    expire = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
 
     to_encode.update(
         {
             "exp": expire,
-            "iat": datetime.now(timezone.utc),
+            "iat": datetime.now(UTC),
             "jti": str(uuid.uuid4()),
             "type": "refresh",
         }
@@ -87,7 +86,7 @@ def create_refresh_token(data: dict) -> str:
     return encoded_jwt
 
 
-def create_token_pair(user_id: int) -> Tuple[str, str]:
+def create_token_pair(user_id: int) -> tuple[str, str]:
     """
     Create both access and refresh tokens for a user.
 
@@ -126,15 +125,15 @@ def decode_token(token: str, token_type: str = "access") -> dict:
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Invalid token type",
+                detail="Invalid token type",
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
         # Log token expiration info for debugging
         exp = payload.get("exp")
         if exp:
-            exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
-            now = datetime.now(timezone.utc)
+            exp_dt = datetime.fromtimestamp(exp, tz=UTC)
+            now = datetime.now(UTC)
             remaining = exp_dt - now
             logger.debug(
                 f"Token ({token_type}) valid. Expires at {exp_dt.isoformat()}, "
@@ -149,7 +148,7 @@ def decode_token(token: str, token_type: str = "access") -> dict:
             detail="Token has expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    except JWTError as e:
+    except jwt.InvalidTokenError as e:
         logger.error(f"JWT decode error for {token_type} token: {e}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -215,9 +214,9 @@ async def get_current_user(
 
 async def get_current_user_optional(
     request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
-) -> Optional[User]:
+) -> User | None:
     """Get the current user if authenticated, otherwise return None."""
     token = request.cookies.get("auth_token")
     if not token and not credentials:

@@ -1,12 +1,13 @@
+import logging
+
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy.orm import Session
+
+from app.core.config import settings
 from app.core.database import SessionLocal
-from app.services.rss_fetcher import RSSFetcher
 from app.services.llm_processor import LLMProcessor
 from app.services.newspaper_generator import NewspaperGenerator
-from app.core.config import settings
-import logging
+from app.services.rss_fetcher import RSSFetcher
 
 logger = logging.getLogger(__name__)
 

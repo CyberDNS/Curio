@@ -1,0 +1,71 @@
+[project]
+name = "curio-backend"
+version = "0.0.0" # not published; the app's version is the VERSION file at the repository root
+description = "Backend of Curio, a personalised news aggregator"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic",
+    "apscheduler<4",
+    "authlib",
+    "beautifulsoup4",
+    "fastapi",
+    "feedparser",
+    "httpx",
+    "httpx2", # what authlib uses; its errors are not those of httpx
+    "itsdangerous", # sessions (Starlette's SessionMiddleware)
+    "numpy",
+    "openai",
+    "psycopg[binary]",
+    "pydantic",
+    "pydantic-settings",
+    "pyjwt",
+    "python-magic",
+    "scikit-learn",
+    "slowapi",
+    "sqlalchemy",
+    "tiktoken",
+    "uvicorn[standard]",
+]
+
+[dependency-groups]
+dev = [
+    "faker",
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "pytest-mock",
+    "pytest-timeout",
+    "python-dotenv",
+    "ruff",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 88
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "DTZ003", "DTZ004"]
+ignore = [
+    "E501", # line length is the formatter's job
+    "B904", # HTTPExceptions raised in except blocks replace the original on purpose
+    "B008", # Depends() in argument defaults is how FastAPI works
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["E402"] # loads the test settings before it imports the app
+"alembic/env.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --tb=short"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = 60
+markers = [
+    "unit: Unit tests",
+    "integration: Integration tests",
+    "slow: Slow running tests",
+]

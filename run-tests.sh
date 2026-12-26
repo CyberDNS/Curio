@@ -18,21 +18,10 @@ run_backend_tests() {
     echo "📦 Running Backend Tests..."
     cd backend
     
-    # Install dependencies if needed
-    if [ ! -d "venv" ]; then
-        echo "Creating virtual environment..."
-        python3 -m venv venv
-        source venv/bin/activate
-        pip install -r requirements.txt
-    else
-        source venv/bin/activate
-    fi
-    
-    # Run tests
-    pytest -v
+    uv sync --quiet
+    uv run pytest
     TEST_EXIT_CODE=$?
-    
-    deactivate
+
     cd ..
     
     return $TEST_EXIT_CODE
@@ -46,7 +35,7 @@ run_frontend_tests() {
     # Install dependencies if needed
     if [ ! -d "node_modules" ]; then
         echo "Installing npm dependencies..."
-        npm install
+        npm ci
     fi
     
     # Run tests

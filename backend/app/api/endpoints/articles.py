@@ -1,41 +1,39 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc, func
-from typing import List, Optional, Dict
-from datetime import datetime, timedelta, timezone
 import logging
-from app.core.database import get_db
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import desc
+from sqlalchemy.orm import Session, joinedload
+
+from app.api.validation import (
+    CategoryIdParam,
+    LimitParam,
+    SkipParam,
+    validate_positive_int,
+)
 from app.core.auth import get_current_user
+from app.core.clock import utcnow
+from app.core.database import get_db
 from app.models.article import Article
 from app.models.user import User
-from app.schemas.article import (
-    Article as ArticleSchema,
-    ArticleList as ArticleListSchema,
-    ArticleUpdate,
-)
-from app.api.validation import (
-    validate_positive_int,
-    validate_days_back,
-    SkipParam,
-    LimitParam,
-    CategoryIdParam,
-    DaysBackParam,
-)
+from app.schemas.article import Article as ArticleSchema
+from app.schemas.article import ArticleList as ArticleListSchema
+from app.schemas.article import ArticleUpdate
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/", response_model=List[ArticleListSchema])
+@router.get("/", response_model=list[ArticleListSchema])
 def get_articles(
     skip: int = SkipParam,
     limit: int = LimitParam,
-    category_id: Optional[int] = CategoryIdParam,
-    feed_id: Optional[int] = Query(None, ge=1),
-    tags: Optional[List[str]] = Query(None, max_length=100),
+    category_id: int | None = CategoryIdParam,
+    feed_id: int | None = Query(None, ge=1),
+    tags: list[str] | None = Query(None, max_length=100),
     selected_only: bool = False,
     unread_only: bool = False,
-    days_back: Optional[int] = Query(3, ge=0, le=365),
+    days_back: int | None = Query(3, ge=0, le=365),
     balanced: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -56,7 +54,7 @@ def get_articles(
 
     # Filter by date - only show articles from last N days
     if days_back is not None:
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_back)
+        cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
         query = query.filter(Article.published_date >= cutoff_date)
 
     if category_id:
@@ -73,12 +71,11 @@ def get_articles(
     if selected_only:
         query = query.filter(Article.relevance_score >= 0.6)  # Recommended articles
     if unread_only:
-        query = query.filter(Article.is_read == False)
+        query = query.filter(Article.is_read.is_(False))
 
     # Balanced mode: Top articles from each category (Today page algorithm)
     if balanced and selected_only:
         from app.models.category import Category
-        from sqlalchemy import func
 
         # Get all categories for user
         categories = (
@@ -145,7 +142,7 @@ def get_articles(
 def get_unread_counts(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> Dict[str, int]:
+) -> dict[str, int]:
     """Get unread article counts from today's newspaper edition.
 
     Returns a dictionary with:
@@ -154,8 +151,8 @@ def get_unread_counts(
 
     Only counts articles that are in the current newspaper edition.
     """
-    from app.models.newspaper import Newspaper
     from app.models.category import Category
+    from app.models.newspaper import Newspaper
 
     today = datetime.now().date()
 
@@ -174,7 +171,7 @@ def get_unread_counts(
     today_article_ids = newspaper.structure.get("today", [])
     categories_structure = newspaper.structure.get("categories", {})
 
-    result: Dict[str, int] = {}
+    result: dict[str, int] = {}
 
     # Count unread in Today section
     if today_article_ids:
@@ -182,7 +179,7 @@ def get_unread_counts(
             db.query(Article)
             .filter(Article.id.in_(today_article_ids))
             .filter(Article.user_id == current_user.id)
-            .filter(Article.is_read == False)
+            .filter(Article.is_read.is_(False))
             .count()
         )
         result["today"] = today_unread
@@ -199,7 +196,7 @@ def get_unread_counts(
                 db.query(Article)
                 .filter(Article.id.in_(article_ids))
                 .filter(Article.user_id == current_user.id)
-                .filter(Article.is_read == False)
+                .filter(Article.is_read.is_(False))
                 .count()
             )
             result[category_slug] = count
@@ -207,9 +204,9 @@ def get_unread_counts(
     return result
 
 
-@router.post("/batch", response_model=List[ArticleSchema])
+@router.post("/batch", response_model=list[ArticleSchema])
 def get_articles_batch(
-    article_ids: List[int],
+    article_ids: list[int],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -290,7 +287,7 @@ def update_article(
     return article
 
 
-@router.get("/{article_id}/related", response_model=List[ArticleSchema])
+@router.get("/{article_id}/related", response_model=list[ArticleSchema])
 def get_related_articles(
     article_id: int,
     db: Session = Depends(get_db),
@@ -364,13 +361,13 @@ def get_related_articles(
 
 @router.post("/mark-all-read")
 def mark_all_read(
-    category_id: Optional[int] = CategoryIdParam,
+    category_id: int | None = CategoryIdParam,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Mark all articles as read for the current user."""
     query = db.query(Article).filter(
-        Article.is_read == False, Article.user_id == current_user.id
+        Article.is_read.is_(False), Article.user_id == current_user.id
     )
     if category_id:
         query = query.filter(Article.category_id == category_id)
@@ -412,7 +409,7 @@ def downvote_article(
     else:
         # Apply downvote
         article.user_vote = -1
-        article.vote_updated_at = datetime.utcnow()
+        article.vote_updated_at = utcnow()
         message = "Article downvoted"
 
     db.commit()

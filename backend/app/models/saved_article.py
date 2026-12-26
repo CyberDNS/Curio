@@ -1,8 +1,8 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Table
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table
 from sqlalchemy.orm import relationship
-from datetime import datetime
-from app.core.database import Base
 
+from app.core.clock import utcnow
+from app.core.database import Base
 
 # Many-to-many association table for saved articles and tags
 saved_article_tags = Table(
@@ -31,7 +31,7 @@ class SavedArticle(Base):
         nullable=False,
         index=True,
     )
-    saved_at = Column(DateTime, default=datetime.utcnow, index=True)
+    saved_at = Column(DateTime, default=utcnow, index=True)
 
     # Relationships
     user = relationship("User", back_populates="saved_articles")
@@ -47,7 +47,7 @@ class Tag(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String, nullable=False, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     # Relationships
     user = relationship("User", back_populates="tags")

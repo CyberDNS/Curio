@@ -3,9 +3,8 @@ Shared validation utilities for API endpoints.
 Provides input validation to prevent SQL injection and other attacks.
 """
 
-from typing import Optional
-from pydantic import BaseModel, Field, field_validator
-from fastapi import Query, HTTPException
+from fastapi import HTTPException, Query
+from pydantic import BaseModel, Field
 
 
 class PaginationParams(BaseModel):
@@ -24,8 +23,8 @@ class IdParam(BaseModel):
 
 
 def validate_positive_int(
-    value: Optional[int], param_name: str = "parameter"
-) -> Optional[int]:
+    value: int | None, param_name: str = "parameter"
+) -> int | None:
     """
     Validate that an integer parameter is positive.
 
@@ -56,11 +55,11 @@ def validate_positive_int(
 
 
 def validate_string_length(
-    value: Optional[str],
+    value: str | None,
     param_name: str = "parameter",
     max_length: int = 255,
     min_length: int = 0,
-) -> Optional[str]:
+) -> str | None:
     """
     Validate string parameter length.
 
@@ -94,7 +93,7 @@ def validate_string_length(
     return value
 
 
-def validate_days_back(days_back: Optional[int]) -> Optional[int]:
+def validate_days_back(days_back: int | None) -> int | None:
     """Validate days_back parameter (must be between 1 and 365)."""
     if days_back is not None:
         if not isinstance(days_back, int):

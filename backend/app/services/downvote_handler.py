@@ -1,13 +1,13 @@
-from sqlalchemy.orm import Session
-from typing import List, Optional, Tuple
-from app.models.article import Article
-from app.core.config import settings
-from app.services.llm_client import create_chat_client
-import numpy as np
 import json
 import logging
+
+import numpy as np
 from sklearn.cluster import KMeans
-from datetime import datetime
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.article import Article
+from app.services.llm_client import create_chat_client
 
 logger = logging.getLogger(__name__)
 
@@ -24,10 +24,10 @@ class DownvoteHandler:
         self.db = db
         self.user_id = user_id
         self.client = create_chat_client()
-        self._prototypes: Optional[List[np.ndarray]] = None
+        self._prototypes: list[np.ndarray] | None = None
         self._downvote_count: int = 0
 
-    def _load_downvoted_articles(self) -> List[Article]:
+    def _load_downvoted_articles(self) -> list[Article]:
         """Load all downvoted articles with embeddings for this user."""
         return (
             self.db.query(Article)
@@ -39,7 +39,7 @@ class DownvoteHandler:
             .all()
         )
 
-    def _compute_prototypes(self, max_prototypes: int = 10) -> List[np.ndarray]:
+    def _compute_prototypes(self, max_prototypes: int = 10) -> list[np.ndarray]:
         """
         Compute prototype vectors representing clusters of downvoted content.
 
@@ -81,8 +81,8 @@ class DownvoteHandler:
         return prototypes
 
     def _cluster_embeddings(
-        self, embeddings: List[List[float]], max_prototypes: int
-    ) -> List[np.ndarray]:
+        self, embeddings: list[list[float]], max_prototypes: int
+    ) -> list[np.ndarray]:
         """Reduce embeddings of the same length to at most max_prototypes vectors."""
         embeddings_array = np.array(embeddings)
 
@@ -108,7 +108,7 @@ class DownvoteHandler:
 
         return [center for center in kmeans.cluster_centers_]
 
-    def get_prototypes(self, force_rebuild: bool = False) -> List[np.ndarray]:
+    def get_prototypes(self, force_rebuild: bool = False) -> list[np.ndarray]:
         """
         Get prototype vectors, computing them if needed.
 
@@ -132,7 +132,7 @@ class DownvoteHandler:
 
     def find_most_similar_downvote(
         self, article: Article
-    ) -> Tuple[Optional[float], Optional[Article]]:
+    ) -> tuple[float | None, Article | None]:
         """
         Find the most similar downvoted article to the given article.
 

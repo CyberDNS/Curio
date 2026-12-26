@@ -1,6 +1,6 @@
-from pydantic_settings import BaseSettings
-from typing import List, Union, Optional
 from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
@@ -12,13 +12,20 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "curio"
 
     @property
-    def DATABASE_URL(self) -> str:
-        """Construct database URL from components."""
-        return f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+    def DATABASE_URL(self) -> URL:
+        """The database URL; URL.create escapes special characters in the password."""
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.POSTGRES_USER,
+            password=self.POSTGRES_PASSWORD,
+            host=self.POSTGRES_HOST,
+            port=self.POSTGRES_PORT,
+            database=self.POSTGRES_DB,
+        )
 
     # LLM
     OPENAI_API_KEY: str
-    OPENAI_BASE_URL: Optional[str] = None  # OpenAI-compatible API (default: OpenAI)
+    OPENAI_BASE_URL: str | None = None  # OpenAI-compatible API (default: OpenAI)
     LLM_MODEL: str = "gpt-5-nano"
 
     # LLM Rate Limiting & Parallelization
@@ -29,8 +36,8 @@ class Settings(BaseSettings):
     # Embeddings for duplicate detection
     # An empty EMBEDDING_MODEL turns off duplicate detection and downvote filtering
     EMBEDDING_MODEL: str = "text-embedding-3-small"
-    EMBEDDING_BASE_URL: Optional[str] = None  # Default: same as OPENAI_BASE_URL
-    EMBEDDING_API_KEY: Optional[str] = None  # Default: same as OPENAI_API_KEY
+    EMBEDDING_BASE_URL: str | None = None  # Default: same as OPENAI_BASE_URL
+    EMBEDDING_API_KEY: str | None = None  # Default: same as OPENAI_API_KEY
     DUPLICATE_SIMILARITY_THRESHOLD: float = 0.85
 
     # Downvote filtering
@@ -43,7 +50,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     DEBUG: bool = False
     DEV_MODE: bool = False  # Enables development authentication bypass (INSECURE)
-    CORS_ORIGINS: Union[List[str], str] = ["http://localhost:3000"]
+    CORS_ORIGINS: list[str] | str = ["http://localhost:3000"]
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -64,7 +71,7 @@ class Settings(BaseSettings):
     # File Upload Security
     MAX_IMAGE_SIZE: int = 10 * 1024 * 1024  # 10MB per image
     MAX_TOTAL_STORAGE: int = 1024 * 1024 * 1024  # 1GB total storage
-    ALLOWED_IMAGE_TYPES: List[str] = [
+    ALLOWED_IMAGE_TYPES: list[str] = [
         "image/jpeg",
         "image/png",
         "image/gif",
@@ -81,7 +88,7 @@ class Settings(BaseSettings):
     # Cookie Security
     COOKIE_SECURE: bool = True  # Set to False for local development without HTTPS
     COOKIE_SAMESITE: str = "lax"  # Options: "strict", "lax", "none"
-    COOKIE_DOMAIN: Optional[str] = None  # Optional: restrict cookies to specific domain
+    COOKIE_DOMAIN: str | None = None  # Optional: restrict cookies to specific domain
     ENABLE_HSTS: bool = True  # HTTP Strict Transport Security
     HSTS_MAX_AGE: int = 31536000  # 1 year in seconds
     HSTS_INCLUDE_SUBDOMAINS: bool = True  # Apply HSTS to all subdomains
@@ -97,10 +104,11 @@ class Settings(BaseSettings):
         # 4. OAUTH is properly configured
         return self.COOKIE_SECURE and not self.DEBUG and not self.DEV_MODE
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
-        extra = "ignore"  # Ignore extra fields in .env
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=True,
+        extra="ignore",  # Ignore extra fields in .env
+    )
 
 
 settings = Settings()

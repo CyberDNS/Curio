@@ -157,7 +157,7 @@ export default function CategorySettings() {
                     slug: generateSlug(name),
                   });
                 }}
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="Technology"
                 required
               />
@@ -170,7 +170,7 @@ export default function CategorySettings() {
                 onChange={(e) =>
                   setNewCategory({ ...newCategory, slug: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="technology"
                 required
               />
@@ -190,7 +190,7 @@ export default function CategorySettings() {
                     description: e.target.value,
                   })
                 }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="Helps the AI classify articles into this category..."
                 rows={3}
               />
@@ -257,7 +257,7 @@ export default function CategorySettings() {
                           slug: generateSlug(name),
                         });
                       }}
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                       required
                     />
                   </div>
@@ -274,7 +274,7 @@ export default function CategorySettings() {
                           slug: e.target.value,
                         })
                       }
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                       required
                     />
                     <p className="text-xs text-newspaper-600 mt-1">
@@ -293,7 +293,7 @@ export default function CategorySettings() {
                           description: e.target.value,
                         })
                       }
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                       placeholder="Helps the AI classify articles into this category..."
                       rows={3}
                     />
@@ -341,7 +341,7 @@ export default function CategorySettings() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => setEditingCategory(category)}
-                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded transition-colors"
+                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -352,7 +352,7 @@ export default function CategorySettings() {
                       }
                     }}
                     disabled={deleteMutation.isPending}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
+                    className="p-2 text-red-600 hover:bg-red-50 rounded-sm transition-colors disabled:opacity-50"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

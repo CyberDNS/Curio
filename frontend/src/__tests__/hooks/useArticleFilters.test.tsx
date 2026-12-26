@@ -58,7 +58,7 @@ describe("useArticleFilters", () => {
 
     // Should only include articles with relevance_score >= 0.6
     const allSelected = result.current.filteredArticles.every(
-      (a: any) => a.relevance_score >= 0.6
+      (a) => a.relevance_score >= 0.6
     );
     expect(allSelected).toBe(true);
   });
@@ -82,7 +82,7 @@ describe("useArticleFilters", () => {
 
     // Should only include articles with relevance_score < 0.6 and have summaries
     const allUnselected = result.current.filteredArticles.every(
-      (a: any) => a.relevance_score < 0.6 && a.summary !== null
+      (a) => a.relevance_score < 0.6 && a.summary !== null
     );
     expect(allUnselected).toBe(true);
   });

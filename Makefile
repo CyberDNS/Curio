@@ -52,7 +52,7 @@ test: test-backend test-frontend
 
 test-backend:
 	@echo "Running backend tests..."
-	cd backend && pytest -v
+	cd backend && uv run pytest
 
 test-frontend:
 	@echo "Running frontend tests..."
@@ -61,7 +61,7 @@ test-frontend:
 test-coverage:
 	@echo "Running tests with coverage..."
 	@echo "Backend coverage:"
-	cd backend && pytest --cov=app --cov-report=term-missing --cov-report=html
+	cd backend && uv run pytest --cov=app --cov-report=term-missing --cov-report=html
 	@echo "\nFrontend coverage:"
 	cd frontend && npm run test:coverage
 	@echo "\n📊 Coverage reports generated:"

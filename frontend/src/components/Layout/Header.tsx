@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { Settings, LogIn, LogOut } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getSetting, getAvailableNewspaperDates } from "../../services/api";
@@ -40,7 +40,7 @@ export default function Header() {
                 {/* Left side: Logo and ornament */}
                 <div className="absolute left-0 top-0 flex items-center gap-4">
                   {/* Logo */}
-                  <Link to="/" className="flex-shrink-0">
+                  <Link to="/" className="shrink-0">
                     <img
                       src="/logo.png"
                       alt="Curio Logo"
@@ -49,7 +49,7 @@ export default function Header() {
                   </Link>
 
                   {/* Left ornamental element */}
-                  <div className="hidden md:flex flex-col items-center flex-shrink-0">
+                  <div className="hidden md:flex flex-col items-center shrink-0">
                     <div className="w-16 h-px bg-newspaper-900 mb-1"></div>
                     <div className="w-12 h-px bg-newspaper-900 mb-1"></div>
                     <div className="w-8 h-px bg-newspaper-900"></div>
@@ -69,14 +69,14 @@ export default function Header() {
                 {/* Right side: Ornament and invisible logo spacer */}
                 <div className="absolute right-0 top-0 flex items-center gap-4">
                   {/* Right ornamental element */}
-                  <div className="hidden md:flex flex-col items-center flex-shrink-0">
+                  <div className="hidden md:flex flex-col items-center shrink-0">
                     <div className="w-16 h-px bg-newspaper-900 mb-1"></div>
                     <div className="w-12 h-px bg-newspaper-900 mb-1"></div>
                     <div className="w-8 h-px bg-newspaper-900"></div>
                   </div>
 
                   {/* Invisible spacer to maintain centering */}
-                  <div className="flex-shrink-0 w-20 h-20 md:w-24 md:h-24"></div>
+                  <div className="shrink-0 w-20 h-20 md:w-24 md:h-24"></div>
                 </div>
               </div>
 

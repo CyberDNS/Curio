@@ -1,23 +1,24 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 
-WORKDIR /app
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
+# libmagic is used to check the type of downloaded images
+RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy application code
+# Install the dependencies first for better caching
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-cache
+
 COPY . .
 
 # Create non-root user
-RUN useradd -m -u 1000 curio && chown -R curio:curio /app
+RUN useradd -m -u 1000 curio && mkdir -p /app/media && chown curio:curio /app /app/media
 USER curio
 
 EXPOSE 8000

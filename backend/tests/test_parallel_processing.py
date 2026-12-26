@@ -1,8 +1,11 @@
 """Test parallel LLM processing with rate limiting."""
 
-import pytest
 import asyncio
-from unittest.mock import Mock, AsyncMock, patch
+from datetime import UTC
+from unittest.mock import Mock, patch
+
+import pytest
+
 from app.services.llm_processor import LLMProcessor
 from app.services.rate_limiter import TokenBucketRateLimiter, estimate_tokens
 
@@ -85,8 +88,9 @@ class TestParallelProcessing:
         self, db_session, test_category, mock_openai_response
     ):
         """Test that multiple articles are processed in parallel."""
+        from datetime import datetime
+
         from app.models.article import Article
-        from datetime import datetime, timezone
 
         # Create multiple test articles
         articles = []
@@ -95,7 +99,7 @@ class TestParallelProcessing:
                 title=f"Test Article {i}",
                 link=f"https://example.com/article{i}",
                 description=f"Test description {i}",
-                published_date=datetime.now(timezone.utc),
+                published_date=datetime.now(UTC),
                 feed_id=1,
                 user_id=1,
             )
@@ -117,33 +121,29 @@ class TestParallelProcessing:
             mock_response.usage.total_tokens = 1000
             mock_create.return_value = mock_response
 
-            # Track when API calls are made
-            call_times = []
-            original_create = mock_create.side_effect
+            # Every embedding request waits until all five are in flight, so they only
+            # finish if none of them blocks the event loop for the others.
+            in_flight = asyncio.Barrier(5)
 
-            async def track_timing(*args, **kwargs):
-                call_times.append(asyncio.get_event_loop().time())
-                return mock_response
+            async def create_embedding(*args, **kwargs):
+                await in_flight.wait()
+                return Mock(data=[Mock(embedding=[1.0, 0.0])])
 
-            mock_create.side_effect = track_timing
+            with patch.object(
+                processor.duplicate_detector.client.embeddings,
+                "create",
+                side_effect=create_embedding,
+            ) as mock_embed:
+                async with asyncio.timeout(10):
+                    processed = await processor.process_articles()
 
-            # Process articles
-            start = asyncio.get_event_loop().time()
-            processed = await processor.process_articles()
-            duration = asyncio.get_event_loop().time() - start
-
-            # Verify parallel processing
             assert processed == 5
-            assert len(call_times) == 5
-
-            # All calls should happen within a short time window (parallel)
-            time_span = max(call_times) - min(call_times)
-            assert time_span < 10.0  # All started within 10 seconds
+            assert mock_create.call_count == 5
+            assert mock_embed.call_count == 5
 
     @pytest.mark.asyncio
     async def test_semaphore_limits_concurrency(self, db_session):
         """Test that semaphore limits concurrent requests."""
-        from app.core.config import settings
 
         processor = LLMProcessor(db_session)
 
@@ -165,17 +165,13 @@ class TestParallelProcessing:
             async with lock:
                 active_count -= 1
 
-        # Launch 10 concurrent tasks
-        tasks = [processor.semaphore.acquire() for _ in range(10)]
-
-        # Manually track to verify semaphore works
-        async def acquire_and_call(sem):
-            async with sem:
+        async def acquire_and_call():
+            async with processor.semaphore:
                 await mock_api_call()
 
-        # This is a simplified test - the real test would be more complex
-        # but demonstrates the concept
-        assert processor.semaphore._value == 2  # Max 2 concurrent
+        await asyncio.gather(*(acquire_and_call() for _ in range(10)))
+
+        assert max_active == 2
 
 
 @pytest.mark.integration
@@ -187,7 +183,6 @@ class TestEndToEndProcessing:
         self, db_session, test_feed, test_category, mock_openai_response
     ):
         """Test complete parallel processing pipeline."""
-        from app.services.rss_fetcher import RSSFetcher
         from app.models.settings import UserSettings
 
         # Set up user settings

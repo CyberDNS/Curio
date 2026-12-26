@@ -2,23 +2,26 @@
 Pytest configuration and fixtures for Curio tests.
 """
 
-import pytest
-import os
-from typing import Generator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.pool import StaticPool
-from fastapi.testclient import TestClient
+from collections.abc import Generator
+from datetime import UTC
+from pathlib import Path
 
+import pytest
+from dotenv import load_dotenv
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+# The app reads its settings on import, so the test settings have to be there first.
+load_dotenv(Path(__file__).parent.parent / ".env.test")
+
+from app.core.auth import create_access_token
 from app.core.database import Base, get_db
-from app.core.config import settings
-from app.main import app
-from app.models.user import User
+from app.models.article import Article
 from app.models.category import Category
 from app.models.feed import Feed
-from app.models.article import Article
-from app.core.auth import create_access_token
-
+from app.models.user import User
 
 # Use in-memory SQLite database for tests
 TEST_DATABASE_URL = "sqlite:///:memory:"
@@ -39,7 +42,7 @@ def db_engine():
 
 
 @pytest.fixture(scope="function")
-def db_session(db_engine) -> Generator[Session, None, None]:
+def db_session(db_engine) -> Generator[Session]:
     """Create a test database session."""
     TestingSessionLocal = sessionmaker(
         autocommit=False, autoflush=False, bind=db_engine
@@ -55,8 +58,8 @@ def db_session(db_engine) -> Generator[Session, None, None]:
 def test_app(db_session):
     """Create a FastAPI test app without lifespan events."""
     from fastapi import FastAPI
-    from app.api.endpoints import categories, feeds, articles, newspapers, auth
-    from app.core.config import settings
+
+    from app.api.endpoints import articles, auth, categories, feeds, newspapers
 
     # Create app without lifespan to avoid event loop issues
     test_app = FastAPI(title="Curio - Test", version="1.0.0")
@@ -159,7 +162,7 @@ def test_feed(db_session, test_user) -> Feed:
 @pytest.fixture(scope="function")
 def test_article(db_session, test_user, test_feed, test_category) -> Article:
     """Create a test article."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     article = Article(
         user_id=test_user.id,
@@ -170,7 +173,7 @@ def test_article(db_session, test_user, test_feed, test_category) -> Article:
         description="This is a test article description",
         content="Full article content goes here",
         author="Test Author",
-        published_date=datetime.now(timezone.utc),
+        published_date=datetime.now(UTC),
         llm_title="Enhanced Test Article",
         llm_subtitle="An AI-enhanced subtitle",
         llm_summary="AI-generated summary of the article",
@@ -187,7 +190,7 @@ def test_article(db_session, test_user, test_feed, test_category) -> Article:
 @pytest.fixture(scope="function")
 def multiple_articles(db_session, test_user, test_feed, test_category) -> list[Article]:
     """Create multiple test articles."""
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta
 
     articles = []
     for i in range(5):
@@ -195,11 +198,11 @@ def multiple_articles(db_session, test_user, test_feed, test_category) -> list[A
             user_id=test_user.id,
             feed_id=test_feed.id,
             category_id=test_category.id,
-            title=f"Test Article {i+1}",
-            link=f"https://example.com/article-{i+1}",
-            description=f"Description for article {i+1}",
-            content=f"Content for article {i+1}",
-            published_date=datetime.now(timezone.utc) - timedelta(hours=i),
+            title=f"Test Article {i + 1}",
+            link=f"https://example.com/article-{i + 1}",
+            description=f"Description for article {i + 1}",
+            content=f"Content for article {i + 1}",
+            published_date=datetime.now(UTC) - timedelta(hours=i),
             relevance_score=0.5 + (i * 0.1),
             is_read=False,
         )

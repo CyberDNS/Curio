@@ -1,27 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session
-from sqlalchemy import func
-from typing import List, Optional
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 import logging
 
-from app.core.database import get_db
+from fastapi import APIRouter, Depends, Query, Request
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
 from app.core.auth import get_current_user
-from app.models.saved_article import Tag, SavedArticle
+from app.core.database import get_db
+from app.models.saved_article import SavedArticle, Tag
 from app.models.user import User
-from app.schemas.saved_article import Tag as TagSchema, TagCreate
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
 
 
-@router.get("/", response_model=List[dict])
+@router.get("/", response_model=list[dict])
 @limiter.limit("60/minute")
 async def get_tags(
     request: Request,
-    search: Optional[str] = Query(None, description="Search tags by prefix"),
+    search: str | None = Query(None, description="Search tags by prefix"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

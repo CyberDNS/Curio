@@ -8,14 +8,16 @@ providing better semantic matching than title-only comparison. This helps catch:
 - Content from multiple sources covering the same event
 """
 
-import logging
 import json
-from typing import List, Optional, Tuple
-from datetime import datetime, timedelta
+import logging
+from datetime import timedelta
+
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_
-from app.models.article import Article
+
+from app.core.clock import utcnow
 from app.core.config import settings
+from app.models.article import Article
 from app.services.llm_client import create_embedding_client
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,7 @@ class DuplicateDetector:
 
         return ". ".join(parts)
 
-    def generate_embedding(self, text: str) -> Optional[List[float]]:
+    async def generate_embedding(self, text: str) -> list[float] | None:
         """
         Generate embedding for a text using the configured embedding provider.
 
@@ -69,7 +71,7 @@ class DuplicateDetector:
             List of floats representing the embedding vector, or None on error
         """
         try:
-            response = self.client.embeddings.create(
+            response = await self.client.embeddings.create(
                 model=self.embedding_model, input=text
             )
             embedding = response.data[0].embedding
@@ -84,7 +86,7 @@ class DuplicateDetector:
 
     def find_similar_articles(
         self, article: Article, days_back: int = 1
-    ) -> List[Tuple[Article, float]]:
+    ) -> list[tuple[Article, float]]:
         """
         Find articles similar to the given article based on content embedding.
 
@@ -108,7 +110,7 @@ class DuplicateDetector:
             return []
 
         # Calculate date threshold
-        date_threshold = datetime.utcnow() - timedelta(days=days_back)
+        date_threshold = utcnow() - timedelta(days=days_back)
 
         # Query for articles from same user, same timeframe, with embeddings
         # Exclude the article itself and already marked duplicates
@@ -120,7 +122,7 @@ class DuplicateDetector:
                     Article.id != article.id,
                     Article.created_at >= date_threshold,
                     Article.title_embedding.isnot(None),
-                    Article.is_duplicate == False,
+                    Article.is_duplicate.is_(False),
                 )
             )
             .all()
@@ -182,7 +184,7 @@ class DuplicateDetector:
 
         return similar_articles
 
-    def _cosine_similarity(self, vec1: List[float], vec2: List[float]) -> float:
+    def _cosine_similarity(self, vec1: list[float], vec2: list[float]) -> float:
         """
         Calculate cosine similarity between two vectors.
 
@@ -198,7 +200,7 @@ class DuplicateDetector:
         if not vec1 or not vec2 or len(vec1) != len(vec2):
             return 0.0
 
-        dot_product = sum(a * b for a, b in zip(vec1, vec2))
+        dot_product = sum(a * b for a, b in zip(vec1, vec2, strict=True))
         magnitude1 = math.sqrt(sum(a * a for a in vec1))
         magnitude2 = math.sqrt(sum(b * b for b in vec2))
 
@@ -226,7 +228,7 @@ class DuplicateDetector:
             f"as duplicate of article {original_article.id} ('{original_article.title[:50]}...')"
         )
 
-    def process_article_for_duplicates(self, article: Article) -> Optional[Article]:
+    async def process_article_for_duplicates(self, article: Article) -> Article | None:
         """
         Process an article to detect and mark duplicates.
 
@@ -252,7 +254,7 @@ class DuplicateDetector:
         ):
             # Build combined text from title and summary for better duplicate detection
             embedding_text = self._build_embedding_text(article)
-            embedding = self.generate_embedding(embedding_text)
+            embedding = await self.generate_embedding(embedding_text)
             if embedding:
                 # Store as JSON string
                 article.title_embedding = json.dumps(embedding)
@@ -287,7 +289,7 @@ class DuplicateDetector:
             return None
 
     def _select_best_original(
-        self, article: Article, similar_articles: List[Tuple[Article, float]]
+        self, article: Article, similar_articles: list[tuple[Article, float]]
     ) -> Article:
         """
         Select which article should be considered the "original" among duplicates.
@@ -324,7 +326,9 @@ class DuplicateDetector:
 
         return best_article
 
-    def reprocess_duplicates_for_user(self, user_id: int, days_back: int = 7) -> int:
+    async def reprocess_duplicates_for_user(
+        self, user_id: int, days_back: int = 7
+    ) -> int:
         """
         Reprocess all articles for a user to detect duplicates.
         Useful for bulk processing or fixing existing data.
@@ -336,7 +340,7 @@ class DuplicateDetector:
         Returns:
             Number of duplicates found and marked
         """
-        date_threshold = datetime.utcnow() - timedelta(days=days_back)
+        date_threshold = utcnow() - timedelta(days=days_back)
 
         # Get all articles for user in timeframe, ordered by created_at
         articles = (
@@ -345,7 +349,7 @@ class DuplicateDetector:
                 and_(
                     Article.user_id == user_id,
                     Article.created_at >= date_threshold,
-                    Article.is_duplicate == False,
+                    Article.is_duplicate.is_(False),
                 )
             )
             .order_by(Article.created_at)
@@ -355,7 +359,7 @@ class DuplicateDetector:
         duplicates_found = 0
 
         for article in articles:
-            original = self.process_article_for_duplicates(article)
+            original = await self.process_article_for_duplicates(article)
             if original:
                 duplicates_found += 1
 

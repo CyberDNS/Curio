@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
-from datetime import datetime
-from app.core.database import get_db
+
 from app.core.auth import get_current_user
+from app.core.clock import utcnow
+from app.core.database import get_db
 from app.models.category import Category
 from app.models.user import User
+from app.schemas.category import Category as CategorySchema
 from app.schemas.category import (
-    Category as CategorySchema,
     CategoryCreate,
     CategoryUpdate,
 )
@@ -15,14 +15,14 @@ from app.schemas.category import (
 router = APIRouter()
 
 
-@router.get("/", response_model=List[CategorySchema])
+@router.get("/", response_model=list[CategorySchema])
 def get_categories(
     db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
     """Get all active (non-deleted) categories for the current user."""
     categories = (
         db.query(Category)
-        .filter(Category.user_id == current_user.id, Category.is_deleted == False)
+        .filter(Category.user_id == current_user.id, Category.is_deleted.is_(False))
         .order_by(Category.display_order)
         .all()
     )
@@ -47,7 +47,7 @@ def create_category(
         .filter(
             Category.slug == category.slug,
             Category.user_id == current_user.id,
-            Category.is_deleted == True,
+            Category.is_deleted.is_(True),
         )
         .first()
     )
@@ -58,7 +58,7 @@ def create_category(
         existing_deleted.deleted_at = None
         existing_deleted.name = category.name
         existing_deleted.description = category.description
-        existing_deleted.updated_at = datetime.utcnow()
+        existing_deleted.updated_at = utcnow()
         db.commit()
         db.refresh(existing_deleted)
         return existing_deleted
@@ -69,7 +69,7 @@ def create_category(
         .filter(
             Category.slug == category.slug,
             Category.user_id == current_user.id,
-            Category.is_deleted == False,
+            Category.is_deleted.is_(False),
         )
         .first()
     )
@@ -98,7 +98,7 @@ def update_category(
         .filter(
             Category.id == category_id,
             Category.user_id == current_user.id,
-            Category.is_deleted == False,
+            Category.is_deleted.is_(False),
         )
         .first()
     )
@@ -132,7 +132,7 @@ def delete_category(
         .filter(
             Category.id == category_id,
             Category.user_id == current_user.id,
-            Category.is_deleted == False,
+            Category.is_deleted.is_(False),
         )
         .first()
     )
@@ -141,15 +141,15 @@ def delete_category(
 
     # Soft delete: mark as deleted instead of removing from database
     category.is_deleted = True
-    category.deleted_at = datetime.utcnow()
+    category.deleted_at = utcnow()
     db.commit()
 
     return {"message": "Category deleted successfully"}
 
 
-@router.post("/reorder", response_model=List[CategorySchema])
+@router.post("/reorder", response_model=list[CategorySchema])
 def reorder_categories(
-    category_ids: List[int],
+    category_ids: list[int],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -165,7 +165,7 @@ def reorder_categories(
         .filter(
             Category.user_id == current_user.id,
             Category.id.in_(category_ids),
-            Category.is_deleted == False,
+            Category.is_deleted.is_(False),
         )
         .all()
     )
@@ -185,7 +185,7 @@ def reorder_categories(
     # Return updated categories in order (only non-deleted)
     updated_categories = (
         db.query(Category)
-        .filter(Category.user_id == current_user.id, Category.is_deleted == False)
+        .filter(Category.user_id == current_user.id, Category.is_deleted.is_(False))
         .order_by(Category.display_order)
         .all()
     )

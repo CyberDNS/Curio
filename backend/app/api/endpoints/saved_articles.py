@@ -1,22 +1,20 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_, func
-from typing import List, Optional
 import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy.orm import Session, joinedload
 
-from app.core.database import get_db
 from app.core.auth import get_current_user
-from app.models.user import User
-from app.models.saved_article import SavedArticle, Tag, saved_article_tags
+from app.core.database import get_db
 from app.models.article import Article
+from app.models.saved_article import SavedArticle, Tag, saved_article_tags
+from app.models.user import User
+from app.schemas.saved_article import SavedArticle as SavedArticleSchema
 from app.schemas.saved_article import (
-    SavedArticle as SavedArticleSchema,
     SavedArticleCreate,
     SavedArticleUpdateTags,
     SavedArticleWithArticle,
-    Tag as TagSchema,
 )
 
 router = APIRouter()
@@ -105,13 +103,13 @@ async def save_article(
     return saved_article
 
 
-@router.get("/", response_model=List[SavedArticleWithArticle])
+@router.get("/", response_model=list[SavedArticleWithArticle])
 @limiter.limit("60/minute")
 async def get_saved_articles(
     request: Request,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    tags: Optional[List[str]] = Query(None, description="Filter by tag names"),
+    tags: list[str] | None = Query(None, description="Filter by tag names"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

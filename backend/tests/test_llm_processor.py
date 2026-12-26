@@ -1,12 +1,11 @@
 """Tests for LLM processor service."""
 
+from unittest.mock import Mock, patch
+
 import pytest
-from unittest.mock import Mock, patch, AsyncMock
-from datetime import datetime, timezone, timedelta
-from app.services.llm_processor import LLMProcessor
-from app.models.article import Article
-from app.models.category import Category
+
 from app.models.settings import UserSettings
+from app.services.llm_processor import LLMProcessor
 
 
 @pytest.mark.unit
@@ -135,9 +134,9 @@ class TestLLMProcessor:
         with patch.object(processor.client.chat.completions, "create") as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
-            mock_response.choices[0].message.content = (
-                '{"summary": "test", "relevance_score": 0.5}'
-            )
+            mock_response.choices[
+                0
+            ].message.content = '{"summary": "test", "relevance_score": 0.5}'
             mock_response.usage = Mock()
             mock_create.return_value = mock_response
 

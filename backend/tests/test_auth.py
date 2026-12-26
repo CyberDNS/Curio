@@ -1,14 +1,17 @@
 """Tests for authentication and authorization."""
 
+from datetime import UTC, datetime, timedelta
+
+import jwt
 import pytest
-from datetime import datetime, timezone, timedelta
-from jose import jwt
+from fastapi import HTTPException
+
 from app.core.auth import (
+    ALGORITHM,
     create_access_token,
     create_refresh_token,
     create_token_pair,
     decode_token,
-    ALGORITHM,
 )
 from app.core.config import settings
 
@@ -40,8 +43,8 @@ class TestAuthentication:
         )
 
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        exp_time = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-        iat_time = datetime.fromtimestamp(payload["iat"], tz=timezone.utc)
+        exp_time = datetime.fromtimestamp(payload["exp"], tz=UTC)
+        iat_time = datetime.fromtimestamp(payload["iat"], tz=UTC)
 
         # Check that expiration is roughly 2 hours from issue time
         time_diff = (exp_time - iat_time).total_seconds()
@@ -86,7 +89,7 @@ class TestAuthentication:
         """Test decoding token with wrong type."""
         token = create_access_token(data={"sub": test_user.id})
 
-        with pytest.raises(Exception):  # Should raise HTTPException
+        with pytest.raises(HTTPException):
             decode_token(token, token_type="refresh")
 
     def test_decode_token_expired(self, test_user):
@@ -97,12 +100,12 @@ class TestAuthentication:
             expires_delta=timedelta(seconds=-1),  # Already expired
         )
 
-        with pytest.raises(Exception):  # Should raise HTTPException
+        with pytest.raises(HTTPException):
             decode_token(token)
 
     def test_decode_token_invalid(self):
         """Test decoding invalid token."""
-        with pytest.raises(Exception):
+        with pytest.raises(HTTPException):
             decode_token("invalid.token.here")
 
     @pytest.mark.asyncio

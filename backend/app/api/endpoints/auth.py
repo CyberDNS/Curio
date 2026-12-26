@@ -1,21 +1,25 @@
+import asyncio
+import logging
+
+import httpx2
+from authlib.integrations.starlette_client import OAuth
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
-from authlib.integrations.starlette_client import OAuth
-from app.core.database import get_db
-from app.core.config import settings
+
 from app.core.auth import (
-    create_token_pair,
     create_access_token,
+    create_token_pair,
     decode_token,
     get_current_user,
 )
+from app.core.clock import utcnow
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.logging_config import get_client_ip, log_security_event
 from app.models.user import User
-from datetime import datetime
-import logging
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-from app.core.logging_config import log_security_event, get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +35,9 @@ OAUTH_CONFIGURED = (
 # Development mode security check
 DEV_MODE_ENABLED = settings.DEV_MODE and not OAUTH_CONFIGURED
 
+# Seconds to wait for the login provider; it can be slow right after a restart
+OAUTH_TIMEOUT = 20
+
 # Initialize OAuth only if properly configured
 if OAUTH_CONFIGURED:
     oauth = OAuth()
@@ -39,7 +46,7 @@ if OAUTH_CONFIGURED:
         client_id=settings.OAUTH_CLIENT_ID,
         client_secret=settings.OAUTH_CLIENT_SECRET,
         server_metadata_url=settings.OAUTH_SERVER_METADATA_URL,
-        client_kwargs={"scope": "openid email profile"},
+        client_kwargs={"scope": "openid email profile", "timeout": OAUTH_TIMEOUT},
     )
 elif DEV_MODE_ENABLED:
     logger.warning(
@@ -50,6 +57,29 @@ else:
     logger.error(
         "❌ OAuth is not configured and DEV_MODE is not enabled. "
         "Set DEV_MODE=true in .env for local development, or configure OAuth for production."
+    )
+
+
+async def preload_provider_metadata(attempts: int = 5, pause: float = 10) -> None:
+    """Fetch and cache the provider's metadata, so that the first login need not wait."""
+    for attempt in range(1, attempts + 1):
+        try:
+            await oauth.oidc.load_server_metadata()
+            logger.info("Login provider metadata loaded")
+            return
+        except httpx2.HTTPError as e:
+            logger.warning(
+                f"Login provider not reachable ({attempt}/{attempts}): {e!r}"
+            )
+        if attempt < attempts:
+            await asyncio.sleep(pause)
+
+
+def redirect_provider_unavailable(error: httpx2.HTTPError) -> RedirectResponse:
+    """Send the browser back to the login page, which shows what went wrong."""
+    logger.error(f"Login provider not reachable: {error!r}")
+    return RedirectResponse(
+        url=f"{settings.CORS_ORIGINS[0]}/login?error=provider_unavailable"
     )
 
 
@@ -88,7 +118,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
                 picture="",
                 preferred_username="dev",
                 is_active=True,
-                last_login=datetime.utcnow(),
+                last_login=utcnow(),
             )
             db.add(dev_user)
             db.commit()
@@ -104,7 +134,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
                 event_category="authentication",
             )
         else:
-            dev_user.last_login = datetime.utcnow()
+            dev_user.last_login = utcnow()
             db.commit()
 
         # Create token pair
@@ -154,7 +184,10 @@ async def login(request: Request, db: Session = Depends(get_db)):
 
     # Production OAuth flow
     redirect_uri = settings.OAUTH_REDIRECT_URI
-    return await oauth.oidc.authorize_redirect(request, redirect_uri)
+    try:
+        return await oauth.oidc.authorize_redirect(request, redirect_uri)
+    except httpx2.HTTPError as e:
+        return redirect_provider_unavailable(e)
 
 
 @router.get("/callback")
@@ -198,7 +231,7 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
             user.name = name
             user.picture = picture
             user.preferred_username = preferred_username
-            user.last_login = datetime.utcnow()
+            user.last_login = utcnow()
             logger.info(f"User logged in: {email}")
         else:
             # Create new user
@@ -209,7 +242,7 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 picture=picture,
                 preferred_username=preferred_username,
                 is_active=True,
-                last_login=datetime.utcnow(),
+                last_login=utcnow(),
             )
             db.add(user)
             logger.info(f"New user created: {email}")
@@ -272,6 +305,9 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
         )
 
         return response
+
+    except httpx2.HTTPError as e:
+        return redirect_provider_unavailable(e)
 
     except Exception as e:
         logger.error(f"OAuth callback error: {e}")

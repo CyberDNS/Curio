@@ -158,7 +158,7 @@ export default function FeedSettings() {
                 onChange={(e) =>
                   setNewFeed({ ...newFeed, url: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="https://example.com/feed.xml"
                 required
               />
@@ -173,7 +173,7 @@ export default function FeedSettings() {
                 onChange={(e) =>
                   setNewFeed({ ...newFeed, source_title: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="New York Times"
               />
               <p className="text-xs text-newspaper-600 mt-1">
@@ -202,7 +202,7 @@ export default function FeedSettings() {
 
       {/* Fetch Dialog */}
       {showFetchDialog && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white p-6 max-w-md w-full mx-4 border-2 border-newspaper-900">
             <h3 className="newspaper-heading text-xl mb-4">
               {fetchingFeedId ? "Fetch Feed" : "Fetch All Feeds"}
@@ -225,7 +225,7 @@ export default function FeedSettings() {
                 max="365"
                 value={daysBack}
                 onChange={(e) => setDaysBack(parseInt(e.target.value) || 7)}
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                 placeholder="7"
               />
               <p className="text-xs text-newspaper-600 mt-1">
@@ -277,7 +277,7 @@ export default function FeedSettings() {
                       onChange={(e) =>
                         setEditingFeed({ ...editingFeed, url: e.target.value })
                       }
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                       required
                     />
                   </div>
@@ -294,7 +294,7 @@ export default function FeedSettings() {
                           source_title: e.target.value,
                         })
                       }
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900"
+                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
                       placeholder="New York Times"
                     />
                     <p className="text-xs text-newspaper-600 mt-1">
@@ -357,7 +357,7 @@ export default function FeedSettings() {
                     </p>
                   )}
                   {!feed.is_active && (
-                    <span className="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded mt-1">
+                    <span className="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded-sm mt-1">
                       Inactive
                     </span>
                   )}
@@ -365,7 +365,7 @@ export default function FeedSettings() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => setEditingFeed(feed)}
-                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded transition-colors"
+                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors"
                     title="Edit feed"
                   >
                     <Pencil className="w-4 h-4" />
@@ -373,7 +373,7 @@ export default function FeedSettings() {
                   <button
                     onClick={() => handleFetchClick(feed.id)}
                     disabled={fetchingFeeds.has(feed.id)}
-                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded transition-colors disabled:opacity-50"
+                    className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
                     title="Fetch this feed"
                   >
                     <RefreshCw
@@ -389,7 +389,7 @@ export default function FeedSettings() {
                       }
                     }}
                     disabled={deleteMutation.isPending}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
+                    className="p-2 text-red-600 hover:bg-red-50 rounded-sm transition-colors disabled:opacity-50"
                     title="Delete feed"
                   >
                     <Trash2 className="w-4 h-4" />

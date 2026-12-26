@@ -1,24 +1,20 @@
-from logging.config import fileConfig
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-from alembic import context
-import sys
 import os
+import sys
+from logging.config import fileConfig
+
+from sqlalchemy import create_engine, pool
+
+from alembic import context
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from app.core.database import Base
+import app.models  # noqa: F401  registers all models; without it autogenerate drops their tables
 from app.core.config import settings
-import app.models  # Import all models
+from app.core.database import Base
 
 # this is the Alembic Config object
 config = context.config
-
-# Set sqlalchemy.url from settings
-# Escape % characters for ConfigParser by doubling them
-database_url = settings.DATABASE_URL.replace('%', '%%')
-config.set_main_option("sqlalchemy.url", database_url)
 
 # Interpret the config file for Python logging.
 if config.config_file_name is not None:
@@ -30,10 +26,8 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
-    # Use the original DATABASE_URL directly to avoid ConfigParser issues
-    url = settings.DATABASE_URL
     context.configure(
-        url=url,
+        url=settings.DATABASE_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -45,17 +39,13 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
-    # Use the original DATABASE_URL directly to avoid ConfigParser issues
-    from sqlalchemy import create_engine
     connectable = create_engine(
         settings.DATABASE_URL,
         poolclass=pool.NullPool,
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()

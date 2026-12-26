@@ -73,7 +73,6 @@ export default function AllArticlesPage() {
       };
       if (selectedCategoryId) params.category_id = selectedCategoryId;
       if (selectedFeedId) params.feed_id = selectedFeedId;
-      console.log("Fetching articles with params:", params);
       return getArticles(params);
     },
     refetchInterval: 30000,
@@ -358,7 +357,7 @@ export default function AllArticlesPage() {
                 setDaysBack(Number(e.target.value));
                 setPage(0);
               }}
-              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-none focus:ring-2 focus:ring-newspaper-600"
+              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
             >
               <option value={1}>Last 24 hours</option>
               <option value={3}>Last 3 days</option>
@@ -382,7 +381,7 @@ export default function AllArticlesPage() {
                 );
                 setPage(0);
               }}
-              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-none focus:ring-2 focus:ring-newspaper-600"
+              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
             >
               <option value="">All Categories</option>
               {categories.map((category) => (
@@ -405,7 +404,7 @@ export default function AllArticlesPage() {
                 );
                 setPage(0);
               }}
-              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-none focus:ring-2 focus:ring-newspaper-600"
+              className="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
             >
               <option value="">All Sources</option>
               {feeds.map((feed) => (
@@ -585,7 +584,7 @@ export default function AllArticlesPage() {
                   </td>
                   <td className="p-3">
                     {categoryName ? (
-                      <span className="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded">
+                      <span className="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm">
                         {categoryName}
                       </span>
                     ) : (
@@ -637,7 +636,7 @@ export default function AllArticlesPage() {
                                 key={date}
                                 className="flex items-center gap-1"
                               >
-                                <Newspaper className="w-3 h-3 flex-shrink-0" />
+                                <Newspaper className="w-3 h-3 shrink-0" />
                                 <span>
                                   {formattedDate} ({sectionName})
                                 </span>
@@ -726,7 +725,7 @@ export default function AllArticlesPage() {
                           )
                         }
                         disabled={downvoteMutation.isPending}
-                        className={`p-2 rounded transition-colors disabled:opacity-50 ${
+                        className={`p-2 rounded-sm transition-colors disabled:opacity-50 ${
                           article.user_vote === -1
                             ? "text-red-600 hover:bg-red-50"
                             : "text-gray-600 hover:bg-gray-100"
@@ -749,7 +748,7 @@ export default function AllArticlesPage() {
                             setSelectedArticleId(article.id);
                             setShowRelatedDialog(true);
                           }}
-                          className="p-2 text-purple-600 hover:bg-purple-50 rounded transition-colors"
+                          className="p-2 text-purple-600 hover:bg-purple-50 rounded-sm transition-colors"
                           title="View related articles"
                         >
                           <Copy className="w-4 h-4" />
@@ -763,7 +762,7 @@ export default function AllArticlesPage() {
                           )
                         }
                         disabled={processingArticleIds.has(article.id)}
-                        className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded transition-colors disabled:opacity-50"
+                        className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
                         title="Recalculate LLM analysis"
                       >
                         <RefreshCw
@@ -806,7 +805,7 @@ export default function AllArticlesPage() {
                     type="checkbox"
                     checked={selectedForComparison.has(article.id)}
                     onChange={() => toggleArticleSelection(article.id)}
-                    className="w-5 h-5 cursor-pointer mt-0.5 flex-shrink-0"
+                    className="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
                   />
                   <div className="font-semibold text-sm flex-1">
                     {article.llm_title || article.title}
@@ -823,7 +822,7 @@ export default function AllArticlesPage() {
                 {/* Category */}
                 {categoryName && (
                   <div>
-                    <span className="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded">
+                    <span className="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm">
                       {categoryName}
                     </span>
                   </div>
@@ -861,7 +860,7 @@ export default function AllArticlesPage() {
                 {article.newspaper_appearances &&
                   Object.keys(article.newspaper_appearances).length > 0 && (
                     <div className="flex items-start gap-2 text-xs">
-                      <Newspaper className="w-3 h-3 text-newspaper-600 mt-0.5 flex-shrink-0" />
+                      <Newspaper className="w-3 h-3 text-newspaper-600 mt-0.5 shrink-0" />
                       <div className="text-newspaper-600">
                         <span className="font-semibold">Appeared in: </span>
                         {Object.entries(article.newspaper_appearances)
@@ -1077,7 +1076,7 @@ export default function AllArticlesPage() {
 
       {/* Compare Articles Dialog */}
       {showCompareDialog && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white max-w-6xl w-full max-h-[90vh] overflow-y-auto border-2 border-newspaper-900">
             <div className="sticky top-0 bg-white border-b-2 border-newspaper-900 p-6 z-10">
               <div className="flex items-center justify-between">

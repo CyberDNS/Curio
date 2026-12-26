@@ -1,11 +1,14 @@
 import React, { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../contexts/AuthContext";
 import { LogIn } from "lucide-react";
 
 const LoginPage: React.FC = () => {
   const { user, login, isLoading } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const providerUnavailable =
+    searchParams.get("error") === "provider_unavailable";
 
   useEffect(() => {
     // If user is already logged in, redirect to home
@@ -60,6 +63,15 @@ const LoginPage: React.FC = () => {
             <p className="text-center text-newspaper-700 mb-8 font-serif">
               Please authenticate to access your personalized news feed
             </p>
+
+            {providerUnavailable && (
+              <p
+                role="alert"
+                className="mb-6 px-4 py-3 border border-red-300 bg-red-50 text-red-800 text-sm text-center"
+              >
+                The login service did not respond. Please try again.
+              </p>
+            )}
 
             <button
               onClick={login}

@@ -1,16 +1,17 @@
 from sqlalchemy import (
+    JSON,
+    Boolean,
     Column,
+    DateTime,
+    Float,
+    ForeignKey,
     Integer,
     String,
     Text,
-    DateTime,
-    Boolean,
-    ForeignKey,
-    Float,
-    JSON,
 )
 from sqlalchemy.orm import relationship
-from datetime import datetime
+
+from app.core.clock import utcnow
 from app.core.database import Base
 
 
@@ -70,8 +71,8 @@ class Article(Base):
 
     # Metadata
     is_read = Column(Boolean, default=False)  # False = "NEW" article, True = read
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
     user = relationship("User", back_populates="articles")

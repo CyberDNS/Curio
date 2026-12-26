@@ -1,8 +1,9 @@
 """Integration tests for end-to-end workflows."""
 
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, Mock, patch
+
 import pytest
-from unittest.mock import patch, Mock, AsyncMock
-from datetime import datetime, timezone
 
 
 @pytest.mark.integration
@@ -21,9 +22,9 @@ class TestEndToEndWorkflow:
         mock_openai_response,
     ):
         """Test complete workflow: fetch feed -> process with LLM -> read article."""
-        from app.services.rss_fetcher import RSSFetcher
-        from app.services.llm_processor import LLMProcessor
         from app.models.settings import UserSettings
+        from app.services.llm_processor import LLMProcessor
+        from app.services.rss_fetcher import RSSFetcher
 
         # Step 1: Set up LLM prompt
         setting = UserSettings(
@@ -94,8 +95,8 @@ class TestEndToEndWorkflow:
         multiple_articles,
     ):
         """Test newspaper generation from processed articles."""
-        from app.services.newspaper_generator import NewspaperGenerator
         from app.models.settings import UserSettings
+        from app.services.newspaper_generator import NewspaperGenerator
 
         # Set up newspaper title
         setting = UserSettings(
@@ -115,7 +116,7 @@ class TestEndToEndWorkflow:
         newspaper = await generator.generate_newspaper_for_user(test_user.id)
 
         assert newspaper is not None
-        assert newspaper.date == datetime.now(timezone.utc).date()
+        assert newspaper.date == datetime.now(UTC).date()
 
         # Get newspaper through API
         response = authenticated_client.get("/api/newspapers/today")
@@ -160,17 +161,17 @@ class TestEndToEndWorkflow:
         # Process for duplicates
         detector = DuplicateDetector(db_session)
 
-        with patch("openai.Embedding.create") as mock_embed:
-            mock_embed.return_value = Mock(data=[Mock(embedding=[0.1] * 1536)])
+        with patch.object(
+            detector.client.embeddings,
+            "create",
+            return_value=Mock(data=[Mock(embedding=[0.1] * 1536)]),
+        ):
+            assert await detector.process_article_for_duplicates(article1) is None
+            original = await detector.process_article_for_duplicates(article2)
 
-            # Process both articles
-            detector.process_article_for_duplicates(article1)
-            original = detector.process_article_for_duplicates(article2)
-
-            # Check if detected as duplicate (might not if embeddings are mocked)
-            if original:
-                assert article2.is_duplicate is True
-                assert article2.duplicate_of_id == original.id
+        assert original.id == article1.id
+        assert article2.is_duplicate is True
+        assert article2.duplicate_of_id == article1.id
 
     def test_downvote_and_adjustment_workflow(
         self, authenticated_client, db_session, test_article
@@ -200,11 +201,11 @@ class TestUserIsolation:
 
     def test_complete_user_isolation(self, client, db_session):
         """Test that two users have completely isolated data."""
-        from app.models.user import User
+        from app.core.auth import create_access_token
+        from app.models.article import Article
         from app.models.category import Category
         from app.models.feed import Feed
-        from app.models.article import Article
-        from app.core.auth import create_access_token
+        from app.models.user import User
 
         # Create two users
         user1 = User(email="user1@test.com", sub="user1")

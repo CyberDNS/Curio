@@ -1,36 +1,38 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.sessions import SessionMiddleware
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
-from contextlib import asynccontextmanager
-from pathlib import Path
-from app.core.config import settings
-from app.core.database import engine, Base
-from app.core.logging_config import (
-    setup_security_logging,
-    CorrelationIdMiddleware,
-    log_security_event,
-)
+from starlette.middleware.sessions import SessionMiddleware
+
 from app.api.endpoints import (
-    feeds,
-    articles,
-    categories,
-    settings as settings_endpoints,
     actions,
-    proxy,
+    articles,
     auth,
+    categories,
+    feeds,
     newspapers,
+    proxy,
     saved_articles,
     tags,
 )
+from app.api.endpoints import settings as settings_endpoints
+from app.core.config import settings
+from app.core.database import Base, engine
+from app.core.logging_config import (
+    CorrelationIdMiddleware,
+    log_security_event,
+    setup_security_logging,
+)
 from app.services.scheduler import scheduler
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
-import logging
 
 # Configure structured JSON logging
 security_logger = setup_security_logging()
@@ -95,7 +97,11 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Curio application...")
 
     # Security check: Ensure authentication is properly configured
-    from app.api.endpoints.auth import OAUTH_CONFIGURED, DEV_MODE_ENABLED
+    from app.api.endpoints.auth import (
+        DEV_MODE_ENABLED,
+        OAUTH_CONFIGURED,
+        preload_provider_metadata,
+    )
 
     if not OAUTH_CONFIGURED and not DEV_MODE_ENABLED:
         logger.critical(
@@ -124,10 +130,17 @@ async def lifespan(app: FastAPI):
     # Start scheduler
     scheduler.start()
 
+    # In the background: a slow login provider must not delay the start
+    preload = (
+        asyncio.create_task(preload_provider_metadata()) if OAUTH_CONFIGURED else None
+    )
+
     yield
 
     # Shutdown
     logger.info("Shutting down Curio application...")
+    if preload:
+        preload.cancel()
     scheduler.shutdown()
 
 

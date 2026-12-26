@@ -2,21 +2,19 @@
 Security-focused logging configuration with JSON formatting and correlation IDs.
 """
 
+import json
 import logging
 import sys
 import uuid
-import json
-from typing import Optional
-from datetime import datetime
-from pythonjsonlogger import jsonlogger
 from contextvars import ContextVar
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+from app.core.clock import utcnow
+
 # Context variable for correlation ID (thread-safe)
-correlation_id_var: ContextVar[Optional[str]] = ContextVar(
-    "correlation_id", default=None
-)
+correlation_id_var: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 
 
 class CorrelationIdFilter(logging.Filter):
@@ -33,7 +31,7 @@ class SecurityJsonFormatter(logging.Formatter):
     def format(self, record):
         """Format log record as JSON."""
         log_data = {
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "timestamp": utcnow().isoformat() + "Z",
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -144,14 +142,14 @@ def log_security_event(
     event_type: str,
     message: str,
     level: int = logging.INFO,
-    user_id: Optional[str] = None,
-    username: Optional[str] = None,
-    ip_address: Optional[str] = None,
-    user_agent: Optional[str] = None,
-    request_method: Optional[str] = None,
-    request_path: Optional[str] = None,
+    user_id: str | None = None,
+    username: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    request_method: str | None = None,
+    request_path: str | None = None,
     event_category: str = "security",
-    **extra_fields
+    **extra_fields,
 ):
     """
     Log a security event with structured data.

@@ -23,7 +23,9 @@ export default function ArticleImage({
   enableCycling = false,
   cycleInterval = 5000,
 }: ArticleImageProps) {
-  const [imageError, setImageError] = useState(false);
+  // The article whose image failed to load, so that another article starts afresh
+  const [failedArticleId, setFailedArticleId] = useState<number | null>(null);
+  const imageError = failedArticleId === article.id;
   // Start at random index to avoid all images showing the same one initially
   const [currentImageIndex, setCurrentImageIndex] = useState(() =>
     Math.floor(Math.random() * (article.image_urls?.length || 1))
@@ -49,11 +51,6 @@ export default function ArticleImage({
     return () => clearInterval(interval);
   }, [enableCycling, allImages.length, cycleInterval]);
 
-  // Reset error state if images change
-  useEffect(() => {
-    setImageError(false);
-  }, [article.id]);
-
   if (allImages.length === 0 || imageError) {
     return null;
   }
@@ -74,13 +71,13 @@ export default function ArticleImage({
         className={`w-full h-full object-cover ${enableCycling ? "harry-potter-image" : ""} ${
           onClick ? "cursor-pointer hover:opacity-90 transition-opacity" : ""
         }`}
-        onError={() => setImageError(true)}
+        onError={() => setFailedArticleId(article.id)}
         onClick={onClick}
       />
       
       {/* Image counter indicator */}
       {enableCycling && allImages.length > 1 && (
-        <div className="absolute bottom-2 right-2 bg-black bg-opacity-70 text-white px-2 py-1 rounded text-xs">
+        <div className="absolute bottom-2 right-2 bg-black/70 text-white px-2 py-1 rounded-sm text-xs">
           {currentImageIndex + 1} / {allImages.length}
         </div>
       )}
@@ -88,7 +85,7 @@ export default function ArticleImage({
       {/* Click overlay for better UX */}
       {onClick && (
         <div
-          className="absolute inset-0 cursor-pointer opacity-0 hover:opacity-100 transition-opacity bg-newspaper-900 bg-opacity-10"
+          className="absolute inset-0 cursor-pointer opacity-0 hover:opacity-100 transition-opacity bg-newspaper-900/10"
           onClick={onClick}
         />
       )}

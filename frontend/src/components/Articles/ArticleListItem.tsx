@@ -47,7 +47,7 @@ export default function ArticleListItem({
       {config.showImage && (
         <ArticleImage
           article={article}
-          className="w-full h-40 sm:w-40 sm:h-auto sm:min-h-[120px] md:w-48 flex-shrink-0"
+          className="w-full h-40 sm:w-40 sm:h-auto sm:min-h-[120px] md:w-48 shrink-0"
           onClick={handleClick}
           enableCycling={false}
         />

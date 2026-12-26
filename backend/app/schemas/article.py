@@ -1,72 +1,71 @@
-from pydantic import BaseModel
 from datetime import datetime
-from typing import Optional, List, Dict
+
+from pydantic import BaseModel, ConfigDict
 
 
 class ArticleBase(BaseModel):
     title: str
     link: str
-    description: Optional[str] = None
-    content: Optional[str] = None
-    author: Optional[str] = None
-    published_date: Optional[datetime] = None
-    image_url: Optional[str] = None
-    image_urls: Optional[List[str]] = None
+    description: str | None = None
+    content: str | None = None
+    author: str | None = None
+    published_date: datetime | None = None
+    image_url: str | None = None
+    image_urls: list[str] | None = None
 
 
 class ArticleCreate(ArticleBase):
     feed_id: int
-    category_id: Optional[int] = None
+    category_id: int | None = None
 
 
 class ArticleUpdate(BaseModel):
-    is_read: Optional[bool] = None
+    is_read: bool | None = None
 
 
 class Article(ArticleBase):
     id: int
-    feed_id: Optional[int] = None
-    category_id: Optional[int] = None
-    image_url: Optional[str] = None
+    feed_id: int | None = None
+    category_id: int | None = None
+    image_url: str | None = None
 
     # LLM-enhanced fields
-    llm_title: Optional[str] = None
-    llm_subtitle: Optional[str] = None
-    llm_summary: Optional[str] = None
-    llm_category_suggestion: Optional[str] = None
-    image_urls: Optional[List[str]] = None
+    llm_title: str | None = None
+    llm_subtitle: str | None = None
+    llm_summary: str | None = None
+    llm_category_suggestion: str | None = None
+    image_urls: list[str] | None = None
 
     # Analysis fields
-    summary: Optional[str] = None
+    summary: str | None = None
     relevance_score: float = 0.0  # >= 0.6 means "recommended"
-    tags: Optional[List[str]] = None
+    tags: list[str] | None = None
 
     # User feedback and score adjustment
     user_vote: int = 0  # 0 = neutral, -1 = downvote
-    vote_updated_at: Optional[datetime] = None
-    adjusted_relevance_score: Optional[float] = (
+    vote_updated_at: datetime | None = None
+    adjusted_relevance_score: float | None = (
         None  # Final score after downvote adjustment
     )
-    score_adjustment_reason: Optional[str] = None  # Brief explanation for UI
+    score_adjustment_reason: str | None = None  # Brief explanation for UI
 
     # Newspaper tracking
-    newspaper_appearances: Optional[Dict[str, str]] = {}  # {date: section}
+    newspaper_appearances: dict[str, str] | None = {}  # {date: section}
 
     # Feed source information
-    feed_source_title: Optional[str] = None  # From feed.source_title
+    feed_source_title: str | None = None  # From feed.source_title
 
     # Duplicate detection
     is_duplicate: bool = False
-    duplicate_of_id: Optional[int] = None
-    title_embedding: Optional[str] = None  # JSON string of embedding vector
+    duplicate_of_id: int | None = None
+    title_embedding: str | None = None  # JSON string of embedding vector
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = read
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ArticleList(BaseModel):
@@ -77,42 +76,41 @@ class ArticleList(BaseModel):
     """
 
     id: int
-    feed_id: Optional[int] = None
-    category_id: Optional[int] = None
+    feed_id: int | None = None
+    category_id: int | None = None
 
     # Essential display fields
     title: str
     link: str
-    author: Optional[str] = None
-    published_date: Optional[datetime] = None
-    image_url: Optional[str] = None
-    image_urls: Optional[List[str]] = None
+    author: str | None = None
+    published_date: datetime | None = None
+    image_url: str | None = None
+    image_urls: list[str] | None = None
 
     # LLM-enhanced fields (used for display)
-    llm_title: Optional[str] = None
-    llm_subtitle: Optional[str] = None
-    llm_summary: Optional[str] = None
+    llm_title: str | None = None
+    llm_subtitle: str | None = None
+    llm_summary: str | None = None
 
     # Analysis fields
-    summary: Optional[str] = None
+    summary: str | None = None
     relevance_score: float = 0.0
 
     # User feedback
     user_vote: int = 0
-    adjusted_relevance_score: Optional[float] = None
-    score_adjustment_reason: Optional[str] = None
+    adjusted_relevance_score: float | None = None
+    score_adjustment_reason: str | None = None
 
     # Feed source information
-    feed_source_title: Optional[str] = None
+    feed_source_title: str | None = None
 
     # Duplicate detection (without embedding)
     is_duplicate: bool = False
-    duplicate_of_id: Optional[int] = None
+    duplicate_of_id: int | None = None
 
     # Metadata
     is_read: bool = False
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

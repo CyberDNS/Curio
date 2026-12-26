@@ -145,7 +145,7 @@ export default function SavedArticlesPage() {
                   onChange={(e) => setTagInput(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder="Add tag..."
-                  className="flex-1 min-w-[100px] outline-none text-sm"
+                  className="flex-1 min-w-[100px] outline-hidden text-sm"
                   autoFocus
                 />
               </div>
@@ -170,14 +170,14 @@ export default function SavedArticlesPage() {
                 <button
                   onClick={() => handleSaveTags(savedArticle.id)}
                   disabled={updateTagsMutation.isPending}
-                  className="px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors flex items-center gap-1"
+                  className="px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-sm transition-colors flex items-center gap-1"
                 >
                   <Check className="w-3 h-3" />
                   Save
                 </button>
                 <button
                   onClick={handleCancelEditTags}
-                  className="px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 rounded transition-colors"
+                  className="px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 rounded-sm transition-colors"
                 >
                   Cancel
                 </button>
@@ -208,7 +208,7 @@ export default function SavedArticlesPage() {
         {editingTags !== savedArticle.id && (
           <button
             onClick={() => handleStartEditTags(savedArticle)}
-            className="ml-4 p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded transition-colors"
+            className="ml-4 p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-sm transition-colors"
             title="Edit tags"
           >
             <Edit2 className="w-4 h-4" />
@@ -231,7 +231,7 @@ export default function SavedArticlesPage() {
       <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Tag Filter */}
         {allTags.length > 0 && (
-          <div className="bg-white rounded-lg shadow-sm p-4 mb-6">
+          <div className="bg-white rounded-lg shadow-xs p-4 mb-6">
             <h3 className="text-sm font-semibold text-gray-900 mb-3 flex items-center gap-2">
               <TagIcon className="w-4 h-4" />
               Filter by Tags
@@ -274,7 +274,7 @@ export default function SavedArticlesPage() {
 
         {/* Empty State */}
         {!isLoading && savedArticles.length === 0 && (
-          <div className="bg-white rounded-lg shadow-sm p-12 text-center">
+          <div className="bg-white rounded-lg shadow-xs p-12 text-center">
             <Bookmark className="w-16 h-16 mx-auto mb-4 text-gray-300" />
             <h3 className="text-xl font-semibold text-gray-900 mb-2">
               No saved articles yet
@@ -293,7 +293,7 @@ export default function SavedArticlesPage() {
             {savedArticles.map((savedArticle) => (
               <div
                 key={savedArticle.id}
-                className="bg-white rounded-lg shadow-sm overflow-hidden flex flex-col"
+                className="bg-white rounded-lg shadow-xs overflow-hidden flex flex-col"
               >
                 <div className="flex-1">
                   <ArticleCard
@@ -315,7 +315,7 @@ export default function SavedArticlesPage() {
             {savedArticles.map((savedArticle) => (
               <div
                 key={savedArticle.id}
-                className="bg-white rounded-lg shadow-sm overflow-hidden"
+                className="bg-white rounded-lg shadow-xs overflow-hidden"
               >
                 <ArticleListItem
                   article={savedArticle.article}

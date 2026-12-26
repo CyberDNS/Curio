@@ -19,3 +19,10 @@
 **/.pytest_cache
 **/*.db
 **/*.sqlite
+**/.ruff_cache
+**/dist
+**/coverage
+**/htmlcov
+backend/tests
+backend/media
+.claude

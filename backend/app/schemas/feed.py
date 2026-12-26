@@ -1,13 +1,13 @@
-from pydantic import BaseModel, HttpUrl
 from datetime import datetime
-from typing import Optional
+
+from pydantic import BaseModel, ConfigDict
 
 
 class FeedBase(BaseModel):
     url: str
-    title: Optional[str] = None
-    source_title: Optional[str] = None
-    description: Optional[str] = None
+    title: str | None = None
+    source_title: str | None = None
+    description: str | None = None
     is_active: bool = True
     fetch_interval: int = 60
 
@@ -17,20 +17,19 @@ class FeedCreate(FeedBase):
 
 
 class FeedUpdate(BaseModel):
-    url: Optional[str] = None
-    title: Optional[str] = None
-    source_title: Optional[str] = None
-    description: Optional[str] = None
-    is_active: Optional[bool] = None
-    fetch_interval: Optional[int] = None
+    url: str | None = None
+    title: str | None = None
+    source_title: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+    fetch_interval: int | None = None
 
 
 class Feed(FeedBase):
     id: int
-    source_title: Optional[str] = None
-    last_fetched: Optional[datetime] = None
+    source_title: str | None = None
+    last_fetched: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

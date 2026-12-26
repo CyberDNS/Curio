@@ -1,16 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
-from app.core.database import get_db
+
 from app.core.auth import get_current_user
+from app.core.database import get_db
 from app.models.feed import Feed
 from app.models.user import User
-from app.schemas.feed import Feed as FeedSchema, FeedCreate, FeedUpdate
+from app.schemas.feed import Feed as FeedSchema
+from app.schemas.feed import FeedCreate, FeedUpdate
 
 router = APIRouter()
 
 
-@router.get("/", response_model=List[FeedSchema])
+@router.get("/", response_model=list[FeedSchema])
 def get_feeds(
     skip: int = 0,
     limit: int = 100,
