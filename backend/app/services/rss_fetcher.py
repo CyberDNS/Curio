@@ -7,13 +7,13 @@ from pathlib import Path
 
 import feedparser
 import httpx
-import magic
 from bs4 import BeautifulSoup
 from sqlalchemy.orm import Session
 
 from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.feed import Feed
+from app.services.safe_image_fetch import ImageFetchError, fetch_image
 
 logger = logging.getLogger(__name__)
 
@@ -381,10 +381,9 @@ class RSSFetcher:
 
         Security features:
         - File size limit enforcement (10MB per file)
-        - Content-Type validation
-        - Magic byte verification (checks actual file type, not just extension)
+        - Internal addresses refused, also behind redirects (safe_image_fetch)
+        - Content-Type and magic byte validation, raster images only (no SVG)
         - Total storage quota enforcement (1GB)
-        - Allowed file type whitelist
         """
         try:
             # Skip if already a local path
@@ -403,7 +402,14 @@ class RSSFetcher:
 
             # Get file extension from URL or default to .jpg
             ext = os.path.splitext(image_url.split("?")[0])[1]
-            if not ext or ext not in [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"]:
+            if not ext or ext not in [
+                ".jpg",
+                ".jpeg",
+                ".png",
+                ".gif",
+                ".webp",
+                ".avif",
+            ]:
                 ext = ".jpg"
 
             filename = f"{url_hash}{ext}"
@@ -439,44 +445,17 @@ class RSSFetcher:
                 )
                 return None
 
-            # Download the image with streaming to check size before saving
-            async with client.stream(
-                "GET", image_url, follow_redirects=True
-            ) as response:
-                response.raise_for_status()
-
-                # Validate Content-Type header
-                content_type = response.headers.get("content-type", "").lower()
-                if content_type and not any(
-                    allowed in content_type for allowed in settings.ALLOWED_IMAGE_TYPES
-                ):
-                    logger.warning(
-                        f"Invalid content-type '{content_type}' for {image_url}"
-                    )
-                    return None
-
-                # Read content with size limit
-                content = b""
-                async for chunk in response.aiter_bytes():
-                    content += chunk
-                    if len(content) > settings.MAX_IMAGE_SIZE:
-                        logger.warning(
-                            f"Image too large (>{settings.MAX_IMAGE_SIZE} bytes): {image_url}"
-                        )
-                        return None
-
-            # Validate actual file type using magic bytes
-            mime_type = magic.from_buffer(content, mime=True)
-            if mime_type not in settings.ALLOWED_IMAGE_TYPES:
-                logger.warning(
-                    f"Invalid file type '{mime_type}' (magic bytes) for {image_url}"
+            # Fetch with the same checks as the image proxy: no internal
+            # addresses (also not through redirects), raster images only.
+            try:
+                image = await fetch_image(
+                    image_url, client, max_size=settings.MAX_IMAGE_SIZE
                 )
+            except ImageFetchError as e:
+                logger.warning(f"Skipped image {image_url}: {e}")
                 return None
-
-            # Additional size check after download
-            if len(content) == 0:
-                logger.warning(f"Empty file downloaded from {image_url}")
-                return None
+            content = image.content
+            mime_type = image.content_type
 
             # Save the image
             filepath.write_bytes(content)
@@ -491,11 +470,6 @@ class RSSFetcher:
             )
             return f"/media/images/{filename}"
 
-        except httpx.HTTPStatusError as e:
-            logger.warning(
-                f"HTTP error downloading image {image_url}: {e.response.status_code}"
-            )
-            return None
         except httpx.RequestError as e:
             logger.warning(f"Network error downloading image {image_url}: {str(e)}")
             return None
