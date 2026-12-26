@@ -62,6 +62,7 @@ class Settings(BaseSettings):
 
     # RSS
     RSS_FETCH_INTERVAL: int = 60  # minutes
+    FEED_FETCH_CONCURRENCY: int = 5  # Feeds fetched at the same time
 
     # Storage
     MEDIA_ROOT: str = (
@@ -70,7 +71,8 @@ class Settings(BaseSettings):
 
     # File Upload Security
     MAX_IMAGE_SIZE: int = 10 * 1024 * 1024  # 10MB per image
-    MAX_TOTAL_STORAGE: int = 1024 * 1024 * 1024  # 1GB total storage
+    # Total size of the image folder (1GB); old images make room for new ones
+    MAX_TOTAL_STORAGE: int = 1024 * 1024 * 1024
     ALLOWED_IMAGE_TYPES: list[str] = [
         "image/jpeg",
         "image/png",

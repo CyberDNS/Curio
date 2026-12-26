@@ -7,14 +7,20 @@ Also removes orphaned image files.
 
 import logging
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from sqlalchemy import and_, exists, not_
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.models.article import Article
 from app.models.saved_article import SavedArticle
+from app.services.image_storage import (
+    META_SUFFIX,
+    delete_image_files,
+    image_references,
+    images_dir,
+    list_image_files,
+    local_image_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,83 +109,40 @@ class ArticleCleanupService:
             "cleaned_images": cleaned_images,
         }
 
-    def cleanup_orphaned_images(self, candidate_urls: list[str] = None) -> int:
+    def cleanup_orphaned_images(self, candidate_urls: list[str] | None = None) -> int:
         """
         Remove image files that are no longer referenced by any article.
 
         Args:
-            candidate_urls: Optional list of image URLs to check. If None, checks all files.
+            candidate_urls: Image URLs to check. None checks every file in the
+                image folder; an empty list checks nothing.
 
         Returns:
             Number of images deleted
         """
-        media_root = Path(settings.MEDIA_ROOT)
-        images_dir = media_root / "images"
-
-        if not images_dir.exists():
+        directory = images_dir()
+        if not directory.exists():
             logger.info("Images directory does not exist, skipping cleanup")
             return 0
 
-        deleted_count = 0
-
-        # If specific URLs provided, check only those
-        if candidate_urls:
-            for url in candidate_urls:
-                if self._is_local_image(url):
-                    deleted_count += self._delete_image_if_orphaned(url)
+        if candidate_urls is None:
+            candidates = {
+                name
+                for name in list_image_files(directory)
+                if not name.endswith(META_SUFFIX)
+            }
         else:
-            # Check all image files in the directory
-            for image_file in images_dir.rglob("*"):
-                if image_file.is_file():
-                    # Construct the URL path
-                    relative_path = image_file.relative_to(media_root)
-                    url = f"/api/media/{relative_path}"
-                    deleted_count += self._delete_image_if_orphaned(url)
+            candidates = {local_image_name(url) for url in candidate_urls} - {None}
+        if not candidates:
+            logger.info("Cleaned up 0 orphaned images")
+            return 0
+
+        references, _ = image_references(self.db)
+        orphaned = sorted(candidates - references.keys())
+        deleted_count = len(delete_image_files(directory, orphaned))
 
         logger.info(f"Cleaned up {deleted_count} orphaned images")
         return deleted_count
-
-    def _is_local_image(self, url: str) -> bool:
-        """Check if URL is a local image (not external)."""
-        return url.startswith("/api/media/") or url.startswith("/static/")
-
-    def _delete_image_if_orphaned(self, url: str) -> int:
-        """
-        Delete image file if it's not referenced by any article.
-
-        Returns:
-            1 if deleted, 0 if kept
-        """
-        # Check if any article references this image
-        is_referenced = (
-            self.db.query(Article.id).filter(Article.image_urls.contains([url])).first()
-        )
-
-        if is_referenced:
-            return 0  # Image is still in use
-
-        # Convert URL to file path
-        media_root = Path(settings.MEDIA_ROOT)
-
-        if url.startswith("/api/media/"):
-            relative_path = url.replace("/api/media/", "")
-        elif url.startswith("/static/"):
-            relative_path = url.replace("/static/", "")
-        else:
-            return 0  # Not a local file
-
-        file_path = media_root / relative_path
-
-        if file_path.exists() and file_path.is_file():
-            try:
-                file_path.unlink()
-                logger.debug(f"Deleted orphaned image: {file_path}")
-                return 1
-            except Exception as e:
-                logger.error(f"Failed to delete image {file_path}: {e}")
-                return 0
-
-        return 0
 
     def get_cleanup_stats(self, days_to_keep: int = 8) -> dict:
         """

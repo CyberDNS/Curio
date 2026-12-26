@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -36,7 +37,10 @@ class FeedScheduler:
             # Clean up old articles (>8 days) and their images
             from app.services.article_cleanup import cleanup_old_articles
 
-            cleanup_result = cleanup_old_articles(db, days_to_keep=8)
+            # Runs in a worker thread: it deletes files and must not block the app
+            cleanup_result = await asyncio.to_thread(
+                cleanup_old_articles, db, days_to_keep=8
+            )
             logger.info(
                 f"Cleanup completed: {cleanup_result['deleted_articles']} articles "
                 f"and {cleanup_result['cleaned_images']} images deleted"
