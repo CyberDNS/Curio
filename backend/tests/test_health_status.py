@@ -18,6 +18,15 @@ from app.models.user import User
 from app.services import system_status
 from app.services.llm_processor import LLMProcessor
 from app.services.rss_fetcher import RSSFetcher
+from tests.test_image_storage import (  # noqa: F401  fixtures images_dir and web
+    add_article,
+    add_feed,
+    feed_xml,
+    images_dir,
+    jpeg,
+    put_image,
+    web,
+)
 
 RSS = """<?xml version="1.0"?>
 <rss version="2.0"><channel><title>Feed</title>
@@ -200,6 +209,25 @@ class TestAIStatus:
         assert status.ai_last_success_at is not None
         assert unrated.summary == "S"
 
+    async def test_a_save_error_is_not_an_ai_failure(self, db_session, unrated):
+        with patch.object(
+            LLMProcessor, "_apply_result", side_effect=RuntimeError("db down")
+        ):
+            assert await process(db_session, return_value=answer(json.dumps(GOOD))) == 0
+
+        status = system_status.get_status(db_session)
+        assert status.ai_failing_since is None
+        assert status.ai_last_success_at is not None
+
+    async def test_one_answer_in_a_run_counts_as_success(
+        self, db_session, multiple_articles
+    ):
+        replies = [api_error(openai.RateLimitError, 429)] * 4 + [
+            answer(json.dumps(GOOD))
+        ]
+        assert await process(db_session, side_effect=replies) == 1
+        assert system_status.get_status(db_session).ai_failing_since is None
+
     async def test_state_is_persisted(self, db_engine, db_session, unrated):
         from sqlalchemy.orm import Session
 
@@ -211,27 +239,53 @@ class TestAIStatus:
 
 class TestStorageStatus:
     async def test_refusal_sets_and_success_clears(
-        self, db_session, tmp_path, monkeypatch
+        self,
+        db_session,
+        test_user,
+        images_dir,  # noqa: F811  fixture imported above
+        web,  # noqa: F811
+        monkeypatch,
     ):
-        monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
-        jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
-        (tmp_path / "images").mkdir()
-        (tmp_path / "images" / "old.jpg").write_bytes(jpeg)
+        feeds, images, _ = web
+        # The folder is full with images of a saved article: nothing can go
+        names = [
+            put_image(images_dir, f"https://old.example.com/{i}.jpg", 5)
+            for i in range(3)
+        ]
+        add_article(
+            db_session,
+            test_user,
+            "https://n/saved",
+            [f"/media/images/{n}" for n in names],
+            saved=True,
+        )
+        monkeypatch.setattr(settings, "MAX_TOTAL_STORAGE", 3500)
+        refused = "https://img.example.com/refused.jpg"
+        images[refused] = jpeg(refused)
+        feeds["https://a.example.com/rss"] = feed_xml("a", [[refused]])
+        feed = add_feed(db_session, test_user, "https://a.example.com/rss")
 
-        def respond(request):
-            return httpx.Response(
-                200, headers={"content-type": "image/jpeg"}, content=jpeg
-            )
+        await RSSFetcher(db_session).fetch_single_feed(feed)
 
-        fetcher = RSSFetcher(db_session)
-        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            monkeypatch.setattr(settings, "MAX_TOTAL_STORAGE", 1)
-            assert await fetcher._download_image("https://e.com/a.jpg", client) is None
-            assert system_status.get_status(db_session).storage_full_since is not None
+        db_session.expire_all()
+        assert system_status.get_status(db_session).storage_full_since is not None
 
-            monkeypatch.setattr(settings, "MAX_TOTAL_STORAGE", 10**9)
-            assert await fetcher._download_image("https://e.com/a.jpg", client)
-            assert system_status.get_status(db_session).storage_full_since is None
+        # Room again: the next stored image clears it
+        monkeypatch.setattr(settings, "MAX_TOTAL_STORAGE", 10**9)
+        stored = "https://img.example.com/stored.jpg"
+        images[stored] = jpeg(stored)
+        feeds["https://b.example.com/rss"] = feed_xml("b", [[stored]])
+        other = add_feed(db_session, test_user, "https://b.example.com/rss")
+
+        await RSSFetcher(db_session).fetch_single_feed(other)
+
+        db_session.expire_all()
+        assert system_status.get_status(db_session).storage_full_since is None
+
+    def test_state_survives_a_rollback_of_the_session(self, db_session):
+        system_status.record_storage_state(db_session.get_bind(), True)
+        db_session.rollback()
+        assert system_status.get_status(db_session).storage_full_since is not None
 
 
 @pytest.fixture
@@ -315,8 +369,9 @@ class TestStatusEndpoint:
         self, authenticated_client, situation
     ):
         body = authenticated_client.get("/api/status").json()
+        # Unrated articles of any age: the rating run picks them all up
         assert body == {
-            "waiting_articles": 2,
+            "waiting_articles": 3,
             "failing_feeds": 1,
             "ratings_delayed": True,
             "operator": None,
@@ -328,7 +383,7 @@ class TestStatusEndpoint:
         test_user.is_operator = True
         db_session.commit()
         body = authenticated_client.get("/api/status").json()
-        assert body["waiting_articles"] == 2
+        assert body["waiting_articles"] == 3
         assert body["operator"]["ai"]["failing"] is True
         assert body["operator"]["ai"]["error_kind"] == "model_unavailable"
         assert body["operator"]["storage"]["full"] is True

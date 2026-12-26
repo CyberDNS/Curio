@@ -2,11 +2,14 @@ import asyncio
 import json
 import logging
 import re
-from datetime import timedelta
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from enum import Enum
+from itertools import zip_longest
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.article import Article
 from app.models.category import Category
@@ -22,12 +25,17 @@ from app.services.rate_limiter import (
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_SELECTION_PROMPT = "Select all articles that are informative and well-written."
+
+# Article ids per query when callers pass a long list of ids
+_ID_CHUNK = 500
+
 # Shared rate limiter and semaphore across all LLMProcessor instances
 # This prevents race conditions when multiple requests process articles in parallel
 _shared_rate_limiter = None
 _shared_semaphore = None
-_article_locks = {}  # Dict of article_id -> asyncio.Lock
-_locks_lock = asyncio.Lock()  # Lock for managing the locks dict
+# article_id -> [lock, number of coroutines holding or waiting for it]
+_article_locks: dict[int, list] = {}
 
 
 def _get_shared_rate_limiter():
@@ -46,13 +54,24 @@ def _get_shared_semaphore():
     return _shared_semaphore
 
 
-async def _get_article_lock(article_id: int) -> asyncio.Lock:
-    """Get or create a lock for a specific article ID."""
-    global _article_locks
-    async with _locks_lock:
-        if article_id not in _article_locks:
-            _article_locks[article_id] = asyncio.Lock()
-        return _article_locks[article_id]
+@asynccontextmanager
+async def _article_lock(article_id: int) -> AsyncIterator[None]:
+    """Hold the lock of one article; the lock is dropped once nobody uses it."""
+    entry = _article_locks.setdefault(article_id, [asyncio.Lock(), 0])
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            yield
+    finally:
+        entry[1] -= 1
+        if entry[1] == 0:
+            del _article_locks[article_id]
+
+
+def _round_robin(groups: Iterable[list]) -> Iterator:
+    """Take one item of each group in turn until all groups are empty."""
+    for row in zip_longest(*groups):
+        yield from (item for item in row if item is not None)
 
 
 def parse_json_object(content: str | None) -> dict:
@@ -64,9 +83,46 @@ def parse_json_object(content: str | None) -> dict:
     return result
 
 
+@dataclass
+class UserContext:
+    """What the model needs to know about the owner of an article."""
+
+    user_id: int
+    selection_prompt: str
+    categories: list[Category]
+
+    @property
+    def category_ids(self) -> set[int]:
+        return {category.id for category in self.categories}
+
+
+class Outcome(Enum):
+    RATED = "rated"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    AI_FAILED = "ai_failed"
+
+
+@dataclass
+class AICalls:
+    """The AI calls of one run: how many answered, and the errors of the others."""
+
+    answers: int = 0
+    errors: list[BaseException] = field(default_factory=list)
+
+
 class LLMProcessor:
-    def __init__(self, db: Session):
+    def __init__(
+        self,
+        db: Session,
+        session_factory: Callable[[], Session] | None = None,
+    ):
         self.db = db
+        # Every article gets its own session, so an error in one article cannot
+        # roll back or expire the work on another.
+        self.session_factory = session_factory or sessionmaker(
+            bind=db.get_bind(), autocommit=False, autoflush=False
+        )
         self.client = create_chat_client()
         self.duplicate_detector = DuplicateDetector(db)
         # Use shared instances to coordinate across parallel requests
@@ -77,176 +133,239 @@ class LLMProcessor:
         self, article_ids: list[int] | None = None, user_id: int | None = None
     ) -> int:
         """
-        Process articles with LLM - comprehensive analysis and categorization.
+        Rate all unrated articles (or the given ones) with the model.
 
-        New behavior:
-        - Only processes articles from last 24 hours (configurable)
-        - Assigns articles to categories (no tags)
-        - Detects duplicates using embeddings
-        - No automatic hot article evaluation (removed)
+        Each article is rated with the interests and categories of its owner.
+        Users take turns, so one user's backlog does not hold up the others.
+
+        Returns:
+            Number of articles rated successfully
         """
-
-        # Get unprocessed articles from last 24 hours only (unless specific IDs requested)
-        days_back = 1
-        date_threshold = utcnow() - timedelta(days=days_back)
-
-        query = self.db.query(Article).filter(Article.summary.is_(None))
-
-        # Only apply date filter if not processing specific article IDs
-        if not article_ids:
-            query = query.filter(Article.created_at >= date_threshold)
-
-        if article_ids:
-            query = query.filter(Article.id.in_(article_ids))
-        if user_id:
-            query = query.filter(Article.user_id == user_id)
-
-        articles = query.limit(50).all()  # Process in batches
-
-        if not articles:
-            logger.info("No articles to process (within 24-hour window)")
+        ids_by_user = self._waiting_article_ids(article_ids, user_id)
+        if not ids_by_user:
+            logger.info("No articles to process")
             return 0
 
-        # Get user_id from first article if not provided
-        if not user_id and articles:
-            user_id = articles[0].user_id
+        contexts: dict[int, UserContext] = {}
+        for owner_id in ids_by_user:
+            try:
+                contexts[owner_id] = self._load_user_context(owner_id)
+            except Exception as e:
+                logger.error(
+                    f"Could not load the settings of user {owner_id}, "
+                    f"skipping {len(ids_by_user[owner_id])} articles: {e!r}"
+                )
 
-        # Get user's content selection prompt (must filter by user_id for multi-tenancy)
-        selection_prompt_setting = (
-            self.db.query(UserSettings)
-            .filter(
-                UserSettings.key == "llm_selection_prompt",
-                UserSettings.user_id == user_id,
+        queue = list(
+            _round_robin(
+                [(owner_id, article_id) for article_id in ids]
+                for owner_id, ids in ids_by_user.items()
+                if owner_id in contexts
             )
-            .first()
+        )
+        logger.info(
+            f"Processing {len(queue)} articles of {len(contexts)} user(s) with LLM"
         )
 
-        if not selection_prompt_setting:
-            logger.warning(
-                f"No LLM selection prompt configured for user {user_id}, using default behavior"
-            )
-            selection_prompt = (
-                "Select all articles that are informative and well-written."
-            )
-        else:
-            selection_prompt = selection_prompt_setting.value
+        outcomes: list[Outcome] = []
+        calls = AICalls()
+        pending = iter(queue)
 
-        # Get existing active (non-deleted) categories with descriptions for the LLM to consider
-        existing_categories = (
-            self.db.query(Category)
-            .filter(Category.is_deleted.is_(False), Category.user_id == user_id)
-            .all()
-        )
+        async def worker() -> None:
+            for owner_id, article_id in pending:
+                outcomes.append(
+                    await self._process_single_article(
+                        article_id, contexts[owner_id], calls
+                    )
+                )
 
-        logger.info(f"Processing {len(articles)} articles from last {days_back} day(s)")
+        workers = max(1, min(settings.LLM_MAX_CONCURRENT, len(queue)))
+        await asyncio.gather(*(worker() for _ in range(workers)))
 
-        # Process articles in parallel with rate limiting
-        tasks = [
-            self._process_single_article(article, selection_prompt, existing_categories)
-            for article in articles
-        ]
+        # The articles were saved through other sessions: let the caller's session
+        # load them again instead of showing what it had before.
+        self.db.expire_all()
 
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        # Count successful processing
-        processed = sum(1 for r in results if r is True)
-        ai_errors = [r for r in results if isinstance(r, BaseException)]
-        failed = len(results) - processed
-
-        if failed > 0:
+        processed = outcomes.count(Outcome.RATED)
+        failed = len(outcomes) - processed - outcomes.count(Outcome.SKIPPED)
+        if failed:
             logger.warning(f"Failed to process {failed} articles")
 
         # The provider counts as failing only when a whole run gets no answer
-        if len(ai_errors) < len(results):
-            system_status.record_ai_success(self.db)
-        elif ai_errors:
-            system_status.record_ai_failure(self.db, ai_errors)
+        try:
+            if calls.answers:
+                system_status.record_ai_success(self.db)
+            elif calls.errors:
+                system_status.record_ai_failure(self.db, calls.errors)
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Could not record the AI provider status: {e!r}")
 
         logger.info(f"Processed {processed} articles with LLM (parallel)")
         return processed
 
+    def _waiting_article_ids(
+        self, article_ids: list[int] | None, user_id: int | None
+    ) -> dict[int, list[int]]:
+        """Ids of unrated articles per owner, newest first."""
+        if article_ids is not None and not article_ids:
+            return {}
+
+        def query(session: Session, ids: list[int] | None):
+            q = session.query(Article.id, Article.user_id).filter(
+                Article.summary.is_(None)
+            )
+            if ids is not None:
+                q = q.filter(Article.id.in_(ids))
+            if user_id:
+                q = q.filter(Article.user_id == user_id)
+            return q.order_by(Article.created_at.desc(), Article.id.desc()).all()
+
+        with self.session_factory() as session:
+            if article_ids is None:
+                rows = query(session, None)
+            else:
+                unique_ids = list(dict.fromkeys(article_ids))
+                rows = []
+                for i in range(0, len(unique_ids), _ID_CHUNK):
+                    rows.extend(query(session, unique_ids[i : i + _ID_CHUNK]))
+
+        ids_by_user: dict[int, list[int]] = {}
+        for article_id, owner_id in rows:
+            ids_by_user.setdefault(owner_id, []).append(article_id)
+        return ids_by_user
+
+    def _load_user_context(self, user_id: int) -> UserContext:
+        """Load a user's interest prompt and active categories."""
+        with self.session_factory() as session:
+            selection_prompt_setting = (
+                session.query(UserSettings)
+                .filter(
+                    UserSettings.key == "llm_selection_prompt",
+                    UserSettings.user_id == user_id,
+                )
+                .first()
+            )
+            categories = (
+                session.query(Category)
+                .filter(Category.is_deleted.is_(False), Category.user_id == user_id)
+                .all()
+            )
+            # Detached after the session closes; their loaded fields stay readable.
+
+        if selection_prompt_setting and selection_prompt_setting.value:
+            selection_prompt = selection_prompt_setting.value
+        else:
+            logger.warning(
+                f"No LLM selection prompt configured for user {user_id}, using default behavior"
+            )
+            selection_prompt = DEFAULT_SELECTION_PROMPT
+
+        return UserContext(user_id, selection_prompt, categories)
+
     async def _process_single_article(
-        self,
-        article: Article,
-        selection_prompt: str,
-        existing_categories: list[Category],
-    ) -> bool:
+        self, article_id: int, context: UserContext, calls: AICalls | None = None
+    ) -> Outcome:
         """
-        Process a single article with rate limiting and concurrency control.
+        Rate one article in its own database sessions.
 
-        Uses per-article locks to prevent concurrent processing of the same article.
+        A per-article lock keeps two runs from rating the same article at once;
+        an article that is no longer unrated once the lock is held is skipped.
+        No database connection is held while waiting for the model.
 
-        Returns:
-            True if successful, the exception if the AI call failed,
-            False if a later step failed
+        Every AI call is counted in `calls`: an answer, or the error of a failed
+        call (AI_FAILED). A later step failing (saving) returns FAILED.
         """
-        # Get lock for this specific article to prevent concurrent processing
-        article_lock = await _get_article_lock(article.id)
-
-        async with article_lock:
+        if calls is None:
+            calls = AICalls()
+        async with _article_lock(article_id):
             try:
-                # Refresh article from DB to get latest state
-                self.db.refresh(article)
+                with self.session_factory() as session:
+                    article = session.get(Article, article_id)
+                    if (
+                        article is None
+                        or article.summary is not None
+                        or article.user_id != context.user_id
+                    ):
+                        return Outcome.SKIPPED
 
-                # Comprehensive LLM analysis (with rate limiting inside)
+            except Exception as e:
+                logger.error(f"Error loading article {article_id}: {e!r}")
+                return Outcome.FAILED
+
+            try:
                 result = await self._analyze_article_comprehensive(
-                    article, selection_prompt, existing_categories
+                    article, context.selection_prompt, context.categories
                 )
             except Exception as e:
-                # The article stays unprocessed so that a later run retries it
-                logger.error(f"Error processing article {article.id}: {e!r}")
-                self.db.rollback()
-                return e
+                # The article stays unrated, so the next run tries it again.
+                logger.error(f"Error processing article {article_id}: {e!r}")
+                calls.errors.append(e)
+                return Outcome.AI_FAILED
+            calls.answers += 1
 
-            try:
-                # Update article with LLM-enhanced data
-                article.llm_title = result.get("title")
-                article.llm_subtitle = result.get("subtitle")
-                article.llm_summary = result.get("summary")
+            with self.session_factory() as session:
+                try:
+                    article = session.get(Article, article_id)
+                    if article is None or article.summary is not None:
+                        return Outcome.SKIPPED
+                    self._apply_result(article, result, context)
+                    session.commit()
+                except Exception as e:
+                    session.rollback()
+                    logger.error(f"Error saving article {article_id}: {e!r}")
+                    return Outcome.FAILED
 
-                # Backward compatibility fields
-                article.summary = result.get("summary", "")
-                article.relevance_score = result.get("relevance_score", 0.0)
+                # The rating is saved; what follows only refines it.
+                await self._detect_duplicates(session, article)
+                self._apply_downvote_penalty(session, article)
 
-                # Assign to category (only if LLM found a matching category)
-                category_id = result.get("category_id")
-                if category_id in {category.id for category in existing_categories}:
-                    article.category_id = category_id
-                # If no category match, leave category_id as None
+            logger.info(f"Processed article {article_id}: {result.get('title')}")
+            return Outcome.RATED
 
-                # Commit article updates before duplicate detection
-                self.db.commit()
+    @staticmethod
+    def _apply_result(article: Article, result: dict, context: UserContext) -> None:
+        """Store the model's answer on the article."""
+        article.llm_title = result.get("title")
+        article.llm_subtitle = result.get("subtitle")
+        article.llm_summary = result.get("summary")
 
-                # Duplicate detection (generates embedding and checks for duplicates)
-                original = await self.duplicate_detector.process_article_for_duplicates(
-                    article
-                )
-                if original:
-                    logger.info(
-                        f"Article {article.id} marked as duplicate of {original.id}"
-                    )
+        # Backward compatibility fields
+        article.summary = result.get("summary", "")
+        article.relevance_score = result.get("relevance_score", 0.0)
 
-                # Apply downvote-based score adjustment
-                downvote_handler = DownvoteHandler(self.db, article.user_id)
-                penalty_applied = downvote_handler.apply_downvote_penalty(article)
-                if penalty_applied:
-                    logger.info(
-                        f"Article {article.id}: Score adjusted from {article.relevance_score:.2f} "
-                        f"to {article.adjusted_relevance_score:.2f} due to downvoted similarity"
-                    )
+        # Only a category of the article's owner; anything else leaves it empty
+        category_id = result.get("category_id")
+        article.category_id = (
+            category_id if category_id in context.category_ids else None
+        )
 
-                # Commit downvote adjustments
-                self.db.commit()
-
+    async def _detect_duplicates(self, session: Session, article: Article) -> None:
+        article_id = article.id
+        try:
+            detector = self.duplicate_detector.with_session(session)
+            original = await detector.process_article_for_duplicates(article)
+            if original:
                 logger.info(
-                    f"Processed article {article.id}: {article.llm_title or article.title}"
+                    f"Article {article_id} marked as duplicate of {original.id}"
                 )
-                return True
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Duplicate check failed for article {article_id}: {e!r}")
 
-            except Exception as e:
-                logger.error(f"Error processing article {article.id}: {str(e)}")
-                self.db.rollback()
-                return False
+    def _apply_downvote_penalty(self, session: Session, article: Article) -> None:
+        article_id = article.id
+        try:
+            downvote_handler = DownvoteHandler(session, article.user_id)
+            if downvote_handler.apply_downvote_penalty(article):
+                logger.info(
+                    f"Article {article.id}: Score adjusted from {article.relevance_score:.2f} "
+                    f"to {article.adjusted_relevance_score:.2f} due to downvoted similarity"
+                )
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Downvote adjustment failed for article {article_id}: {e!r}")
 
     async def _analyze_article(self, article: Article, selection_prompt: str) -> dict:
         """Analyze a single article with LLM."""
@@ -511,9 +630,13 @@ Analyze and provide comprehensive JSON output."""
         # Truncate and add ellipsis
         return text[:max_chars] + "..."
 
-    async def regenerate_summaries(self, category_id: int | None = None) -> int:
-        """Regenerate summaries for existing articles."""
+    async def regenerate_summaries(
+        self, category_id: int | None = None, user_id: int | None = None
+    ) -> int:
+        """Regenerate summaries for existing articles (of one user, if given)."""
         query = self.db.query(Article)
+        if user_id is not None:
+            query = query.filter(Article.user_id == user_id)
         if category_id:
             query = query.filter(Article.category_id == category_id)
 
@@ -527,4 +650,6 @@ Analyze and provide comprehensive JSON output."""
 
         # Reprocess
         article_ids = [a.id for a in articles]
-        return await self.process_articles(article_ids)
+        if not article_ids:
+            return 0
+        return await self.process_articles(article_ids, user_id=user_id)

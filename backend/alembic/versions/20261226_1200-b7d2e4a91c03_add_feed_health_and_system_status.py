@@ -1,7 +1,7 @@
 """Add feed health, system status and the operator flag
 
 Revision ID: b7d2e4a91c03
-Revises: f6744f212bbe
+Revises: b7e2c4d91a3f
 Create Date: 2026-12-26 12:00:00.000000
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "b7d2e4a91c03"
-down_revision = "f6744f212bbe"
+down_revision = "b7e2c4d91a3f"
 branch_labels = None
 depends_on = None
 

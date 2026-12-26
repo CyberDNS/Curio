@@ -71,17 +71,16 @@ def record_ai_failure(db: Session, errors: list[BaseException]) -> None:
     db.commit()
 
 
-def record_storage_full(db: Session) -> None:
-    """Flushed, not committed: the caller's commit carries it."""
-    status = get_status(db)
-    if status.storage_full_since is None:
-        status.storage_full_since = utcnow()
-        db.flush()
+def record_storage_state(bind, full: bool) -> None:
+    """Record whether image downloads are refused because the storage is full.
 
-
-def record_storage_ok(db: Session) -> None:
-    """Flushed, not committed: the caller's commit carries it."""
-    status = get_status(db)
-    if status.storage_full_since is not None:
-        status.storage_full_since = None
-        db.flush()
+    Uses its own session and commits, so that a rollback in the caller's
+    session cannot lose it.
+    """
+    with Session(bind=bind) as db:
+        status = get_status(db)
+        if not full:
+            status.storage_full_since = None
+        elif status.storage_full_since is None:
+            status.storage_full_since = utcnow()
+        db.commit()

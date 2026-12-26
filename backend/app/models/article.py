@@ -5,9 +5,11 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
+    text,
 )
 from sqlalchemy.orm import relationship
 
@@ -17,13 +19,19 @@ from app.core.database import Base
 
 class Article(Base):
     __tablename__ = "articles"
+    __table_args__ = (
+        Index("ix_articles_user_published", "user_id", "published_date"),
+        Index("ix_articles_user_category", "user_id", "category_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     feed_id = Column(
-        Integer, ForeignKey("feeds.id"), nullable=True
+        Integer, ForeignKey("feeds.id"), nullable=True, index=True
     )  # Nullable: articles remain when feed is deleted
-    category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
+    category_id = Column(
+        Integer, ForeignKey("categories.id"), nullable=True, index=True
+    )
 
     # Original article data from RSS
     title = Column(String, nullable=False)
@@ -31,7 +39,7 @@ class Article(Base):
     description = Column(Text)
     content = Column(Text)
     author = Column(String)
-    published_date = Column(DateTime)
+    published_date = Column(DateTime, index=True)
 
     # LLM enhanced data
     llm_title = Column(String)  # LLM-generated improved title
@@ -45,7 +53,9 @@ class Article(Base):
     relevance_score = Column(Float, default=0.0)  # >= 0.6 means "recommended"
 
     # User feedback and score adjustment
-    user_vote = Column(Integer, default=0)  # 0 = neutral, -1 = downvote
+    user_vote = Column(
+        Integer, default=0, nullable=False, server_default=text("0")
+    )  # 0 = neutral, -1 = downvote
     vote_updated_at = Column(DateTime, nullable=True)
     adjusted_relevance_score = Column(
         Float, nullable=True
@@ -53,7 +63,9 @@ class Article(Base):
     score_adjustment_reason = Column(Text, nullable=True)  # Brief explanation for UI
 
     # Duplicate detection
-    is_duplicate = Column(Boolean, default=False)  # True if article is a duplicate
+    is_duplicate = Column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )  # True if article is a duplicate
     duplicate_of_id = Column(
         Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
     )  # Points to the best/original article

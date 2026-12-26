@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -23,7 +24,7 @@ class FeedScheduler:
         New pipeline:
         1. Fetch new articles from RSS feeds (7-day window for duplicate prevention)
         2. Clean up old articles (>8 days)
-        3. Process articles from last 24 hours with LLM (classify + score + deduplicate)
+        3. Rate all unrated articles with LLM, per user (classify + score + deduplicate)
         4. Generate/update newspapers for all users (rule-based, incremental)
         """
         db = SessionLocal()
@@ -36,17 +37,20 @@ class FeedScheduler:
             # Clean up old articles (>8 days) and their images
             from app.services.article_cleanup import cleanup_old_articles
 
-            cleanup_result = cleanup_old_articles(db, days_to_keep=8)
+            # Runs in a worker thread: it deletes files and must not block the app
+            cleanup_result = await asyncio.to_thread(
+                cleanup_old_articles, db, days_to_keep=8
+            )
             logger.info(
                 f"Cleanup completed: {cleanup_result['deleted_articles']} articles "
                 f"and {cleanup_result['cleaned_images']} images deleted"
             )
 
-            # Process articles from last 24 hours with LLM
+            # Rate all unrated articles of all users with LLM
             # (Classification, scoring, duplicate detection)
             processor = LLMProcessor(db)
             processed = await processor.process_articles()
-            logger.info(f"Processed {processed} articles with LLM (last 24 hours)")
+            logger.info(f"Processed {processed} articles with LLM")
 
             # Generate/update newspapers for all users (rule-based curation)
             generator = NewspaperGenerator(db)

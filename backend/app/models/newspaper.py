@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Integer
+from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Index, Integer
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -7,6 +7,8 @@ from app.core.database import Base
 
 class Newspaper(Base):
     __tablename__ = "newspapers"
+    # One newspaper per user and day
+    __table_args__ = (Index("idx_user_newspaper_date", "user_id", "date", unique=True),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

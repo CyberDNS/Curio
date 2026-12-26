@@ -201,18 +201,21 @@ Go to **Settings → Categories** to organize your feeds:
 
 ### Environment Variables
 
-| Variable             | Required | Default                  | Description                                 |
-| -------------------- | -------- | ------------------------ | ------------------------------------------- |
-| `OPENAI_API_KEY`     | Yes      | -                        | API key of your LLM provider                |
-| `OPENAI_BASE_URL`    | No       | OpenAI                   | URL of another OpenAI-compatible API        |
-| `LLM_MODEL`          | No       | `gpt-6-luna`             | Model to use                                |
-| `EMBEDDING_MODEL`    | No       | `text-embedding-3-small` | Embedding model; empty turns embeddings off |
-| `EMBEDDING_BASE_URL` | No       | `OPENAI_BASE_URL`        | Separate API URL for embeddings             |
-| `EMBEDDING_API_KEY`  | No       | `OPENAI_API_KEY`         | Separate API key for embeddings             |
-| `SECRET_KEY`         | Yes      | -                        | Random string for JWT tokens (min 32 chars) |
-| `POSTGRES_PASSWORD`  | Yes      | -                        | Database password                           |
-| `DEV_MODE`           | No       | `false`                  | Set to `true` for single-user mode          |
-| `RSS_FETCH_INTERVAL` | No       | `60`                     | Minutes between automatic feed updates      |
+| Variable                 | Required | Default                  | Description                                                                      |
+| ------------------------ | -------- | ------------------------ | -------------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`         | Yes      | -                        | API key of your LLM provider                                                     |
+| `OPENAI_BASE_URL`        | No       | OpenAI                   | URL of another OpenAI-compatible API                                             |
+| `LLM_MODEL`              | No       | `gpt-6-luna`             | Model to use                                                                     |
+| `EMBEDDING_MODEL`        | No       | `text-embedding-3-small` | Embedding model; empty turns embeddings off                                      |
+| `EMBEDDING_BASE_URL`     | No       | `OPENAI_BASE_URL`        | Separate API URL for embeddings                                                  |
+| `EMBEDDING_API_KEY`      | No       | `OPENAI_API_KEY`         | Separate API key for embeddings                                                  |
+| `SECRET_KEY`             | Yes      | -                        | Random string for JWT tokens (min 32 chars)                                      |
+| `POSTGRES_PASSWORD`      | Yes      | -                        | Database password                                                                |
+| `DEV_MODE`               | No       | `false`                  | Set to `true` for single-user mode                                               |
+| `RSS_FETCH_INTERVAL`     | No       | `60`                     | Minutes between automatic feed updates                                           |
+| `FEED_FETCH_CONCURRENCY` | No       | `5`                      | Feeds fetched at the same time                                                   |
+| `MAX_TOTAL_STORAGE`      | No       | `1073741824` (1 GB)      | Image folder limit in bytes; old images that saved articles don't need make room |
+| `MAX_IMAGE_SIZE`         | No       | `10485760` (10 MB)       | Largest image downloaded, in bytes                                               |
 
 ### Using Another LLM Provider
 

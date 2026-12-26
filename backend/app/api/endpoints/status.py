@@ -1,12 +1,9 @@
 """What the signed-in user needs to know about missing articles."""
 
-from datetime import timedelta
-
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
-from app.core.clock import utcnow
 from app.core.database import get_db
 from app.models.article import Article
 from app.models.feed import Feed
@@ -17,9 +14,6 @@ from app.services.system_status import STATUS_ID
 
 router = APIRouter()
 
-# The rating run only picks up unrated articles of the last day
-RATING_WINDOW = timedelta(days=1)
-
 
 @router.get("", response_model=Status)
 def get_status(
@@ -27,13 +21,10 @@ def get_status(
     current_user: User = Depends(get_current_user),
 ):
     """Waiting articles and failing feeds of the user; service problems for operators."""
+    # Every unrated article: the rating run picks them all up, whatever their age
     waiting_articles = (
         db.query(Article)
-        .filter(
-            Article.user_id == current_user.id,
-            Article.summary.is_(None),
-            Article.created_at >= utcnow() - RATING_WINDOW,
-        )
+        .filter(Article.user_id == current_user.id, Article.summary.is_(None))
         .count()
     )
     failing_feeds = (
