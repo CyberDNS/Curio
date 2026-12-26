@@ -197,26 +197,19 @@ async def download_article_images(
     articles = db.query(Article).all()
     updated_count = 0
 
+    # One fetcher for all images: the image folder is listed once
+    fetcher = RSSFetcher(db)
     async with httpx.AsyncClient(timeout=30.0) as client:
         for article in articles:
             updated = False
 
-            # Download primary image if it's external
-            if article.image_url and not article.image_url.startswith("/static/"):
-                fetcher = RSSFetcher(db)
-                local_path = await fetcher._download_image(article.image_url, client)
-                if local_path:
-                    article.image_url = local_path
-                    updated = True
-
-            # Download additional images if they're external
+            # Download images if they're external
             if article.image_urls:
                 new_urls = []
                 for url in article.image_urls:
                     if url.startswith("/static/"):
                         new_urls.append(url)
                     else:
-                        fetcher = RSSFetcher(db)
                         local_path = await fetcher._download_image(url, client)
                         if local_path:
                             new_urls.append(local_path)

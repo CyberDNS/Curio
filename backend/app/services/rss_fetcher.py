@@ -1,9 +1,9 @@
+import asyncio
 import hashlib
 import logging
 import os
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 
 import feedparser
 import httpx
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.feed import Feed
+from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +22,30 @@ logger = logging.getLogger(__name__)
 class RSSFetcher:
     def __init__(self, db: Session):
         self.db = db
+        self._storage: ImageStorage | None = None
+        self._claimed_links: set[str] = set()
 
-    async def fetch_feed(self, feed: Feed, days_back: int = None) -> list[dict]:
+    async def _get_storage(self) -> ImageStorage:
+        """The image folder of the current run; listed once per run."""
+        if self._storage is None:
+            self._storage = ImageStorage(self.db)
+            await self._storage.load()
+        return self._storage
+
+    async def fetch_feed(
+        self,
+        feed: Feed,
+        days_back: int = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[dict]:
         """Fetch and parse a single RSS feed."""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            if client is None:
+                async with httpx.AsyncClient(timeout=30.0) as own_client:
+                    response = await own_client.get(feed.url)
+            else:
                 response = await client.get(feed.url)
-                response.raise_for_status()
+            response.raise_for_status()
 
             parsed = feedparser.parse(response.text)
 
@@ -88,121 +106,121 @@ class RSSFetcher:
 
     async def fetch_single_feed(self, feed: Feed, days_back: int = None) -> int:
         """Fetch a single feed and store articles with image caching."""
-        total_articles = 0
-
-        # Create HTTP client for downloading images
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            articles_data = await self.fetch_feed(feed, days_back=days_back)
-
-            for article_data in articles_data:
-                try:
-                    # Check if article already exists
-                    existing = (
-                        self.db.query(Article)
-                        .filter(Article.link == article_data["link"])
-                        .first()
-                    )
-
-                    if not existing:
-                        # Download and cache all images if available
-                        extracted_images = article_data.pop("extracted_images", [])
-                        image_urls = []
-
-                        for img_url in extracted_images:
-                            local_path = await self._download_image(img_url, client)
-                            if local_path:
-                                image_urls.append(local_path)
-                            else:
-                                # If download fails, keep original URL
-                                image_urls.append(img_url)
-
-                        article_data["image_urls"] = image_urls
-
-                        article = Article(
-                            user_id=feed.user_id,
-                            feed_id=feed.id,
-                            **article_data,
-                        )
-                        self.db.add(article)
-                        self.db.flush()  # Flush to catch constraint violations before commit
-                        total_articles += 1
-                except Exception as e:
-                    # Handle duplicate key or other errors for individual articles
-                    logger.error(
-                        f"Skipping article {article_data.get('link')}: {str(e)}"
-                    )
-                    self.db.rollback()
-                    continue
-
-            try:
-                self.db.commit()
-            except Exception as e:
-                logger.error(f"Error committing articles for feed {feed.url}: {str(e)}")
-                self.db.rollback()
-
+        total_articles = await self._fetch_feeds([feed], days_back)
         logger.info(f"Fetched {total_articles} new articles from {feed.url}")
         return total_articles
 
     async def fetch_all_feeds(self, days_back: int = None) -> int:
-        """Fetch all active feeds and store articles."""
+        """Fetch all active feeds and store articles.
+
+        Feeds are fetched FEED_FETCH_CONCURRENCY at a time.
+        """
         feeds = self.db.query(Feed).filter(Feed.is_active.is_(True)).all()
-        total_articles = 0
-
-        # Create HTTP client for downloading images
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            for feed in feeds:
-                articles_data = await self.fetch_feed(feed, days_back=days_back)
-
-                for article_data in articles_data:
-                    try:
-                        # Check if article already exists
-                        existing = (
-                            self.db.query(Article)
-                            .filter(Article.link == article_data["link"])
-                            .first()
-                        )
-
-                        if not existing:
-                            # Download and cache all images if available
-                            extracted_images = article_data.pop("extracted_images", [])
-                            image_urls = []
-
-                            for img_url in extracted_images:
-                                local_path = await self._download_image(img_url, client)
-                                if local_path:
-                                    image_urls.append(local_path)
-                                else:
-                                    # If download fails, keep original URL
-                                    image_urls.append(img_url)
-
-                            article_data["image_urls"] = image_urls
-
-                            article = Article(
-                                user_id=feed.user_id,
-                                feed_id=feed.id,
-                                **article_data,
-                            )
-                            self.db.add(article)
-                            self.db.flush()  # Flush to catch constraint violations before commit
-                            total_articles += 1
-                    except Exception as e:
-                        # Handle duplicate key or other errors for individual articles
-                        logger.error(
-                            f"Skipping article {article_data.get('link')}: {str(e)}"
-                        )
-                        self.db.rollback()
-                        continue
-
-                try:
-                    self.db.commit()
-                except Exception as e:
-                    logger.error(
-                        f"Error committing articles for feed {feed.url}: {str(e)}"
-                    )
-                    self.db.rollback()
-
+        total_articles = await self._fetch_feeds(feeds, days_back)
         logger.info(f"Fetched total of {total_articles} new articles")
         return total_articles
+
+    async def _fetch_feeds(self, feeds: list[Feed], days_back: int | None) -> int:
+        """One fetch run: list the image folder once, then fetch feeds in parallel.
+
+        Network work (feed, images) runs in parallel. Database work runs
+        between awaits only, so one feed's rows never mix with another's in
+        the shared session.
+        """
+        from app.core.config import settings
+
+        self._storage = ImageStorage(self.db)
+        await self._storage.load()
+        self._claimed_links = set()
+
+        feed_urls = [feed.url for feed in feeds]
+        semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+
+            async def fetch_one(feed: Feed) -> int:
+                async with semaphore:
+                    return await self._fetch_and_store(feed, client, days_back)
+
+            results = await asyncio.gather(
+                *(fetch_one(feed) for feed in feeds), return_exceptions=True
+            )
+
+        total_articles = 0
+        for url, result in zip(feed_urls, results, strict=True):
+            if isinstance(result, BaseException):
+                logger.error(f"Error fetching feed {url}: {result}")
+            else:
+                total_articles += result
+        return total_articles
+
+    async def _fetch_and_store(
+        self, feed: Feed, client: httpx.AsyncClient, days_back: int | None
+    ) -> int:
+        """Fetch one feed, download the images of its new articles, store them."""
+        articles_data = await self.fetch_feed(feed, days_back=days_back, client=client)
+        new_articles = self._claim_new_articles(articles_data)
+
+        for article_data in new_articles:
+            image_urls = []
+            for img_url in article_data.pop("extracted_images", []):
+                local_path = await self._download_image(img_url, client)
+                # If the download fails, keep the original URL
+                image_urls.append(local_path or img_url)
+            article_data["image_urls"] = image_urls
+
+        return self._store_articles(feed, new_articles)
+
+    def _claim_new_articles(self, articles_data: list[dict]) -> list[dict]:
+        """Articles not in the database yet and not taken by another feed of this run."""
+        links = list({a["link"] for a in articles_data})
+        existing = set()
+        for i in range(0, len(links), 500):
+            chunk = links[i : i + 500]
+            existing.update(
+                link
+                for (link,) in self.db.query(Article.link)
+                .filter(Article.link.in_(chunk))
+                .all()
+            )
+
+        new_articles = []
+        for article_data in articles_data:
+            link = article_data["link"]
+            if link in existing or link in self._claimed_links:
+                continue
+            self._claimed_links.add(link)
+            new_articles.append(article_data)
+        return new_articles
+
+    def _store_articles(self, feed: Feed, articles_data: list[dict]) -> int:
+        """Store a feed's new articles; a bad article does not lose the others."""
+        if not articles_data:
+            return 0
+        feed_id, user_id = feed.id, feed.user_id
+
+        try:
+            self.db.add_all(
+                Article(user_id=user_id, feed_id=feed_id, **data)
+                for data in articles_data
+            )
+            self.db.commit()
+            return len(articles_data)
+        except Exception as e:
+            self.db.rollback()
+            logger.warning(f"Storing articles one by one after error: {e}")
+
+        stored = 0
+        for data in articles_data:
+            try:
+                self.db.add(Article(user_id=user_id, feed_id=feed_id, **data))
+                self.db.commit()
+                stored += 1
+            except Exception as e:
+                # Handle duplicate key or other errors for individual articles
+                logger.error(f"Skipping article {data.get('link')}: {str(e)}")
+                self.db.rollback()
+        return stored
 
     def _parse_date(self, date_string: str | None) -> datetime | None:
         """Parse various date formats from RSS feeds."""
@@ -314,10 +332,10 @@ class RSSFetcher:
         """Download an image with security validation and save it locally.
 
         Security features:
-        - File size limit enforcement (10MB per file)
+        - File size limit enforcement (MAX_IMAGE_SIZE per file)
         - Content-Type validation
         - Magic byte verification (checks actual file type, not just extension)
-        - Total storage quota enforcement (1GB)
+        - Total storage limit (MAX_TOTAL_STORAGE); old images make room
         - Allowed file type whitelist
         """
         try:
@@ -325,11 +343,9 @@ class RSSFetcher:
             if image_url.startswith("/media/"):
                 return image_url
 
-            # Use configured media root for image storage
             from app.core.config import settings
 
-            images_dir = Path(settings.MEDIA_ROOT) / "images"
-            images_dir.mkdir(parents=True, exist_ok=True)
+            storage = await self._get_storage()
 
             # Generate a unique filename based on URL hash using SHA-256
             # SHA-256 is cryptographically stronger than MD5 and resistant to collision attacks
@@ -341,35 +357,24 @@ class RSSFetcher:
                 ext = ".jpg"
 
             filename = f"{url_hash}{ext}"
-            filepath = images_dir / filename
 
-            # Check if image already exists
-            if filepath.exists():
-                # Collision detection: Verify the existing file is for the same URL
-                # by checking if a metadata file exists with the original URL
-                metadata_file = filepath.with_suffix(filepath.suffix + ".meta")
-                if metadata_file.exists():
-                    stored_url = metadata_file.read_text().strip()
-                    if stored_url != image_url:
-                        # Hash collision detected! Add timestamp suffix to make unique
-                        logger.warning(f"Hash collision detected for {image_url}")
-                        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-                        filename = f"{url_hash}_{timestamp}{ext}"
-                        filepath = images_dir / filename
-                    else:
-                        # Same URL, return cached version
-                        return f"/media/images/{filename}"
-                else:
-                    # No metadata file, assume it's the correct file (legacy)
-                    return f"/media/images/{filename}"
+            # Check if image already exists (from the folder listing of this run)
+            if storage.has(filename):
+                # Collision detection: the .meta sidecar holds the original URL.
+                # Without one, assume it's the correct file (legacy).
+                stored_url = await storage.original_url(filename)
+                if stored_url is None or stored_url == image_url:
+                    storage.mark_in_use(filename)
+                    return f"{IMAGE_URL_PREFIX}{filename}"
+                # Hash collision detected! Add timestamp suffix to make unique
+                logger.warning(f"Hash collision detected for {image_url}")
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                filename = f"{url_hash}_{timestamp}{ext}"
 
-            # Check total storage usage before downloading
-            total_size = sum(
-                f.stat().st_size for f in images_dir.glob("**/*") if f.is_file()
-            )
-            if total_size >= settings.MAX_TOTAL_STORAGE:
+            if storage.full:
                 logger.warning(
-                    f"Storage quota exceeded ({total_size} bytes). Cannot download {image_url}"
+                    f"Image storage is full ({storage.total} bytes) with images of "
+                    f"saved articles. Cannot download {image_url}"
                 )
                 return None
 
@@ -400,7 +405,7 @@ class RSSFetcher:
                         return None
 
             # Validate actual file type using magic bytes
-            mime_type = magic.from_buffer(content, mime=True)
+            mime_type = await asyncio.to_thread(magic.from_buffer, content, mime=True)
             if mime_type not in settings.ALLOWED_IMAGE_TYPES:
                 logger.warning(
                     f"Invalid file type '{mime_type}' (magic bytes) for {image_url}"
@@ -412,18 +417,19 @@ class RSSFetcher:
                 logger.warning(f"Empty file downloaded from {image_url}")
                 return None
 
-            # Save the image
-            filepath.write_bytes(content)
-
-            # Save metadata file for collision detection
-            # This stores the original URL to verify the hash corresponds to the correct source
-            metadata_file = filepath.with_suffix(filepath.suffix + ".meta")
-            metadata_file.write_text(image_url)
+            # Save the image and its metadata file (the original URL, for
+            # collision detection and as fallback when the image is removed)
+            if not await storage.save(filename, content, image_url):
+                logger.warning(
+                    f"Image storage is full ({storage.total} bytes) with images of "
+                    f"saved articles. Cannot download {image_url}"
+                )
+                return None
 
             logger.debug(
                 f"Downloaded and validated image: {filename} ({len(content)} bytes, type: {mime_type})"
             )
-            return f"/media/images/{filename}"
+            return f"{IMAGE_URL_PREFIX}{filename}"
 
         except httpx.HTTPStatusError as e:
             logger.warning(
