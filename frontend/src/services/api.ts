@@ -11,6 +11,8 @@ import type {
   SavedArticle,
   SavedArticleWithArticle,
   Tag,
+  FetchFeedsResult,
+  AppStatus,
 } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
@@ -252,10 +254,15 @@ export const createOrUpdateSetting = async (
 export const fetchFeeds = async (
   feedId?: number,
   daysBack?: number
-): Promise<{ message: string; new_articles: number }> => {
+): Promise<FetchFeedsResult> => {
   const { data } = await api.post("/actions/fetch-feeds", null, {
     params: { feed_id: feedId, days_back: daysBack },
   });
+  return data;
+};
+
+export const getStatus = async (): Promise<AppStatus> => {
+  const { data } = await api.get("/status");
   return data;
 };
 

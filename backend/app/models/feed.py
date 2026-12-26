@@ -15,7 +15,12 @@ class Feed(Base):
     source_title = Column(String)  # User-friendly source name for display
     description = Column(String)
     is_active = Column(Boolean, default=True)
-    last_fetched = Column(DateTime, nullable=True)
+    last_fetched = Column(DateTime, nullable=True)  # Last successful fetch
+    # Health of the last fetches: why the last one failed and since when
+    # the feed has been failing without a success. Cleared by a success.
+    last_error = Column(String, nullable=True)
+    last_error_at = Column(DateTime, nullable=True)
+    failing_since = Column(DateTime, nullable=True)
     fetch_interval = Column(Integer, default=60)  # minutes
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

@@ -60,6 +60,18 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in v.split(",")]
         return v
 
+    # Operators: comma-separated emails of the users who see the problems only the
+    # deployment can fix (AI provider, image storage). Applied at every sign-in.
+    OPERATOR_EMAILS: str = ""
+
+    @property
+    def operator_emails(self) -> set[str]:
+        return {
+            email.strip().lower()
+            for email in self.OPERATOR_EMAILS.split(",")
+            if email.strip()
+        }
+
     # RSS
     RSS_FETCH_INTERVAL: int = 60  # minutes
 

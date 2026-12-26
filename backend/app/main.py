@@ -22,6 +22,7 @@ from app.api.endpoints import (
     newspapers,
     proxy,
     saved_articles,
+    status,
     tags,
 )
 from app.api.endpoints import settings as settings_endpoints
@@ -197,6 +198,7 @@ app.include_router(
     saved_articles.router, prefix="/api/saved-articles", tags=["saved-articles"]
 )
 app.include_router(tags.router, prefix="/api/tags", tags=["tags"])
+app.include_router(status.router, prefix="/api/status", tags=["status"])
 
 # Mount media files for serving downloaded images
 media_path = Path(settings.MEDIA_ROOT)

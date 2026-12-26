@@ -13,6 +13,8 @@ interface User {
   name: string;
   picture: string;
   preferred_username: string;
+  /** Sees problems only the deployment can fix (AI provider, storage) */
+  is_operator?: boolean;
 }
 
 interface AuthContextType {

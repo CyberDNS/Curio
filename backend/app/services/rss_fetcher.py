@@ -2,7 +2,8 @@ import hashlib
 import logging
 import os
 import re
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import feedparser
@@ -14,8 +15,44 @@ from sqlalchemy.orm import Session
 from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.feed import Feed
+from app.services import system_status
 
 logger = logging.getLogger(__name__)
+
+
+class FeedFetchError(Exception):
+    """A feed could not be fetched; the message is a short reason for the user."""
+
+
+@dataclass
+class FeedFetchResult:
+    new_articles: int = 0
+    error: str | None = None
+
+
+def describe_fetch_error(error: Exception) -> str:
+    """A short reason for a failed fetch, without URLs or response bodies."""
+    if isinstance(error, FeedFetchError):
+        return str(error)
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        if 300 <= code < 400:
+            return f"redirect (HTTP {code})"
+        return f"HTTP {code}"
+    if isinstance(error, httpx.TooManyRedirects):
+        return "too many redirects"
+    if isinstance(error, httpx.TimeoutException):
+        return "timed out"
+    if isinstance(error, httpx.ConnectError):
+        text = str(error).lower()
+        if "refused" in text:
+            return "connection refused"
+        if "name" in text or "resolve" in text or "nodename" in text:
+            return "host not found"
+        return "could not connect"
+    if isinstance(error, httpx.RequestError):
+        return "network error"
+    return "unexpected error"
 
 
 class RSSFetcher:
@@ -23,125 +60,101 @@ class RSSFetcher:
         self.db = db
 
     async def fetch_feed(self, feed: Feed, days_back: int = None) -> list[dict]:
-        """Fetch and parse a single RSS feed."""
+        """Fetch and parse a single RSS feed; records the feed's health."""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.get(feed.url)
-                response.raise_for_status()
-
-            parsed = feedparser.parse(response.text)
-
-            # Update feed metadata
-            if parsed.feed.get("title"):
-                feed.title = parsed.feed.title
-            if parsed.feed.get("description"):
-                feed.description = parsed.feed.description
-            feed.last_fetched = utcnow()
-
-            # Calculate cutoff date if days_back is specified
-            cutoff_date = None
-            if days_back is not None:
-                from datetime import timedelta
-
-                cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
-
-            articles = []
-            for entry in parsed.entries:
-                published_date = self._parse_date(
-                    entry.get("published") or entry.get("updated")
-                )
-
-                # Skip articles older than cutoff_date if specified
-                # Only filter if we have both cutoff_date and a valid published_date
-                if cutoff_date and published_date:
-                    # Ensure both datetimes are timezone-aware for comparison
-                    if published_date.tzinfo is None:
-                        published_date = published_date.replace(tzinfo=UTC)
-                    if published_date < cutoff_date:
-                        continue
-
-                # Extract all image URLs from RSS entry
-                extracted_images = self._extract_images(entry)
-
-                article_data = {
-                    "title": entry.get("title", "No Title"),
-                    "link": entry.get("link", ""),
-                    "description": entry.get("summary", entry.get("description", "")),
-                    "content": (
-                        entry.get("content", [{}])[0].get("value", "")
-                        if entry.get("content")
-                        else ""
-                    ),
-                    "author": entry.get("author", ""),
-                    "published_date": published_date,
-                    "extracted_images": extracted_images,  # Store temporarily for download
-                }
-                articles.append(article_data)
-
-            self.db.commit()
-            logger.debug(f"Fetched {len(articles)} articles from {feed.url}")
-            return articles
-
+            articles = await self._download_feed(feed, days_back)
         except Exception as e:
-            logger.error(f"Error fetching feed {feed.url}: {str(e)}")
+            self._record_feed_failure(feed, e)
+            self.db.commit()
             return []
+        self._record_feed_success(feed)
+        self.db.commit()
+        return articles
 
-    async def fetch_single_feed(self, feed: Feed, days_back: int = None) -> int:
-        """Fetch a single feed and store articles with image caching."""
-        total_articles = 0
-
-        # Create HTTP client for downloading images
+    async def _download_feed(self, feed: Feed, days_back: int = None) -> list[dict]:
+        """Download and parse a feed; raises when it cannot be read."""
         async with httpx.AsyncClient(timeout=30.0) as client:
-            articles_data = await self.fetch_feed(feed, days_back=days_back)
+            response = await client.get(feed.url)
+            response.raise_for_status()
 
-            for article_data in articles_data:
-                try:
-                    # Check if article already exists
-                    existing = (
-                        self.db.query(Article)
-                        .filter(Article.link == article_data["link"])
-                        .first()
-                    )
+        parsed = feedparser.parse(response.text)
 
-                    if not existing:
-                        # Download and cache all images if available
-                        extracted_images = article_data.pop("extracted_images", [])
-                        image_urls = []
+        # A page that is not a feed parses to nothing; an empty feed has a version
+        if not parsed.entries and (parsed.bozo or not parsed.version):
+            raise FeedFetchError("not a valid feed")
 
-                        for img_url in extracted_images:
-                            local_path = await self._download_image(img_url, client)
-                            if local_path:
-                                image_urls.append(local_path)
-                            else:
-                                # If download fails, keep original URL
-                                image_urls.append(img_url)
+        # Update feed metadata
+        if parsed.feed.get("title"):
+            feed.title = parsed.feed.title
+        if parsed.feed.get("description"):
+            feed.description = parsed.feed.description
 
-                        article_data["image_urls"] = image_urls
+        # Calculate cutoff date if days_back is specified
+        cutoff_date = None
+        if days_back is not None:
+            cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
 
-                        article = Article(
-                            user_id=feed.user_id,
-                            feed_id=feed.id,
-                            **article_data,
-                        )
-                        self.db.add(article)
-                        self.db.flush()  # Flush to catch constraint violations before commit
-                        total_articles += 1
-                except Exception as e:
-                    # Handle duplicate key or other errors for individual articles
-                    logger.error(
-                        f"Skipping article {article_data.get('link')}: {str(e)}"
-                    )
-                    self.db.rollback()
+        articles = []
+        for entry in parsed.entries:
+            published_date = self._parse_date(
+                entry.get("published") or entry.get("updated")
+            )
+
+            # Skip articles older than cutoff_date if specified
+            # Only filter if we have both cutoff_date and a valid published_date
+            if cutoff_date and published_date:
+                # Ensure both datetimes are timezone-aware for comparison
+                if published_date.tzinfo is None:
+                    published_date = published_date.replace(tzinfo=UTC)
+                if published_date < cutoff_date:
                     continue
 
-            try:
-                self.db.commit()
-            except Exception as e:
-                logger.error(f"Error committing articles for feed {feed.url}: {str(e)}")
-                self.db.rollback()
+            # Extract all image URLs from RSS entry
+            extracted_images = self._extract_images(entry)
 
-        logger.info(f"Fetched {total_articles} new articles from {feed.url}")
-        return total_articles
+            article_data = {
+                "title": entry.get("title", "No Title"),
+                "link": entry.get("link", ""),
+                "description": entry.get("summary", entry.get("description", "")),
+                "content": (
+                    entry.get("content", [{}])[0].get("value", "")
+                    if entry.get("content")
+                    else ""
+                ),
+                "author": entry.get("author", ""),
+                "published_date": published_date,
+                "extracted_images": extracted_images,  # Store temporarily for download
+            }
+            articles.append(article_data)
+
+        logger.debug(f"Fetched {len(articles)} articles from {feed.url}")
+        return articles
+
+    def _record_feed_success(self, feed: Feed) -> None:
+        feed.last_fetched = utcnow()
+        feed.last_error = None
+        feed.last_error_at = None
+        feed.failing_since = None
+
+    def _record_feed_failure(self, feed: Feed, error: Exception) -> None:
+        reason = describe_fetch_error(error)
+        logger.error(f"Error fetching feed {feed.url}: {reason}: {error!r}")
+        now = utcnow()
+        feed.last_error = reason
+        feed.last_error_at = now
+        if feed.failing_since is None:
+            feed.failing_since = now
+
+    async def fetch_single_feed(
+        self, feed: Feed, days_back: int = None
+    ) -> FeedFetchResult:
+        """Fetch a single feed and store articles with image caching."""
+        # Create HTTP client for downloading images
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            result = await self._fetch_and_store(feed, client, days_back)
+
+        logger.info(f"Fetched {result.new_articles} new articles from {feed.url}")
+        return result
 
     async def fetch_all_feeds(self, days_back: int = None) -> int:
         """Fetch all active feeds and store articles."""
@@ -151,58 +164,76 @@ class RSSFetcher:
         # Create HTTP client for downloading images
         async with httpx.AsyncClient(timeout=30.0) as client:
             for feed in feeds:
-                articles_data = await self.fetch_feed(feed, days_back=days_back)
-
-                for article_data in articles_data:
-                    try:
-                        # Check if article already exists
-                        existing = (
-                            self.db.query(Article)
-                            .filter(Article.link == article_data["link"])
-                            .first()
-                        )
-
-                        if not existing:
-                            # Download and cache all images if available
-                            extracted_images = article_data.pop("extracted_images", [])
-                            image_urls = []
-
-                            for img_url in extracted_images:
-                                local_path = await self._download_image(img_url, client)
-                                if local_path:
-                                    image_urls.append(local_path)
-                                else:
-                                    # If download fails, keep original URL
-                                    image_urls.append(img_url)
-
-                            article_data["image_urls"] = image_urls
-
-                            article = Article(
-                                user_id=feed.user_id,
-                                feed_id=feed.id,
-                                **article_data,
-                            )
-                            self.db.add(article)
-                            self.db.flush()  # Flush to catch constraint violations before commit
-                            total_articles += 1
-                    except Exception as e:
-                        # Handle duplicate key or other errors for individual articles
-                        logger.error(
-                            f"Skipping article {article_data.get('link')}: {str(e)}"
-                        )
-                        self.db.rollback()
-                        continue
-
-                try:
-                    self.db.commit()
-                except Exception as e:
-                    logger.error(
-                        f"Error committing articles for feed {feed.url}: {str(e)}"
-                    )
-                    self.db.rollback()
+                result = await self._fetch_and_store(feed, client, days_back)
+                total_articles += result.new_articles
 
         logger.info(f"Fetched total of {total_articles} new articles")
         return total_articles
+
+    async def _fetch_and_store(
+        self, feed: Feed, client: httpx.AsyncClient, days_back: int = None
+    ) -> FeedFetchResult:
+        """Fetch one feed, store its new articles and record the feed's health."""
+        try:
+            articles_data = await self._download_feed(feed, days_back=days_back)
+        except Exception as e:
+            self._record_feed_failure(feed, e)
+            reason = feed.last_error
+            self._commit(feed)
+            return FeedFetchResult(error=reason)
+
+        self._record_feed_success(feed)
+        # Kept on its own, so that a failing article cannot undo it
+        self._commit(feed)
+
+        new_articles = 0
+        for article_data in articles_data:
+            try:
+                # Check if article already exists
+                existing = (
+                    self.db.query(Article)
+                    .filter(Article.link == article_data["link"])
+                    .first()
+                )
+
+                if not existing:
+                    # Download and cache all images if available
+                    extracted_images = article_data.pop("extracted_images", [])
+                    image_urls = []
+
+                    for img_url in extracted_images:
+                        local_path = await self._download_image(img_url, client)
+                        if local_path:
+                            image_urls.append(local_path)
+                        else:
+                            # If download fails, keep original URL
+                            image_urls.append(img_url)
+
+                    article_data["image_urls"] = image_urls
+
+                    article = Article(
+                        user_id=feed.user_id,
+                        feed_id=feed.id,
+                        **article_data,
+                    )
+                    self.db.add(article)
+                    self.db.flush()  # Flush to catch constraint violations before commit
+                    new_articles += 1
+            except Exception as e:
+                # Handle duplicate key or other errors for individual articles
+                logger.error(f"Skipping article {article_data.get('link')}: {str(e)}")
+                self.db.rollback()
+                continue
+
+        self._commit(feed)
+        return FeedFetchResult(new_articles=new_articles)
+
+    def _commit(self, feed: Feed) -> None:
+        try:
+            self.db.commit()
+        except Exception as e:
+            logger.error(f"Error committing articles for feed {feed.url}: {str(e)}")
+            self.db.rollback()
 
     def _parse_date(self, date_string: str | None) -> datetime | None:
         """Parse various date formats from RSS feeds."""
@@ -371,6 +402,7 @@ class RSSFetcher:
                 logger.warning(
                     f"Storage quota exceeded ({total_size} bytes). Cannot download {image_url}"
                 )
+                system_status.record_storage_full(self.db)
                 return None
 
             # Download the image with streaming to check size before saving
@@ -419,6 +451,7 @@ class RSSFetcher:
             # This stores the original URL to verify the hash corresponds to the correct source
             metadata_file = filepath.with_suffix(filepath.suffix + ".meta")
             metadata_file.write_text(image_url)
+            system_status.record_storage_ok(self.db)
 
             logger.debug(
                 f"Downloaded and validated image: {filename} ({len(content)} bytes, type: {mime_type})"

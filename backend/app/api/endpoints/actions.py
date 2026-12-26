@@ -1,6 +1,6 @@
 from datetime import UTC
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
@@ -37,22 +37,38 @@ async def fetch_feeds(
 
     if feed_id:
         # Fetch specific feed
-        feed = db.query(Feed).filter(Feed.id == feed_id).first()
+        feed = (
+            db.query(Feed)
+            .filter(Feed.id == feed_id, Feed.user_id == current_user.id)
+            .first()
+        )
         if not feed:
-            return {"error": "Feed not found"}, 404
+            raise HTTPException(status_code=404, detail="Feed not found")
 
-        article_count = await fetcher.fetch_single_feed(feed, days_back=days_back)
+        result = await fetcher.fetch_single_feed(feed, days_back=days_back)
+        name = feed.source_title or feed.title or feed.url
 
+        if result.error:
+            return {
+                "success": False,
+                "message": f"Feed '{name}' could not be fetched: {result.error}",
+                "new_articles": 0,
+                "error": result.error,
+            }
         return {
-            "message": f"Feed '{feed.title or feed.url}' fetched successfully",
-            "new_articles": article_count,
+            "success": True,
+            "message": f"Feed '{name}' fetched successfully",
+            "new_articles": result.new_articles,
+            "error": None,
         }
     else:
         # Fetch all feeds
         article_count = await fetcher.fetch_all_feeds(days_back=days_back)
         return {
-            "message": "All feeds fetched successfully",
+            "success": True,
+            "message": "All feeds fetched",
             "new_articles": article_count,
+            "error": None,
         }
 
 

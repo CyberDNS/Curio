@@ -85,7 +85,7 @@ class TestRSSFetcher:
 
             count = await fetcher.fetch_single_feed(test_feed)
 
-            assert count >= 0
+            assert count.new_articles >= 0 and count.error is None
 
     def test_parse_date_valid(self, db_session):
         """Test date parsing with valid dates."""

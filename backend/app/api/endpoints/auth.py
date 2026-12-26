@@ -118,6 +118,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
                 picture="",
                 preferred_username="dev",
                 is_active=True,
+                is_operator=True,
                 last_login=utcnow(),
             )
             db.add(dev_user)
@@ -135,6 +136,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
             )
         else:
             dev_user.last_login = utcnow()
+            dev_user.is_operator = True
             db.commit()
 
         # Create token pair
@@ -220,6 +222,9 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 status_code=400, detail="Missing required user information"
             )
 
+        # The operator list of the deployment decides, also for existing users
+        is_operator = email.strip().lower() in settings.operator_emails
+
         # Find or create user
         user = db.query(User).filter(User.sub == sub).first()
 
@@ -231,6 +236,7 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
             user.name = name
             user.picture = picture
             user.preferred_username = preferred_username
+            user.is_operator = is_operator
             user.last_login = utcnow()
             logger.info(f"User logged in: {email}")
         else:
@@ -242,6 +248,7 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 picture=picture,
                 preferred_username=preferred_username,
                 is_active=True,
+                is_operator=is_operator,
                 last_login=utcnow(),
             )
             db.add(user)
@@ -486,6 +493,7 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
         "name": current_user.name,
         "picture": current_user.picture,
         "preferred_username": current_user.preferred_username,
+        "is_operator": bool(current_user.is_operator),
     }
 
 

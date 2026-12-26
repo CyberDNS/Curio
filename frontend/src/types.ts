@@ -5,7 +5,13 @@ export interface Feed {
   source_title: string | null;
   description: string | null;
   is_active: boolean;
+  /** Last successful fetch */
   last_fetched: string | null;
+  /** Short reason why the last fetch failed; null after a success */
+  last_error?: string | null;
+  last_error_at?: string | null;
+  /** Since when the feed has been failing without a success */
+  failing_since?: string | null;
   fetch_interval: number;
   created_at: string;
   updated_at: string;
@@ -142,4 +148,40 @@ export interface SavedArticleCreate {
 
 export interface SavedArticleUpdateTags {
   tag_names: string[];
+}
+
+export interface FetchFeedsResult {
+  success: boolean;
+  message: string;
+  new_articles: number;
+  error: string | null;
+}
+
+export type AIErrorKind =
+  | "key_rejected"
+  | "model_unavailable"
+  | "rate_limited"
+  | "unreachable"
+  | "other";
+
+export interface OperatorStatus {
+  ai: {
+    failing: boolean;
+    error_kind: AIErrorKind | null;
+    failing_since: string | null;
+    last_success_at: string | null;
+  };
+  storage: {
+    full: boolean;
+    full_since: string | null;
+  };
+}
+
+/** Why articles may be missing, for the signed-in user */
+export interface AppStatus {
+  waiting_articles: number;
+  failing_feeds: number;
+  ratings_delayed: boolean;
+  /** Only sent to operators */
+  operator: OperatorStatus | null;
 }

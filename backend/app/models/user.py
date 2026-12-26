@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, false
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -23,6 +23,9 @@ class User(Base):
 
     # Metadata
     is_active = Column(Boolean, default=True)
+    # Operators see problems only the deployment can fix (AI provider, storage).
+    # Set from OPERATOR_EMAILS at every sign-in.
+    is_operator = Column(Boolean, default=False, nullable=False, server_default=false())
     created_at = Column(DateTime, default=utcnow, index=True)
     last_login = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

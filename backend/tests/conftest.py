@@ -59,7 +59,14 @@ def test_app(db_session):
     """Create a FastAPI test app without lifespan events."""
     from fastapi import FastAPI
 
-    from app.api.endpoints import articles, auth, categories, feeds, newspapers
+    from app.api.endpoints import (
+        articles,
+        auth,
+        categories,
+        feeds,
+        newspapers,
+        status,
+    )
 
     # Create app without lifespan to avoid event loop issues
     test_app = FastAPI(title="Curio - Test", version="1.0.0")
@@ -74,6 +81,7 @@ def test_app(db_session):
     test_app.include_router(
         newspapers.router, prefix="/api/newspapers", tags=["newspapers"]
     )
+    test_app.include_router(status.router, prefix="/api/status", tags=["status"])
 
     # Add health endpoint for testing
     @test_app.get("/health")

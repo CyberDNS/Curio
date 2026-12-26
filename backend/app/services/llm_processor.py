@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.models.article import Article
 from app.models.category import Category
 from app.models.settings import UserSettings
+from app.services import system_status
 from app.services.downvote_handler import DownvoteHandler
 from app.services.duplicate_detector import DuplicateDetector
 from app.services.llm_client import create_chat_client
@@ -149,10 +150,17 @@ class LLMProcessor:
 
         # Count successful processing
         processed = sum(1 for r in results if r is True)
-        failed = sum(1 for r in results if isinstance(r, Exception))
+        ai_errors = [r for r in results if isinstance(r, BaseException)]
+        failed = len(results) - processed
 
         if failed > 0:
             logger.warning(f"Failed to process {failed} articles")
+
+        # The provider counts as failing only when a whole run gets no answer
+        if len(ai_errors) < len(results):
+            system_status.record_ai_success(self.db)
+        elif ai_errors:
+            system_status.record_ai_failure(self.db, ai_errors)
 
         logger.info(f"Processed {processed} articles with LLM (parallel)")
         return processed
@@ -169,7 +177,8 @@ class LLMProcessor:
         Uses per-article locks to prevent concurrent processing of the same article.
 
         Returns:
-            True if successful, False otherwise
+            True if successful, the exception if the AI call failed,
+            False if a later step failed
         """
         # Get lock for this specific article to prevent concurrent processing
         article_lock = await _get_article_lock(article.id)
@@ -183,7 +192,13 @@ class LLMProcessor:
                 result = await self._analyze_article_comprehensive(
                     article, selection_prompt, existing_categories
                 )
+            except Exception as e:
+                # The article stays unprocessed so that a later run retries it
+                logger.error(f"Error processing article {article.id}: {e!r}")
+                self.db.rollback()
+                return e
 
+            try:
                 # Update article with LLM-enhanced data
                 article.llm_title = result.get("title")
                 article.llm_subtitle = result.get("subtitle")
@@ -263,25 +278,17 @@ User's Interest Criteria:
 
 Analyze this article and provide your assessment."""
 
-        try:
-            response = await self.client.chat.completions.create(
-                model=settings.LLM_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                response_format={"type": "json_object"},
-            )
-
-            result = json.loads(response.choices[0].message.content)
-            return result
-
-        except Exception as e:
-            logger.error(f"LLM API error: {str(e)}")
-            return {
-                "summary": article.description[:200] if article.description else "",
-                "relevance_score": 0.0,
-            }
+        # No made-up result when the call fails: the caller keeps the article
+        # unprocessed so that a later run retries it.
+        response = await self.client.chat.completions.create(
+            model=settings.LLM_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            response_format={"type": "json_object"},
+        )
+        return parse_json_object(response.choices[0].message.content)
 
     async def _analyze_article_comprehensive(
         self,

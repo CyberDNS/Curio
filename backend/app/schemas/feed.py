@@ -29,6 +29,9 @@ class Feed(FeedBase):
     id: int
     source_title: str | None = None
     last_fetched: datetime | None = None
+    last_error: str | None = None
+    last_error_at: datetime | None = None
+    failing_since: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
