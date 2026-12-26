@@ -82,7 +82,11 @@ def update_setting(
     current_user: User = Depends(get_current_user),
 ):
     """Update a setting."""
-    setting = db.query(UserSettings).filter(UserSettings.key == key).first()
+    setting = (
+        db.query(UserSettings)
+        .filter(UserSettings.key == key, UserSettings.user_id == current_user.id)
+        .first()
+    )
     if not setting:
         raise HTTPException(status_code=404, detail="Setting not found")
 
@@ -99,7 +103,11 @@ def delete_setting(
     current_user: User = Depends(get_current_user),
 ):
     """Delete a setting."""
-    setting = db.query(UserSettings).filter(UserSettings.key == key).first()
+    setting = (
+        db.query(UserSettings)
+        .filter(UserSettings.key == key, UserSettings.user_id == current_user.id)
+        .first()
+    )
     if not setting:
         raise HTTPException(status_code=404, detail="Setting not found")
 

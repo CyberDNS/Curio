@@ -18,6 +18,10 @@ from app.services.safe_image_fetch import ImageFetchError, fetch_image
 logger = logging.getLogger(__name__)
 
 
+MAX_FEED_REDIRECTS = 5
+PERMANENT_REDIRECT_CODES = {301, 308}
+
+
 class RSSFetcher:
     def __init__(self, db: Session):
         self.db = db
@@ -25,9 +29,15 @@ class RSSFetcher:
     async def fetch_feed(self, feed: Feed, days_back: int = None) -> list[dict]:
         """Fetch and parse a single RSS feed."""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(
+                timeout=30.0,
+                follow_redirects=True,
+                max_redirects=MAX_FEED_REDIRECTS,
+            ) as client:
                 response = await client.get(feed.url)
                 response.raise_for_status()
+
+            self._update_moved_feed_url(feed, response)
 
             parsed = feedparser.parse(response.text)
 
@@ -86,6 +96,57 @@ class RSSFetcher:
             logger.error(f"Error fetching feed {feed.url}: {str(e)}")
             return []
 
+    def _update_moved_feed_url(self, feed: Feed, response: httpx.Response) -> None:
+        """Store the new address of a feed that moved permanently.
+
+        Only when every redirect hop was permanent. The change is committed by
+        the caller together with the other feed updates.
+        """
+        try:
+            history = list(response.history)
+            if not history:
+                return
+            if not all(r.status_code in PERMANENT_REDIRECT_CODES for r in history):
+                return
+
+            old_url = feed.url
+            new_url = str(response.url)
+            if new_url == old_url:
+                return
+
+            if old_url.lower().startswith("https://") and new_url.lower().startswith(
+                "http://"
+            ):
+                logger.info(
+                    f"Not updating address of feed {feed.id} from {old_url} to "
+                    f"{new_url}: redirect downgrades https to http"
+                )
+                return
+
+            duplicate = (
+                self.db.query(Feed)
+                .filter(
+                    Feed.user_id == feed.user_id,
+                    Feed.url == new_url,
+                    Feed.id != feed.id,
+                )
+                .first()
+            )
+            if duplicate:
+                logger.info(
+                    f"Not updating address of feed {feed.id} from {old_url} to "
+                    f"{new_url}: another feed of this user already uses it"
+                )
+                return
+
+            feed.url = new_url
+            logger.info(
+                f"Feed {feed.id} moved permanently: address changed from "
+                f"{old_url} to {new_url}"
+            )
+        except Exception as e:
+            logger.warning(f"Could not process redirect of feed {feed.id}: {e}")
+
     async def fetch_single_feed(self, feed: Feed, days_back: int = None) -> int:
         """Fetch a single feed and store articles with image caching."""
         total_articles = 0
@@ -143,9 +204,14 @@ class RSSFetcher:
         logger.info(f"Fetched {total_articles} new articles from {feed.url}")
         return total_articles
 
-    async def fetch_all_feeds(self, days_back: int = None) -> int:
-        """Fetch all active feeds and store articles."""
-        feeds = self.db.query(Feed).filter(Feed.is_active.is_(True)).all()
+    async def fetch_all_feeds(
+        self, days_back: int = None, user_id: int | None = None
+    ) -> int:
+        """Fetch all active feeds (of one user, if given) and store articles."""
+        query = self.db.query(Feed).filter(Feed.is_active.is_(True))
+        if user_id is not None:
+            query = query.filter(Feed.user_id == user_id)
+        feeds = query.all()
         total_articles = 0
 
         # Create HTTP client for downloading images
