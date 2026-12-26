@@ -8,6 +8,7 @@ providing better semantic matching than title-only comparison. This helps catch:
 - Content from multiple sources covering the same event
 """
 
+import copy
 import json
 import logging
 from datetime import timedelta
@@ -31,6 +32,12 @@ class DuplicateDetector:
         self.client = create_embedding_client()
         self.embedding_model = settings.EMBEDDING_MODEL
         self.similarity_threshold = settings.DUPLICATE_SIMILARITY_THRESHOLD
+
+    def with_session(self, db: Session) -> "DuplicateDetector":
+        """The same detector (and embedding client) working in another session."""
+        detector = copy.copy(self)
+        detector.db = db
+        return detector
 
     def _build_embedding_text(self, article: Article) -> str:
         """
