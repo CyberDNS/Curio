@@ -25,7 +25,6 @@ from app.api.endpoints import (
 )
 from app.api.endpoints import settings as settings_endpoints
 from app.core.config import settings
-from app.core.database import Base, engine
 from app.core.logging_config import (
     CorrelationIdMiddleware,
     log_security_event,
@@ -126,9 +125,7 @@ async def lifespan(app: FastAPI):
             "=" * 80 + "\n"
         )
 
-    # Create database tables
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database tables created")
+    # The tables come from the migrations (app.core.migrate runs before the app)
 
     # Start scheduler
     scheduler.start()

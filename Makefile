@@ -45,7 +45,7 @@ build:
 
 migrate:
 	@echo "Running database migrations..."
-	docker-compose exec backend alembic upgrade head
+	docker-compose exec backend python -m app.core.migrate
 
 test: test-backend test-frontend
 	@echo "✅ All tests completed"

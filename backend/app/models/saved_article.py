@@ -1,4 +1,12 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -22,6 +30,9 @@ saved_article_tags = Table(
 
 class SavedArticle(Base):
     __tablename__ = "saved_articles"
+    __table_args__ = (
+        UniqueConstraint("user_id", "article_id", name="uq_user_article"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -56,4 +67,7 @@ class Tag(Base):
     )
 
     # Ensure unique tag names per user
-    __table_args__ = ({"sqlite_autoincrement": True},)
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_user_tag_name"),
+        {"sqlite_autoincrement": True},
+    )

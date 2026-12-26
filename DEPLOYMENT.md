@@ -52,6 +52,8 @@ docker-compose pull
 docker-compose up -d --build
 ```
 
+The backend migrates the database each time it starts, so there is no manual migration step.
+
 ## Unraid
 
 ### Template Installation
@@ -188,8 +190,8 @@ export POSTGRES_DB="curio"
 export OPENAI_API_KEY="sk-your-key"
 export SECRET_KEY="your-secret"
 
-# Run migrations
-uv run --no-dev alembic upgrade head
+# Run migrations (the Docker images do this on start)
+uv run --no-dev python -m app.core.migrate
 
 # Start server
 uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port 8000

@@ -29,10 +29,11 @@ jobs:
       run:
         working-directory: backend
 
-    # The tests use SQLite; PostgreSQL is there to run the migrations
+    # The tests use SQLite; PostgreSQL is there to check the migrations, with pgvector
+    # like real installs and plain, where the embedding column stays TEXT
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: curio
           POSTGRES_PASSWORD: test_password
@@ -44,6 +45,19 @@ jobs:
           --health-retries 5
         ports:
           - 5432:5432
+      postgres-plain:
+        image: postgres:16
+        env:
+          POSTGRES_USER: curio
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: curio
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5433:5432
 
     steps:
       - uses: actions/checkout@v7
@@ -65,8 +79,27 @@ jobs:
       - name: Run tests
         run: uv run pytest --cov=app --cov-report=term-missing
 
-      - name: Run migrations on PostgreSQL
-        run: uv run --env-file .env.test alembic upgrade head
+      # Migrate the way the images do, check that the models match, and check that
+      # the newest migrations can be undone (back to the 1.9 revision) and redone
+      - name: Check migrations on PostgreSQL with pgvector
+        env:
+          POSTGRES_PORT: "5432"
+        run: |
+          uv run --env-file .env.test python -m app.core.migrate
+          uv run --env-file .env.test alembic check
+          uv run --env-file .env.test alembic downgrade f6744f212bbe
+          uv run --env-file .env.test alembic upgrade head
+          uv run --env-file .env.test alembic check
+
+      - name: Check migrations on PostgreSQL without pgvector
+        env:
+          POSTGRES_PORT: "5433"
+        run: |
+          uv run --env-file .env.test python -m app.core.migrate
+          uv run --env-file .env.test alembic check
+          uv run --env-file .env.test alembic downgrade f6744f212bbe
+          uv run --env-file .env.test alembic upgrade head
+          uv run --env-file .env.test alembic check
 
   frontend-tests:
     name: Frontend Tests
