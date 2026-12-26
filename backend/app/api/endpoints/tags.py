@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.clock import as_utc
 from app.core.database import get_db
 from app.models.saved_article import SavedArticle, Tag
 from app.models.user import User
@@ -57,7 +58,7 @@ async def get_tags(
         {
             "id": row.id,
             "name": row.name,
-            "created_at": row.created_at,
+            "created_at": as_utc(row.created_at),
             "usage_count": row.usage_count,
         }
         for row in results

@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc
@@ -54,7 +54,7 @@ def get_articles(
 
     # Filter by date - only show articles from last N days
     if days_back is not None:
-        cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
+        cutoff_date = utcnow() - timedelta(days=days_back)
         query = query.filter(Article.published_date >= cutoff_date)
 
     if category_id:

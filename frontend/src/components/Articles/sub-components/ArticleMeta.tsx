@@ -1,6 +1,6 @@
-import { formatDistanceToNow } from "date-fns";
 import { BookmarkCheck } from "lucide-react";
 import type { Article } from "../../../types";
+import { timeAgo } from "../../../utils/serverTime";
 
 interface ArticleMetaConfig {
   source?: boolean;
@@ -38,7 +38,7 @@ export default function ArticleMeta({
   compact = false,
 }: ArticleMetaProps) {
   const publishedDate = article.published_date
-    ? formatDistanceToNow(new Date(article.published_date), { addSuffix: true })
+    ? timeAgo(article.published_date)
     : null;
 
   const isRecommended = article.relevance_score >= 0.6;

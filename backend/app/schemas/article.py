@@ -1,6 +1,6 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.types import UTCDateTime
 
 
 class ArticleBase(BaseModel):
@@ -9,7 +9,7 @@ class ArticleBase(BaseModel):
     description: str | None = None
     content: str | None = None
     author: str | None = None
-    published_date: datetime | None = None
+    published_date: UTCDateTime | None = None
     image_url: str | None = None
     image_urls: list[str] | None = None
 
@@ -43,7 +43,7 @@ class Article(ArticleBase):
 
     # User feedback and score adjustment
     user_vote: int = 0  # 0 = neutral, -1 = downvote
-    vote_updated_at: datetime | None = None
+    vote_updated_at: UTCDateTime | None = None
     adjusted_relevance_score: float | None = (
         None  # Final score after downvote adjustment
     )
@@ -62,8 +62,8 @@ class Article(ArticleBase):
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = read
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -83,7 +83,7 @@ class ArticleList(BaseModel):
     title: str
     link: str
     author: str | None = None
-    published_date: datetime | None = None
+    published_date: UTCDateTime | None = None
     image_url: str | None = None
     image_urls: list[str] | None = None
 
@@ -110,7 +110,7 @@ class ArticleList(BaseModel):
 
     # Metadata
     is_read: bool = False
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)

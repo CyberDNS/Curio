@@ -1,6 +1,6 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, field_validator
+
+from app.schemas.types import UTCDateTime
 
 from .article import Article
 
@@ -28,7 +28,7 @@ class TagCreate(TagBase):
 class Tag(TagBase):
     id: int
     user_id: int
-    created_at: datetime
+    created_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -48,7 +48,7 @@ class SavedArticleUpdateTags(BaseModel):
 class SavedArticle(SavedArticleBase):
     id: int
     user_id: int
-    saved_at: datetime
+    saved_at: UTCDateTime
     tags: list[Tag] = []
 
     model_config = ConfigDict(from_attributes=True)

@@ -23,7 +23,7 @@ import {
   GitCompare,
   Newspaper,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { timeAgo } from "../utils/serverTime";
 import RelatedArticlesDialog from "../components/Articles/RelatedArticlesDialog";
 import DownvoteExplanationDialog from "../components/Articles/DownvoteExplanationDialog";
 
@@ -700,9 +700,7 @@ export default function AllArticlesPage() {
                   </td>
                   <td className="p-3 text-xs text-newspaper-600">
                     {article.published_date
-                      ? formatDistanceToNow(new Date(article.published_date), {
-                          addSuffix: true,
-                        })
+                      ? timeAgo(article.published_date)
                       : "Unknown"}
                   </td>
                   <td className="p-3">
@@ -935,9 +933,7 @@ export default function AllArticlesPage() {
                   </div>
                   <div>
                     {article.published_date
-                      ? formatDistanceToNow(new Date(article.published_date), {
-                          addSuffix: true,
-                        })
+                      ? timeAgo(article.published_date)
                       : "Unknown"}
                   </div>
                 </div>

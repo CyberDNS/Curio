@@ -1,5 +1,3 @@
-from datetime import UTC
-
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -87,8 +85,9 @@ async def process_articles(
     Args:
         days_back: Optional number of days to go back for selecting unprocessed articles
     """
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
+    from app.core.clock import utcnow
     from app.models.article import Article
 
     processor = LLMProcessor(db)
@@ -96,7 +95,7 @@ async def process_articles(
     # If days_back is specified, filter articles by date
     article_ids = None
     if days_back is not None:
-        cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
+        cutoff_date = utcnow() - timedelta(days=days_back)
         articles = (
             db.query(Article)
             .filter(
