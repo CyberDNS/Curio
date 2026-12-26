@@ -1,6 +1,6 @@
 from datetime import UTC
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
@@ -37,9 +37,13 @@ async def fetch_feeds(
 
     if feed_id:
         # Fetch specific feed
-        feed = db.query(Feed).filter(Feed.id == feed_id).first()
+        feed = (
+            db.query(Feed)
+            .filter(Feed.id == feed_id, Feed.user_id == current_user.id)
+            .first()
+        )
         if not feed:
-            return {"error": "Feed not found"}, 404
+            raise HTTPException(status_code=404, detail="Feed not found")
 
         article_count = await fetcher.fetch_single_feed(feed, days_back=days_back)
 
@@ -48,8 +52,10 @@ async def fetch_feeds(
             "new_articles": article_count,
         }
     else:
-        # Fetch all feeds
-        article_count = await fetcher.fetch_all_feeds(days_back=days_back)
+        # Fetch all of the user's feeds
+        article_count = await fetcher.fetch_all_feeds(
+            days_back=days_back, user_id=current_user.id
+        )
         return {
             "message": "All feeds fetched successfully",
             "new_articles": article_count,
@@ -81,12 +87,23 @@ async def process_articles(
         cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
         articles = (
             db.query(Article)
-            .filter(Article.summary.is_(None), Article.created_at >= cutoff_date)
+            .filter(
+                Article.user_id == current_user.id,
+                Article.summary.is_(None),
+                Article.created_at >= cutoff_date,
+            )
             .all()
         )
         article_ids = [a.id for a in articles]
+        if not article_ids:
+            return {
+                "message": "Articles processed successfully",
+                "processed_count": 0,
+            }
 
-    processed = await processor.process_articles(article_ids=article_ids)
+    processed = await processor.process_articles(
+        article_ids=article_ids, user_id=current_user.id
+    )
     return {"message": "Articles processed successfully", "processed_count": processed}
 
 
@@ -98,9 +115,20 @@ async def regenerate_summaries(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Regenerate all article summaries."""
+    """Regenerate the signed-in user's article summaries."""
+    from app.models.category import Category
+
+    if category_id:
+        category = (
+            db.query(Category)
+            .filter(Category.id == category_id, Category.user_id == current_user.id)
+            .first()
+        )
+        if not category:
+            raise HTTPException(status_code=404, detail="Category not found")
+
     processor = LLMProcessor(db)
-    count = await processor.regenerate_summaries(category_id)
+    count = await processor.regenerate_summaries(category_id, user_id=current_user.id)
     return {"message": "Summaries regenerated successfully", "count": count}
 
 
@@ -116,9 +144,13 @@ async def reprocess_article(
     from app.models.article import Article
 
     # Reset the article's LLM data and duplicate status
-    article = db.query(Article).filter(Article.id == article_id).first()
+    article = (
+        db.query(Article)
+        .filter(Article.id == article_id, Article.user_id == current_user.id)
+        .first()
+    )
     if not article:
-        return {"error": "Article not found"}, 404
+        raise HTTPException(status_code=404, detail="Article not found")
 
     article.summary = None
     article.llm_title = None
@@ -134,7 +166,9 @@ async def reprocess_article(
 
     # Reprocess the article (includes duplicate detection)
     processor = LLMProcessor(db)
-    processed = await processor.process_articles(article_ids=[article_id])
+    processed = await processor.process_articles(
+        article_ids=[article_id], user_id=current_user.id
+    )
 
     return {"message": "Article reprocessed successfully", "processed": processed > 0}
 
@@ -163,7 +197,7 @@ async def run_full_update(
         """Background task for full update to prevent timeouts."""
         # Step 1: Fetch articles from all feeds
         fetcher = RSSFetcher(db)
-        await fetcher.fetch_all_feeds(days_back=7)
+        await fetcher.fetch_all_feeds(days_back=7, user_id=current_user.id)
 
         # Step 2: Process articles with LLM (last 24 hours)
         processor = LLMProcessor(db)
@@ -194,7 +228,7 @@ async def download_article_images(
 
     from app.models.article import Article
 
-    articles = db.query(Article).all()
+    articles = db.query(Article).filter(Article.user_id == current_user.id).all()
     updated_count = 0
 
     # One fetcher for all images: the image folder is listed once
@@ -227,40 +261,3 @@ async def download_article_images(
         "message": "Article images downloaded successfully",
         "updated_count": updated_count,
     }
-
-
-@router.post("/cleanup-old-articles")
-@limiter.limit("5/hour")
-async def cleanup_old_articles_endpoint(
-    request: Request,
-    days_to_keep: int = 8,
-    dry_run: bool = False,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Clean up old articles and their images.
-
-    Removes articles older than specified days that are not saved.
-    Also removes orphaned image files.
-
-    Args:
-        days_to_keep: Number of days to keep articles (default 8)
-        dry_run: If True, only returns statistics without deleting anything
-    """
-    from app.services.article_cleanup import ArticleCleanupService
-
-    service = ArticleCleanupService(db)
-
-    if dry_run:
-        stats = service.get_cleanup_stats(days_to_keep)
-        return {
-            "message": "Dry run completed - no articles deleted",
-            "statistics": stats,
-        }
-    else:
-        result = service.cleanup_old_articles(days_to_keep)
-        return {
-            "message": f"Cleanup completed - deleted {result['deleted_articles']} articles and {result['cleaned_images']} images",
-            "result": result,
-        }
