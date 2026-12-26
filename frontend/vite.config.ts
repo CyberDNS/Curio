@@ -24,6 +24,8 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Dates in snapshots and tests do not depend on the machine's time zone
+    env: { TZ: "UTC" },
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],

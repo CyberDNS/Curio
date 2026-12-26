@@ -1,7 +1,14 @@
 /**
  * Mock data for testing
  */
-import type { Article, Category, Feed, Newspaper } from "../types";
+import type {
+  Article,
+  Category,
+  Feed,
+  Newspaper,
+  SavedArticleWithArticle,
+  Tag,
+} from "../types";
 
 export const mockCategory: Category = {
   id: 1,
@@ -122,3 +129,83 @@ export const mockFeeds: Feed[] = [
     fetch_interval: 60,
   },
 ];
+
+/*
+ * Builders: a fresh object per call, with the fields a test cares about
+ * passed as overrides. Ids count up so that lists get distinct ids.
+ */
+let nextId = 1000;
+const newId = () => ++nextId;
+
+export function buildArticle(overrides: Partial<Article> = {}): Article {
+  const id = overrides.id ?? newId();
+  return {
+    ...mockArticle,
+    id,
+    title: `Article ${id}`,
+    llm_title: `Article ${id}`,
+    link: `https://example.com/articles/${id}`,
+    image_urls: [],
+    ...overrides,
+  };
+}
+
+export function buildCategory(overrides: Partial<Category> = {}): Category {
+  const id = overrides.id ?? newId();
+  return {
+    ...mockCategory,
+    id,
+    name: `Category ${id}`,
+    slug: `category-${id}`,
+    display_order: id,
+    ...overrides,
+  };
+}
+
+export function buildFeed(overrides: Partial<Feed> = {}): Feed {
+  const id = overrides.id ?? newId();
+  return {
+    ...mockFeed,
+    id,
+    url: `https://example.com/feeds/${id}.xml`,
+    title: `Feed ${id}`,
+    source_title: `Source ${id}`,
+    failing_since: null,
+    last_error: null,
+    ...overrides,
+  };
+}
+
+export function buildNewspaper(overrides: Partial<Newspaper> = {}): Newspaper {
+  return {
+    ...mockNewspaper,
+    id: overrides.id ?? newId(),
+    ...overrides,
+  };
+}
+
+export function buildTag(name: string, overrides: Partial<Tag> = {}): Tag {
+  return {
+    id: newId(),
+    name,
+    user_id: 1,
+    created_at: "2024-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export function buildSavedArticle(
+  article: Article,
+  tags: Tag[] = [],
+  overrides: Partial<SavedArticleWithArticle> = {}
+): SavedArticleWithArticle {
+  return {
+    id: newId(),
+    user_id: 1,
+    article_id: article.id,
+    saved_at: "2024-01-02T00:00:00Z",
+    tags,
+    article,
+    ...overrides,
+  };
+}

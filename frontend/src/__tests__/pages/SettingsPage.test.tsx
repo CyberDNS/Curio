@@ -1,0 +1,322 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import SettingsPage from "../../pages/SettingsPage";
+import * as api from "../../services/api";
+import { renderPage } from "../../test/render";
+import { mockApiDefaults } from "../../test/apiMock";
+import { buildCategory, buildFeed } from "../../test/mockData";
+import type { Category, Feed, UserSettings } from "../../types";
+
+vi.mock("../../services/api");
+
+/** The first argument of the first call; mutations pass a second, internal one */
+const firstArg = (fn: unknown) => vi.mocked(fn as (...a: unknown[]) => unknown).mock.calls[0][0];
+
+let confirmSpy: ReturnType<typeof vi.spyOn>;
+let alertSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockApiDefaults();
+  confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  confirmSpy.mockRestore();
+  alertSpy.mockRestore();
+});
+
+async function openSettings(tab?: string) {
+  const view = renderPage(<SettingsPage />, { route: "/settings" });
+  if (tab) await view.user.click(screen.getByRole("button", { name: tab }));
+  return view;
+}
+
+describe("Feeds", () => {
+  let feeds: Feed[];
+  const feedBox = (title: string) =>
+    within(screen.getByRole("heading", { name: title }).closest("div.border") as HTMLElement);
+
+  beforeEach(() => {
+    feeds = [
+      buildFeed({ id: 1, title: "Tech Feed", source_title: "Tech Source" }),
+      buildFeed({
+        id: 2,
+        title: "Broken Feed",
+        failing_since: new Date(Date.now() - 3 * 86400000).toISOString(),
+        last_error: "Connection refused",
+      }),
+    ];
+    vi.mocked(api.getFeeds).mockImplementation(async () => feeds);
+  });
+
+  it("adds a feed", async () => {
+    vi.mocked(api.createFeed).mockImplementation(async (feed) => {
+      const created = buildFeed({ id: 3, title: "World News", url: feed.url });
+      feeds = [...feeds, created];
+      return created;
+    });
+    const { user } = await openSettings();
+    await screen.findByText("Tech Feed");
+
+    await user.click(screen.getByRole("button", { name: "Add Feed" }));
+    await user.type(
+      screen.getByPlaceholderText("https://example.com/feed.xml"),
+      "https://world.example/rss"
+    );
+    await user.type(screen.getByPlaceholderText("New York Times"), "World Times");
+    await user.click(screen.getAllByRole("button", { name: "Add Feed" })[1]);
+
+    await waitFor(() => expect(api.createFeed).toHaveBeenCalled());
+    expect(firstArg(api.createFeed)).toEqual({
+      url: "https://world.example/rss",
+      source_title: "World Times",
+    });
+    expect(await screen.findByText("World News")).toBeInTheDocument();
+    expect(screen.queryByText("Add New RSS Feed")).not.toBeInTheDocument();
+  });
+
+  it("edits a feed and turns it off", async () => {
+    vi.mocked(api.updateFeed).mockImplementation(async (id, update) => {
+      feeds = feeds.map((f) => (f.id === id ? { ...f, ...update } : f));
+      return feeds.find((f) => f.id === id)!;
+    });
+    const { user } = await openSettings();
+    await screen.findByText("Tech Feed");
+
+    await user.click(feedBox("Tech Feed").getByTitle("Edit feed"));
+    const form = within(screen.getByText("Edit Feed").closest("form")!);
+    const sourceTitle = form.getByPlaceholderText("New York Times");
+    await user.clear(sourceTitle);
+    await user.type(sourceTitle, "Renamed Source");
+    await user.click(form.getByRole("checkbox", { name: "Active" }));
+    await user.click(form.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(api.updateFeed).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          url: feeds[0].url,
+          source_title: "Renamed Source",
+          is_active: false,
+        })
+      )
+    );
+    expect(await screen.findByText("Inactive")).toBeInTheDocument();
+    expect(feedBox("Tech Feed").getByText("Source: Renamed Source")).toBeInTheDocument();
+  });
+
+  it("deletes a feed", async () => {
+    vi.mocked(api.deleteFeed).mockImplementation(async (id) => {
+      feeds = feeds.filter((f) => f.id !== id);
+    });
+    const { user } = await openSettings();
+    await screen.findByText("Tech Feed");
+
+    await user.click(feedBox("Tech Feed").getByTitle("Delete feed"));
+
+    expect(confirmSpy).toHaveBeenCalledWith('Delete feed "Tech Feed"?');
+    await waitFor(() => expect(firstArg(api.deleteFeed)).toBe(1));
+    await waitFor(() => expect(screen.queryByText("Tech Feed")).not.toBeInTheDocument());
+  });
+
+  it("shows a broken feed as broken", async () => {
+    await openSettings();
+    await screen.findByText("Broken Feed");
+
+    const health = feedBox("Broken Feed").getByRole("status");
+    expect(health).toHaveTextContent(/Failing for 3 days: Connection refused/);
+    expect(feedBox("Tech Feed").queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("Categories", () => {
+  let categories: Category[];
+  const categoryRow = (name: string) =>
+    screen.getByRole("heading", { name }).closest("[draggable]") as HTMLElement;
+  /** The row's buttons: drag handle, edit, delete */
+  const rowButtons = (name: string) => within(categoryRow(name)).getAllByRole("button");
+  const shownOrder = () =>
+    screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+
+  beforeEach(() => {
+    categories = [
+      buildCategory({ id: 1, name: "Technology", slug: "technology", description: "Tech" }),
+      buildCategory({ id: 2, name: "Science", slug: "science", description: null }),
+      buildCategory({ id: 3, name: "Politics", slug: "politics", description: null }),
+    ];
+    vi.mocked(api.getCategories).mockImplementation(async () => categories);
+  });
+
+  it("adds a category with a slug made from its name", async () => {
+    vi.mocked(api.createCategory).mockImplementation(async (category) => {
+      const created = buildCategory({ id: 4, ...category });
+      categories = [...categories, created];
+      return created;
+    });
+    const { user } = await openSettings("Categories");
+    await screen.findByText("Technology");
+
+    await user.click(screen.getByRole("button", { name: "Add Category" }));
+    await user.type(screen.getByPlaceholderText("Technology"), "Sports News");
+    expect(screen.getByPlaceholderText("technology")).toHaveValue("sports-news");
+    await user.type(
+      screen.getByPlaceholderText("Helps the AI classify articles into this category..."),
+      "Games and matches"
+    );
+    await user.click(screen.getAllByRole("button", { name: "Add Category" })[1]);
+
+    await waitFor(() => expect(api.createCategory).toHaveBeenCalled());
+    expect(firstArg(api.createCategory)).toEqual({
+      name: "Sports News",
+      slug: "sports-news",
+      description: "Games and matches",
+    });
+    expect(await screen.findByRole("heading", { name: "Sports News" })).toBeInTheDocument();
+  });
+
+  it("edits a category", async () => {
+    vi.mocked(api.updateCategory).mockImplementation(async (id, update) => {
+      categories = categories.map((c) => (c.id === id ? { ...c, ...update } : c));
+      return categories.find((c) => c.id === id)!;
+    });
+    const { user } = await openSettings("Categories");
+    await screen.findByText("Science");
+
+    await user.click(rowButtons("Science")[1]);
+    const form = within(screen.getByText("Edit Category").closest("form")!);
+    const [name] = form.getAllByRole("textbox");
+    await user.clear(name);
+    await user.type(name, "Natural Science");
+    await user.click(form.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(api.updateCategory).toHaveBeenCalledWith(2, {
+        name: "Natural Science",
+        slug: "natural-science",
+        description: null,
+      })
+    );
+    expect(await screen.findByRole("heading", { name: "Natural Science" })).toBeInTheDocument();
+    expect(screen.queryByText("Edit Category")).not.toBeInTheDocument();
+  });
+
+  it("reorders categories by drag and drop", async () => {
+    vi.mocked(api.reorderCategories).mockImplementation(async (ids) => {
+      categories = ids.map((id) => categories.find((c) => c.id === id)!);
+      return categories;
+    });
+    await openSettings("Categories");
+    await screen.findByText("Technology");
+    expect(shownOrder()).toEqual(["Technology", "Science", "Politics"]);
+
+    fireEvent.dragStart(categoryRow("Technology"));
+    fireEvent.dragOver(categoryRow("Politics"));
+    fireEvent.dragEnd(categoryRow("Technology"));
+
+    await waitFor(() => expect(api.reorderCategories).toHaveBeenCalled());
+    expect(firstArg(api.reorderCategories)).toEqual([2, 3, 1]);
+    await waitFor(() =>
+      expect(shownOrder()).toEqual(["Science", "Politics", "Technology"])
+    );
+  });
+
+  it("does not reorder when a category is dropped on itself", async () => {
+    await openSettings("Categories");
+    await screen.findByText("Technology");
+
+    fireEvent.dragStart(categoryRow("Science"));
+    fireEvent.dragOver(categoryRow("Science"));
+    fireEvent.dragEnd(categoryRow("Science"));
+
+    expect(api.reorderCategories).not.toHaveBeenCalled();
+  });
+
+  it("deletes a category", async () => {
+    vi.mocked(api.deleteCategory).mockImplementation(async (id) => {
+      categories = categories.filter((c) => c.id !== id);
+    });
+    const { user } = await openSettings("Categories");
+    await screen.findByText("Politics");
+
+    await user.click(rowButtons("Politics")[2]);
+
+    expect(confirmSpy).toHaveBeenCalledWith('Delete category "Politics"?');
+    await waitFor(() => expect(firstArg(api.deleteCategory)).toBe(3));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Politics" })).not.toBeInTheDocument()
+    );
+  });
+});
+
+describe("User settings", () => {
+  const setting = (key: string, value: string): UserSettings => ({
+    id: 1,
+    key,
+    value,
+    created_at: "2026-01-01T00:00:00",
+    updated_at: "2026-01-01T00:00:00",
+  });
+
+  beforeEach(() => {
+    vi.mocked(api.getSetting).mockImplementation(async (key) => {
+      if (key === "llm_selection_prompt") return setting(key, "I like rockets.");
+      if (key === "newspaper_title") return setting(key, "Daily Rocket");
+      throw new Error("not set");
+    });
+    vi.mocked(api.createOrUpdateSetting).mockImplementation(async (s) => setting(s.key, s.value));
+  });
+
+  it("saves the reader's interests", async () => {
+    const { user } = await openSettings("AI Settings");
+    const prompt = screen.getByRole("textbox");
+    await waitFor(() => expect(prompt).toHaveValue("I like rockets."));
+
+    await user.clear(prompt);
+    await user.type(prompt, "Space and science");
+    await user.click(screen.getByRole("button", { name: "Save Preferences" }));
+
+    await waitFor(() =>
+      expect(api.createOrUpdateSetting).toHaveBeenCalledWith({
+        key: "llm_selection_prompt",
+        value: "Space and science",
+      })
+    );
+    expect(alertSpy).toHaveBeenCalledWith("Settings saved successfully!");
+  });
+
+  it("saves the newspaper title", async () => {
+    const { user } = await openSettings("Appearance");
+    const title = screen.getByPlaceholderText("CURIO");
+    await waitFor(() => expect(title).toHaveValue("Daily Rocket"));
+
+    await user.clear(title);
+    await user.type(title, "The Morning Post");
+    expect(screen.getByRole("heading", { name: "The Morning Post" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() =>
+      expect(api.createOrUpdateSetting).toHaveBeenCalledWith({
+        key: "newspaper_title",
+        value: "The Morning Post",
+      })
+    );
+    expect(alertSpy).toHaveBeenCalledWith("Settings saved successfully!");
+  });
+
+  it.each([
+    ["AI Settings", "Save Preferences"],
+    ["Appearance", "Save Settings"],
+  ])("shows a failed save on the %s tab", async (tab, saveButton) => {
+    vi.mocked(api.createOrUpdateSetting).mockRejectedValue(new Error("Server error"));
+    const { user } = await openSettings(tab);
+
+    await user.click(screen.getByRole("button", { name: saveButton }));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith("Failed to save settings: Server error")
+    );
+    expect(alertSpy).not.toHaveBeenCalledWith("Settings saved successfully!");
+  });
+});

@@ -22,6 +22,9 @@ export default function LLMSettings() {
       queryClient.invalidateQueries({ queryKey: ["settings"] });
       alert("Settings saved successfully!");
     },
+    onError: (error) => {
+      alert(`Failed to save settings: ${error.message}`);
+    },
   });
 
   const handleSave = (e: React.FormEvent) => {
