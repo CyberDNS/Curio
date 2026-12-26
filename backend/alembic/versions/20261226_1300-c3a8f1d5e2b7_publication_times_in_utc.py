@@ -1,7 +1,7 @@
 """Store publication times in UTC
 
 Revision ID: c3a8f1d5e2b7
-Revises: b7d2e4a91c03
+Revises: c4a8e1f2b9d5
 Create Date: 2026-12-26 13:00:00.000000
 
 Publication times used to reach PostgreSQL with their timezone, so PostgreSQL
@@ -15,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c3a8f1d5e2b7"
-down_revision = "b7d2e4a91c03"
+down_revision = "c4a8e1f2b9d5"
 branch_labels = None
 depends_on = None
 

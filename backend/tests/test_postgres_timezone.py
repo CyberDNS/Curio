@@ -33,8 +33,10 @@ pytestmark = pytest.mark.skipif(
 
 ZONE = "Europe/Berlin"
 BERLIN = ZoneInfo(ZONE)
-# The revision before publication times were converted
-BEFORE_CONVERSION = "b7d2e4a91c03"
+# The revisions before publication times were converted: the one before the
+# per-user article links, and the one just before the conversion
+BEFORE_PER_USER_LINKS = "b7d2e4a91c03"
+BEFORE_CONVERSION = "c4a8e1f2b9d5"
 
 # Summer (UTC+2) and winter (UTC+1) in Berlin, given by feeds in other zones
 SUMMER = ("Sat, 15 Jun 2024 08:00:00 -0400", datetime(2024, 6, 15, 12, 0))
@@ -156,38 +158,45 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
     monkeypatch.setattr(settings, "POSTGRES_PASSWORD", url.password)
     monkeypatch.setattr(settings, "POSTGRES_DB", url.database)
     config = alembic_config()
+    command.upgrade(config, BEFORE_PER_USER_LINKS)
     command.upgrade(config, BEFORE_CONVERSION)
 
     # As the app wrote them before: the feed's time with its timezone, in a
-    # session that runs in the database's timezone
+    # session that runs in the database's timezone. Both users follow the same
+    # feed, so each has an own copy of its articles with the same links.
     old_app = create_engine(berlin_db_url)
     with Session(old_app) as db:
-        user = User(email="old@example.com", sub="old")
-        db.add(user)
+        users = [User(email=f"{name}@example.com", sub=name) for name in ("a", "b")]
+        db.add_all(users)
         db.commit()
-        for index, (_, expected) in enumerate([SUMMER, WINTER]):
-            aware = expected.replace(tzinfo=ZoneInfo("UTC"))
-            db.add(
-                Article(
-                    user_id=user.id,
-                    title=str(index),
-                    link=f"https://example.com/{index}",
-                    published_date=aware,
+        for user in users:
+            for index, (_, expected) in enumerate([SUMMER, WINTER]):
+                aware = expected.replace(tzinfo=ZoneInfo("UTC"))
+                db.add(
+                    Article(
+                        user_id=user.id,
+                        title=str(index),
+                        link=f"https://example.com/{index}",
+                        published_date=aware,
+                    )
                 )
-            )
-        db.add(Article(user_id=user.id, title="none", link="https://example.com/n"))
+            db.add(Article(user_id=user.id, title="none", link="https://example.com/n"))
         db.commit()
 
     def stored() -> list[datetime | None]:
         with old_app.connect() as connection:
             return list(
                 connection.execute(
-                    text("SELECT published_date FROM articles ORDER BY link")
+                    text("SELECT published_date FROM articles ORDER BY user_id, link")
                 ).scalars()
             )
 
-    berlin_times = [datetime(2024, 6, 15, 14, 0), datetime(2025, 1, 15, 14, 0), None]
-    utc_times = [SUMMER[1], WINTER[1], None]
+    berlin_times = [
+        datetime(2024, 6, 15, 14, 0),
+        datetime(2025, 1, 15, 14, 0),
+        None,
+    ] * 2
+    utc_times = [SUMMER[1], WINTER[1], None] * 2
     assert stored() == berlin_times
 
     command.upgrade(config, "head")
