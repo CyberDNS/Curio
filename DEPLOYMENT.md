@@ -68,7 +68,7 @@ The backend migrates the database each time it starts, so there is no manual mig
 
    ```
    Name: Curio
-   Repository: yourusername/curio:latest
+   Repository: ghcr.io/cyberdns/curio:1
    Network Type: bridge
 
    Port Mappings:
@@ -120,7 +120,7 @@ docker-compose up -d
      "version": "1.0.0",
      "slug": "curio",
      "description": "AI-powered personalized news aggregator",
-     "url": "https://github.com/yourusername/curio",
+     "url": "https://github.com/CyberDNS/Curio",
      "arch": ["amd64", "armv7", "aarch64"],
      "startup": "application",
      "boot": "auto",
@@ -142,7 +142,7 @@ docker-compose up -d
        "llm_model": "str",
        "rss_fetch_interval": "int(1,1440)"
      },
-     "image": "yourusername/curio"
+     "image": "ghcr.io/cyberdns/curio"
    }
    ```
 

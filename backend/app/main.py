@@ -32,6 +32,7 @@ from app.core.logging_config import (
     setup_security_logging,
 )
 from app.core.media import MediaFiles
+from app.core.version import get_version
 from app.services.scheduler import scheduler
 
 # Configure structured JSON logging
@@ -148,7 +149,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Curio - Personalized News Aggregator",
     description="RSS feed aggregator with LLM-powered content curation",
-    version="1.0.0",
+    version=get_version(),
     lifespan=lifespan,
 )
 
@@ -210,7 +211,7 @@ app.mount("/api/media", MediaFiles(directory=str(media_path)), name="media")
 def root():
     return {
         "name": "Curio",
-        "version": "1.0.0",
+        "version": get_version(),
         "description": "Personalized News Aggregator",
     }
 

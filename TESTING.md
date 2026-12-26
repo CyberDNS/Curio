@@ -193,7 +193,7 @@ The CI pipeline:
 4. Runs the backend and frontend tests
 5. Runs the database migrations on PostgreSQL
 6. Type-checks and builds the frontend
-7. Builds the Docker images (pull requests; version tags also publish them)
+7. Builds the Docker images: pull requests only build them, `main` publishes `dev`, a version tag publishes `edge` and drafts a GitHub release (see [RELEASE.md](RELEASE.md))
 
 ### Local CI Simulation
 

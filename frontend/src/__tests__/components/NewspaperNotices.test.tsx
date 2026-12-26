@@ -41,6 +41,7 @@ const fine: AppStatus = {
   failing_feeds: 0,
   ratings_delayed: false,
   operator: null,
+  version: "1.10.0",
 };
 
 const operatorProblems: AppStatus = {
@@ -56,6 +57,7 @@ const operatorProblems: AppStatus = {
     },
     storage: { full: true, full_since: since },
   },
+  version: "1.10.0",
 };
 
 describe("NewspaperView notices", () => {

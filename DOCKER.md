@@ -4,11 +4,13 @@ This guide explains how to deploy Curio using Docker images from GitHub Containe
 
 ## Available Images
 
-All images are published to GitHub Container Registry (ghcr.io):
+All images are published to GitHub Container Registry (ghcr.io), for `linux/amd64`:
 
-- **Backend**: `ghcr.io/cyberdns/curio-backend:latest`
-- **Frontend**: `ghcr.io/cyberdns/curio-frontend:latest`
-- **Unraid (All-in-One)**: `ghcr.io/cyberdns/curio:latest`
+- **Unraid (All-in-One)**: `ghcr.io/cyberdns/curio`
+- **Backend**: `ghcr.io/cyberdns/curio-backend`
+- **Frontend**: `ghcr.io/cyberdns/curio-frontend`
+
+Use the stable tags (`latest`, `1` or `1.10`) unless you want to test unreleased builds; see [Image Tags](#image-tags).
 
 The backend and the all-in-one image migrate the database before the app starts; if the migration fails, the app does not start.
 
@@ -61,7 +63,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: ghcr.io/cyberdns/workspace/frontend:latest
+    image: ghcr.io/cyberdns/curio-frontend:latest
     ports:
       - "3000:80"
     depends_on:
@@ -115,13 +117,23 @@ docker run -d \
 
 ## Image Tags
 
-### Version Tags
+All three images carry the same tags. Tags have no `v`.
 
-- `latest` - Latest stable release from main branch
-- `v1.0.0` - Specific version tag
-- `v1.0` - Major.minor version
-- `main` - Latest build from main branch
-- `main-abc123` - Specific commit from main branch
+| Channel    | Tags                          | Moves when                                     |
+| ---------- | ----------------------------- | ---------------------------------------------- |
+| **stable** | `latest`, `1`, `1.10`         | a release is published on GitHub, with notes   |
+| **edge**   | `edge`, `1.10.0`              | a version is tagged, before its release notes  |
+| **dev**    | `dev`, `1.10.1-dev.<time>`    | every change merged to `main`                  |
+
+- `latest` and `1` follow the newest stable release; `1.10` stays on the newest
+  `1.10.x`. Publishing an older release never moves them back.
+- `1.10.0` is one exact version and never changes.
+- `edge` and `dev` are for testing: they can reach you before anything explains
+  them.
+- The old `main` and `sha-…` tags are no longer updated; use `dev`.
+
+The version a container runs is shown in the web interface and in `GET /api/status`.
+See [RELEASE.md](RELEASE.md) for how releases are made.
 
 ### Pull Specific Version
 
@@ -130,10 +142,10 @@ docker run -d \
 docker pull ghcr.io/cyberdns/curio-backend:latest
 
 # Specific version
-docker pull ghcr.io/cyberdns/curio-backend:v1.0.0
+docker pull ghcr.io/cyberdns/curio-backend:1.10.0
 
-# Latest from main branch
-docker pull ghcr.io/cyberdns/curio-backend:main
+# Latest build from main
+docker pull ghcr.io/cyberdns/curio-backend:dev
 ```
 
 ## Environment Variables
@@ -317,11 +329,12 @@ services:
 
 ## CI/CD Integration
 
-Images are automatically built and published when:
+Images are built and published by GitHub Actions, only after the tests pass:
 
-- Code is pushed to `main` branch
-- A version tag is created (e.g., `v1.0.0`)
-- Manually triggered via GitHub Actions
+- A push to `main` publishes `dev`
+- A version tag (e.g. `v1.10.0`) publishes `edge` and `1.10.0`, and drafts a GitHub release
+- Publishing that release moves `latest`, `1` and `1.10` to the `1.10.0` images (no rebuild)
+- Pull requests build the images without publishing them
 
 ### View Published Images
 

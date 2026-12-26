@@ -76,11 +76,14 @@ Curio is a self-hosted news aggregator that brings back the joy of reading a mor
 
 ### Option 1: Unraid (Recommended for Home Servers)
 
-1. **Install from Docker Hub:**
+1. **Install from GitHub Container Registry:**
 
    - Go to the **Docker** tab in Unraid
    - Click **Add Container**
    - Set **Repository** to: `ghcr.io/cyberdns/curio:1`
+   - `:1` follows the stable releases of version 1. `:edge` (tagged, before the
+     release notes) and `:dev` (every change on `main`) are for testing; see
+     [DOCKER.md](DOCKER.md#image-tags) and [RELEASE.md](RELEASE.md).
 
 2. **Configure the container:**
 
