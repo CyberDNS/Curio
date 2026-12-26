@@ -23,7 +23,7 @@ class FeedScheduler:
         New pipeline:
         1. Fetch new articles from RSS feeds (7-day window for duplicate prevention)
         2. Clean up old articles (>8 days)
-        3. Process articles from last 24 hours with LLM (classify + score + deduplicate)
+        3. Rate all unrated articles with LLM, per user (classify + score + deduplicate)
         4. Generate/update newspapers for all users (rule-based, incremental)
         """
         db = SessionLocal()
@@ -42,11 +42,11 @@ class FeedScheduler:
                 f"and {cleanup_result['cleaned_images']} images deleted"
             )
 
-            # Process articles from last 24 hours with LLM
+            # Rate all unrated articles of all users with LLM
             # (Classification, scoring, duplicate detection)
             processor = LLMProcessor(db)
             processed = await processor.process_articles()
-            logger.info(f"Processed {processed} articles with LLM (last 24 hours)")
+            logger.info(f"Processed {processed} articles with LLM")
 
             # Generate/update newspapers for all users (rule-based curation)
             generator = NewspaperGenerator(db)
