@@ -70,7 +70,7 @@ tag v1.11.0 ──► version check ──► tests ──► :edge, :1.11.0 ─
 - The draft is created only after all three edge images exist, so a release
   cannot be published without its images. If a release for the tag already
   exists, it is left as it is.
-- `stable.yml` copies the `X.Y.Z` images by digest (`docker buildx imagetools`),
+- `stable.yml` copies the `X.Y.Z` images unchanged, by digest (`docker buildx imagetools create --prefer-index=false`), so a stable tag has the same digest as the `X.Y.Z` image,
   for all three images, one run at a time. The logic is in
   `scripts/release.py promote` (tests: `python3 -m unittest discover -s scripts`).
 
