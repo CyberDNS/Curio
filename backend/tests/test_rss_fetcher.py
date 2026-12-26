@@ -9,6 +9,8 @@ import pytest
 from app.core.config import settings
 from app.services.rss_fetcher import RSSFetcher
 
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+
 
 @pytest.mark.unit
 class TestRSSFetcher:
@@ -158,10 +160,11 @@ class TestRSSFetcher:
 
     @pytest.mark.asyncio
     async def test_download_image_security_validation(
-        self, db_session, tmp_path, monkeypatch
+        self, db_session, tmp_path, monkeypatch, fake_dns
     ):
         """Test image download with security validation."""
         fetcher = RSSFetcher(db_session)
+        fake_dns["example.com"] = ["93.184.216.34"]
 
         monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
         jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
@@ -170,6 +173,8 @@ class TestRSSFetcher:
             "/huge.jpg": ("image/jpeg", jpeg + b"x" * settings.MAX_IMAGE_SIZE),
             "/page.jpg": ("text/html", b"<html></html>"),
             "/fake.jpg": ("image/jpeg", b"<html>not an image</html>"),
+            "/logo.svg": ("image/svg+xml", SVG),
+            "/disguised.png": ("image/png", SVG),
         }
 
         def respond(request: httpx.Request) -> httpx.Response:
@@ -187,4 +192,76 @@ class TestRSSFetcher:
             }
 
         assert results.pop("/ok.jpg").startswith("/media/images/")
-        assert results == {"/huge.jpg": None, "/page.jpg": None, "/fake.jpg": None}
+        assert results == {
+            "/huge.jpg": None,
+            "/page.jpg": None,
+            "/fake.jpg": None,
+            "/logo.svg": None,
+            "/disguised.png": None,
+        }
+        assert sorted(p.suffix for p in (tmp_path / "images").iterdir()) == [
+            ".jpg",
+            ".meta",
+        ]
+
+    @staticmethod
+    def _redirecting_web(requests):
+        jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            host, path = request.headers["host"], request.url.path
+            if (host, path) == ("feed.example", "/to-internal.jpg"):
+                return httpx.Response(
+                    302, headers={"location": "http://router.internal/admin"}
+                )
+            if (host, path) == ("feed.example", "/to-cdn.jpg"):
+                return httpx.Response(
+                    301, headers={"location": "https://cdn.example/photo.jpg"}
+                )
+            if (host, path) == ("cdn.example", "/photo.jpg"):
+                return httpx.Response(
+                    200, headers={"content-type": "image/jpeg"}, content=jpeg
+                )
+            return httpx.Response(404)
+
+        return httpx.MockTransport(respond)
+
+    @pytest.mark.asyncio
+    async def test_download_image_refuses_redirect_to_internal_address(
+        self, db_session, tmp_path, monkeypatch, fake_dns, caplog
+    ):
+        monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
+        fake_dns["feed.example"] = ["93.184.216.34"]
+        fake_dns["router.internal"] = ["192.168.1.1"]
+        requests = []
+
+        async with httpx.AsyncClient(transport=self._redirecting_web(requests)) as c:
+            result = await RSSFetcher(db_session)._download_image(
+                "https://feed.example/to-internal.jpg", c
+            )
+
+        assert result is None
+        assert [r.headers["host"] for r in requests] == ["feed.example"]
+        assert list((tmp_path / "images").iterdir()) == []
+        assert "192.168.1.1" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_download_image_follows_public_redirect(
+        self, db_session, tmp_path, monkeypatch, fake_dns
+    ):
+        monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
+        fake_dns["feed.example"] = ["93.184.216.34"]
+        fake_dns["cdn.example"] = ["93.184.216.35"]
+        requests = []
+
+        async with httpx.AsyncClient(transport=self._redirecting_web(requests)) as c:
+            result = await RSSFetcher(db_session)._download_image(
+                "https://feed.example/to-cdn.jpg", c
+            )
+
+        assert result.startswith("/media/images/")
+        assert (tmp_path / "images" / result.rsplit("/", 1)[1]).read_bytes()[:3] == (
+            b"\xff\xd8\xff"
+        )
+        assert [r.url.host for r in requests] == ["93.184.216.34", "93.184.216.35"]
