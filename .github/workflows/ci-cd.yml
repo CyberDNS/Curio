@@ -1,3 +1,14 @@
+# Tests, images and release drafts (see RELEASE.md).
+#
+#   pull request   → version check, tests, the three images built without pushing
+#   push to main   → version check, tests, then :dev and :<dev version> of all three
+#                    images (e.g. 1.10.1-dev.20261226153012, scripts/release.py)
+#   tag vX.Y.Z     → the tag must equal VERSION and frontend/package.json, else the
+#                    run stops before tests and builds; then tests, :edge and :X.Y.Z
+#                    of all three images, and only then a draft GitHub release
+#
+# A tag never moves :latest, :X or :X.Y: that happens when the release is published,
+# in stable.yml, with the images built here.
 name: CI/CD Pipeline
 
 on:
@@ -21,9 +32,26 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  # VERSION and frontend/package.json must agree, and a tag must name that version
+  version:
+    name: Version check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the release script
+        run: python3 -m unittest discover -s scripts
+
+      - name: Check the version files and the tag
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: python3 scripts/release.py check-version ${TAG:+--tag "$TAG"}
+
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
+    needs: version
     timeout-minutes: 15
     defaults:
       run:
@@ -104,6 +132,7 @@ jobs:
   frontend-tests:
     name: Frontend Tests
     runs-on: ubuntu-latest
+    needs: version
     timeout-minutes: 10
     defaults:
       run:
@@ -130,13 +159,16 @@ jobs:
       - name: Type check and build
         run: npm run build
 
-  # Pull requests only build the images; version tags also publish them.
+  # Pull requests only build the images; main publishes dev, a version tag edge
   images:
     name: Image ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: [backend-tests, frontend-tests]
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      github.event_name == 'pull_request'
+      || github.ref == 'refs/heads/main'
+      || startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       packages: write
@@ -157,6 +189,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, for the dev version
+
+      # A tag builds VERSION (checked against the tag); anything else a dev version
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=$(python3 scripts/release.py check-version --tag "$GITHUB_REF_NAME")" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(python3 scripts/release.py dev-version)" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-buildx-action@v4
 
@@ -168,18 +212,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # No semver patterns: they would move latest, X and X.Y on a tag
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ matrix.image }}
-          # A version tag also moves "latest" (the action's default for semver)
+          flavor: |
+            latest=false
           tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=sha
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=edge,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.event_name != 'pull_request' }}
+            type=ref,event=pr
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -190,6 +235,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CURIO_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
           provenance: false
@@ -203,3 +250,31 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Only after all three edge images exist, so a release without images cannot be
+  # published. Publishing it is done by hand, after rewriting the notes.
+  release-draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: images
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "A release for $TAG already exists; left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --generate-notes \
+            --title "$TAG"
+          echo "Draft release $TAG created: rewrite the notes, then publish it." >> "$GITHUB_STEP_SUMMARY"

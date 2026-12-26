@@ -1,0 +1,90 @@
+# Stable images: publishing a GitHub release points :latest, :X and :X.Y of all
+# three images at the :X.Y.Z images the tag already built (by digest, no rebuild).
+#
+# - Only a full release: the "released" event fires when a release is published,
+#   or a pre-release is turned into a release. Publishing a pre-release or editing
+#   the notes of a published release does not fire it, so nothing moves.
+# - Never backwards: a tag moves only when X.Y.Z is the highest published full
+#   release in its range (latest: all, X: the major, X.Y: the minor), so publishing
+#   1.9.2 after 1.10.0 moves 1.9, never 1 or latest.
+# - When the X.Y.Z image of any of the three is missing, the run fails and no tag
+#   of any image moves.
+# - "Run workflow" does the same for a version, e.g. for a release whose tag was
+#   pushed before this workflow existed (the release event runs the workflow file
+#   of the tagged commit). The logic is in scripts/release.py.
+
+name: Stable images
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published release to make stable, e.g. 1.10.0 (without v)"
+        required: true
+      dry_run:
+        description: "Only show which tags would move"
+        type: boolean
+        default: false
+
+# One at a time and never cancelled, so two releases cannot interleave their tags
+concurrency:
+  group: stable-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stable:
+    name: Move stable tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # imagetools only talks to the registry: the plain docker driver is enough
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Published, full releases decide the ranges; drafts and pre-releases do not count
+      - name: List published releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name' \
+            > "$RUNNER_TEMP/published.txt"
+          cat "$RUNNER_TEMP/published.txt"
+
+      - name: Move stable tags
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--published "$RUNNER_TEMP/published.txt")
+          if [[ "$EVENT" == release ]]; then
+            version="${TAG#v}"
+            args+=(--released)
+          else
+            version="$INPUT_VERSION"
+          fi
+          if [[ "$DRY_RUN" == true ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/release.py promote "$version" "${args[@]}"

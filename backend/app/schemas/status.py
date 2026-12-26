@@ -27,3 +27,5 @@ class Status(BaseModel):
     # True while the AI provider keeps failing; the details only go to operators
     ratings_delayed: bool
     operator: OperatorStatus | None = None
+    # The version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012
+    version: str

@@ -1,6 +1,7 @@
 import { ReactNode } from 'react'
 import Header from './Header'
 import Navigation from './Navigation'
+import AppVersion from './AppVersion'
 
 interface LayoutProps {
   children: ReactNode
@@ -18,6 +19,7 @@ export default function Layout({ children }: LayoutProps) {
         <div className="container mx-auto px-4 text-center text-sm text-newspaper-600">
           <p className="font-serif">Curio - Your Personalized News Aggregator</p>
           <p className="mt-1">Powered by AI • Built with ❤️</p>
+          <AppVersion className="mt-2" />
         </div>
       </footer>
     </div>

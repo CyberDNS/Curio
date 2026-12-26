@@ -12,6 +12,7 @@ from app.api.endpoints import auth
 from app.core.auth import create_access_token
 from app.core.clock import utcnow
 from app.core.config import settings
+from app.core.version import get_version
 from app.models.article import Article
 from app.models.feed import Feed
 from app.models.user import User
@@ -375,6 +376,7 @@ class TestStatusEndpoint:
             "failing_feeds": 1,
             "ratings_delayed": True,
             "operator": None,
+            "version": get_version(),
         }
 
     def test_operator_gets_the_details(

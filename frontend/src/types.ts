@@ -184,4 +184,6 @@ export interface AppStatus {
   ratings_delayed: boolean;
   /** Only sent to operators */
   operator: OperatorStatus | null;
+  /** Version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012 */
+  version: string;
 }

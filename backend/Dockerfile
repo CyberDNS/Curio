@@ -17,6 +17,10 @@ RUN uv sync --frozen --no-dev --no-cache
 
 COPY . .
 
+# The version the app reports: a release (1.10.0) or a dev version; set by CI
+ARG CURIO_VERSION=
+ENV CURIO_VERSION=${CURIO_VERSION}
+
 # Create non-root user
 RUN useradd -m -u 1000 curio && mkdir -p /app/media && chown curio:curio /app /app/media
 USER curio

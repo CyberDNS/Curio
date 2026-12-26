@@ -31,6 +31,10 @@ RUN uv sync --frozen --no-dev --no-cache
 # Copy backend code
 COPY backend/ ./
 
+# The version the app reports: a release (1.10.0) or a dev version; set by CI
+ARG CURIO_VERSION=
+ENV CURIO_VERSION=${CURIO_VERSION}
+
 # Copy built frontend from previous stage
 COPY --from=frontend-build /app/frontend/dist /app/frontend-dist
 

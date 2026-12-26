@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.version import get_version
 from app.models.article import Article
 from app.models.feed import Feed
 from app.models.system_status import SystemStatus
@@ -60,4 +61,5 @@ def get_status(
         failing_feeds=failing_feeds,
         ratings_delayed=ai_failing,
         operator=operator,
+        version=get_version(),
     )
