@@ -171,7 +171,6 @@ class RSSFetcher:
         logger.info(f"Fetched {total_articles} new articles from {feed.url}")
         return total_articles
 
-<<<<<<< HEAD
     async def fetch_all_feeds(
         self, days_back: int = None, user_id: int | None = None
     ) -> int:
@@ -436,13 +435,16 @@ class RSSFetcher:
             filename = f"{url_hash}{ext}"
 
             # Check if image already exists (from the folder listing of this run)
-            if storage.has(filename):
+            was_in_use = storage.is_in_use(filename)
+            # Claimed before any await, so eviction can't delete it meanwhile
+            if storage.claim(filename):
                 # Collision detection: the .meta sidecar holds the original URL.
                 # Without one, assume it's the correct file (legacy).
                 stored_url = await storage.original_url(filename)
                 if stored_url is None or stored_url == image_url:
-                    storage.mark_in_use(filename)
                     return f"{IMAGE_URL_PREFIX}{filename}"
+                if not was_in_use:
+                    storage.release(filename)
                 # Hash collision detected! Add timestamp suffix to make unique
                 logger.warning(f"Hash collision detected for {image_url}")
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -455,7 +457,6 @@ class RSSFetcher:
                 )
                 return None
 
-<<<<<<< HEAD
             # Fetch with the same checks as the image proxy: no internal
             # addresses (also not through redirects), raster images only.
             try:

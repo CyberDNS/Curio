@@ -187,7 +187,7 @@ def test_fetch_feeds_only_fetches_own_feeds(
 ):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None):
+    async def fake_fetch(self, feed, days_back=None, client=None):
         fetched.append(feed.id)
         return []
 
@@ -207,7 +207,7 @@ def test_fetch_feeds_foreign_feed_is_404(api, other_feed):
 def test_fetch_feeds_own_feed(api, test_feed, other_feed):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None):
+    async def fake_fetch(self, feed, days_back=None, client=None):
         fetched.append(feed.id)
         return []
 
@@ -262,7 +262,7 @@ def test_run_full_update_only_fetches_own_feeds(
 ):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None):
+    async def fake_fetch(self, feed, days_back=None, client=None):
         fetched.append(feed.id)
         return []
 

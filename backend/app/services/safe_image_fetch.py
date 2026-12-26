@@ -176,7 +176,8 @@ async def _read_image(response: httpx.Response, max_size: int) -> FetchedImage:
     if not content:
         raise NotAnImageError("Empty response")
 
-    detected = magic.from_buffer(bytes(content), mime=True)
+    # libmagic is blocking: identify the type in a worker thread
+    detected = await asyncio.to_thread(magic.from_buffer, bytes(content), mime=True)
     if detected not in allowed:
         raise NotAnImageError(f"Content is {detected!r}, not an allowed image type")
     return FetchedImage(content=bytes(content), content_type=detected)

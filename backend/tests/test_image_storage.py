@@ -68,7 +68,7 @@ def images_dir(tmp_path, monkeypatch) -> pathlib.Path:
 
 
 @pytest.fixture
-def web(monkeypatch):
+def web(monkeypatch, fake_dns):
     """Serve feeds and images from dicts through an httpx.MockTransport."""
     feeds: dict[str, str] = {}
     images: dict[str, bytes] = {}
@@ -85,6 +85,8 @@ def web(monkeypatch):
             if body == "fail":
                 return httpx.Response(500)
             return httpx.Response(200, text=body)
+        # Images are fetched from the resolved address with a Host header
+        url = f"{request.url.scheme}://{request.headers['host']}{request.url.raw_path.decode()}"
         if url in images:
             return httpx.Response(
                 200, headers={"content-type": "image/jpeg"}, content=images[url]
@@ -97,6 +99,9 @@ def web(monkeypatch):
         return real_client(*args, transport=httpx.MockTransport(respond), **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", client)
+    # Image hosts of the tests resolve to a public address
+    for host in ("img.example.com", "old.example.com"):
+        fake_dns[host] = ["93.184.216.34"]
     return feeds, images, state
 
 
@@ -204,6 +209,46 @@ async def test_slow_folder_does_not_block_the_app(
         ticker.cancel()
 
     assert ticks >= 10
+
+
+@pytest.mark.asyncio
+async def test_slow_file_type_check_does_not_block_the_app(
+    db_session, test_user, images_dir, web, monkeypatch
+):
+    from app.services import safe_image_fetch
+
+    feeds, images, _ = web
+    urls = [f"https://img.example.com/{i}.jpg" for i in range(3)]
+    images.update({u: jpeg(u) for u in urls})
+    feeds["https://a.example.com/rss"] = feed_xml("a", [urls])
+    feed = add_feed(db_session, test_user, "https://a.example.com/rss")
+
+    real_from_buffer = safe_image_fetch.magic.from_buffer
+
+    def slow_from_buffer(*args, **kwargs):
+        time.sleep(0.2)  # a slow libmagic
+        return real_from_buffer(*args, **kwargs)
+
+    monkeypatch.setattr(safe_image_fetch.magic, "from_buffer", slow_from_buffer)
+
+    ticks = 0
+
+    async def other_requests():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    ticker = asyncio.create_task(other_requests())
+    try:
+        count = await RSSFetcher(db_session).fetch_single_feed(feed)
+    finally:
+        ticker.cancel()
+
+    assert count == 1
+    article = db_session.query(Article).filter_by(feed_id=feed.id).one()
+    assert all(u.startswith("/media/images/") for u in article.image_urls)
+    assert ticks >= 20
 
 
 @pytest.mark.asyncio
@@ -342,3 +387,45 @@ def test_cleanup_without_candidates_keeps_images_in_use(
     assert service.cleanup_orphaned_images() == 1
     assert {p.name for p in images_dir.iterdir()} == {used, used + ".meta"}
     assert unused not in {p.name for p in images_dir.iterdir()}
+
+
+@pytest.mark.asyncio
+async def test_cache_hit_during_slow_eviction_never_points_at_a_deleted_file(
+    db_session, images_dir, web, monkeypatch
+):
+    _, images, _ = web
+    victim_url = "https://old.example.com/victim.jpg"
+    images[victim_url] = jpeg(victim_url)
+    victim = put_image(images_dir, victim_url, age_days=10)
+    put_image(images_dir, "https://old.example.com/other.jpg", age_days=1)
+    monkeypatch.setattr(settings, "MAX_TOTAL_STORAGE", 2500)
+
+    loop = asyncio.get_running_loop()
+    deleting = asyncio.Event()
+    real_delete = image_storage.delete_image_files
+
+    def slow_delete(directory, names):
+        loop.call_soon_threadsafe(deleting.set)
+        time.sleep(0.3)  # a slow network share
+        return real_delete(directory, names)
+
+    monkeypatch.setattr(image_storage, "delete_image_files", slow_delete)
+
+    fetcher = RSSFetcher(db_session)
+    storage = await fetcher._get_storage()
+    new_url = "https://img.example.com/new.jpg"
+    # Another feed saves an image; that evicts the oldest one, the victim
+    saving = asyncio.create_task(
+        storage.save(stored_name(new_url), jpeg(new_url), new_url)
+    )
+    await deleting.wait()
+
+    # Meanwhile this feed's article uses the victim's image
+    async with httpx.AsyncClient() as client:
+        result = await fetcher._download_image(victim_url, client)
+    assert await saving
+
+    assert result in (victim_url, None) or (
+        (images_dir / image_storage.local_image_name(result)).exists()
+    )
+    assert result == f"/media/images/{victim}"  # downloaded again after the delete

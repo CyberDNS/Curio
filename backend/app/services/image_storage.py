@@ -142,8 +142,21 @@ class ImageStorage:
     def has(self, name: str) -> bool:
         return name in self._files
 
-    def mark_in_use(self, name: str) -> None:
+    def is_in_use(self, name: str) -> bool:
+        return name in self._in_use
+
+    def claim(self, name: str) -> bool:
+        """Use a cached image: True if it is there, and then it is kept.
+
+        Runs without an await, so eviction can't take the image in between.
+        """
+        if name not in self._files:
+            return False
         self._in_use.add(name)
+        return True
+
+    def release(self, name: str) -> None:
+        self._in_use.discard(name)
 
     async def original_url(self, name: str) -> str | None:
         """The URL stored in an image's sidecar, or None without one."""
@@ -163,12 +176,13 @@ class ImageStorage:
         """
         meta_name = name + META_SUFFIX
         meta = original_url.encode()
-        replaced = sum(
-            self._files[n].size for n in (name, meta_name) if n in self._files
-        )
-        needed = len(content) + len(meta) - replaced
 
         async with self._lock:
+            # Under the lock: an eviction may just have removed the old file.
+            replaced = sum(
+                self._files[n].size for n in (name, meta_name) if n in self._files
+            )
+            needed = len(content) + len(meta) - replaced
             if not await self._make_room(needed):
                 return False
             self.total += needed  # reserve before writing
@@ -223,11 +237,24 @@ class ImageStorage:
         if not victims:
             return
 
+        # Take the victims out of the listing before the (slow) delete, so no
+        # feed finds them as cached while they are being deleted.
+        removed = {
+            n: self._files.pop(n)
+            for name in victims
+            for n in (name, name + META_SUFFIX)
+            if n in self._files
+        }
         deleted = await asyncio.to_thread(delete_image_files, self.directory, victims)
-        for name in deleted:
-            self.total -= self._size_with_meta(name)
-            self._files.pop(name, None)
-            self._files.pop(name + META_SUFFIX, None)
+        for name in victims:
+            for n in (name, name + META_SUFFIX):
+                if n not in removed:
+                    continue
+                if name in deleted:
+                    self.total -= removed[n].size
+                else:
+                    # Not deleted: the file is still there
+                    self._files.setdefault(n, removed[n])
 
         repointed = self._fall_back_to_original_urls(deleted, references)
         logger.info(
