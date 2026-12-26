@@ -5,7 +5,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -31,6 +30,7 @@ from app.core.logging_config import (
     log_security_event,
     setup_security_logging,
 )
+from app.core.media import MediaFiles
 from app.services.scheduler import scheduler
 
 # Configure structured JSON logging
@@ -67,14 +67,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         # Content-Security-Policy: Defense in depth
         # Note: This is a basic policy. Adjust based on your needs.
-        response.headers["Content-Security-Policy"] = (
+        # Responses that set a stricter policy themselves (proxied images,
+        # media files) keep theirs.
+        response.headers.setdefault(
+            "Content-Security-Policy",
             "default-src 'self'; "
             "script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: https:; "
             "font-src 'self'; "
             "connect-src 'self'; "
-            "frame-ancestors 'none';"
+            "frame-ancestors 'none';",
         )
 
         # Permissions-Policy: Restrict browser features
@@ -198,7 +201,7 @@ app.include_router(tags.router, prefix="/api/tags", tags=["tags"])
 # Mount media files for serving downloaded images
 media_path = Path(settings.MEDIA_ROOT)
 media_path.mkdir(parents=True, exist_ok=True)
-app.mount("/api/media", StaticFiles(directory=str(media_path)), name="media")
+app.mount("/api/media", MediaFiles(directory=str(media_path)), name="media")
 
 
 @app.get("/")
