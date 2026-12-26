@@ -169,18 +169,33 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
         users = [User(email=f"{name}@example.com", sub=name) for name in ("a", "b")]
         db.add_all(users)
         db.commit()
+        # Plain SQL: the current model would send title_embedding as text, which
+        # a pgvector column rejects
+        insert = text(
+            "INSERT INTO articles"
+            " (user_id, title, link, published_date, created_at, updated_at)"
+            " VALUES (:user_id, :title, :link, :published, :now, :now)"
+        )
+        now = utcnow()
         for user in users:
-            for index, (_, expected) in enumerate([SUMMER, WINTER]):
-                aware = expected.replace(tzinfo=ZoneInfo("UTC"))
-                db.add(
-                    Article(
-                        user_id=user.id,
-                        title=str(index),
-                        link=f"https://example.com/{index}",
-                        published_date=aware,
-                    )
+            rows = [
+                (str(index), f"https://example.com/{index}", expected)
+                for index, (_, expected) in enumerate([SUMMER, WINTER])
+            ]
+            rows.append(("none", "https://example.com/n", None))
+            for title, link, published in rows:
+                db.execute(
+                    insert,
+                    {
+                        "user_id": user.id,
+                        "title": title,
+                        "link": link,
+                        # With its timezone, as the app sent it before
+                        "published": published
+                        and published.replace(tzinfo=ZoneInfo("UTC")),
+                        "now": now,
+                    },
                 )
-            db.add(Article(user_id=user.id, title="none", link="https://example.com/n"))
         db.commit()
 
     def stored() -> list[datetime | None]:
