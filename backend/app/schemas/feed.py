@@ -1,6 +1,6 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.types import UTCDateTime
 
 
 class FeedBase(BaseModel):
@@ -28,11 +28,11 @@ class FeedUpdate(BaseModel):
 class Feed(FeedBase):
     id: int
     source_title: str | None = None
-    last_fetched: datetime | None = None
+    last_fetched: UTCDateTime | None = None
     last_error: str | None = None
-    last_error_at: datetime | None = None
-    failing_since: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
+    last_error_at: UTCDateTime | None = None
+    failing_since: UTCDateTime | None = None
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)

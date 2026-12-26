@@ -4,14 +4,14 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import feedparser
 import httpx
 from bs4 import BeautifulSoup
 from sqlalchemy.orm import Session
 
-from app.core.clock import utcnow
+from app.core.clock import to_naive_utc, utcnow
 from app.models.article import Article
 from app.models.feed import Feed
 from app.services import system_status
@@ -143,7 +143,7 @@ class RSSFetcher:
         # Calculate cutoff date if days_back is specified
         cutoff_date = None
         if days_back is not None:
-            cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
+            cutoff_date = utcnow() - timedelta(days=days_back)
 
         articles = []
         for entry in parsed.entries:
@@ -152,13 +152,8 @@ class RSSFetcher:
             )
 
             # Skip articles older than cutoff_date if specified
-            # Only filter if we have both cutoff_date and a valid published_date
-            if cutoff_date and published_date:
-                # Ensure both datetimes are timezone-aware for comparison
-                if published_date.tzinfo is None:
-                    published_date = published_date.replace(tzinfo=UTC)
-                if published_date < cutoff_date:
-                    continue
+            if cutoff_date and published_date and published_date < cutoff_date:
+                continue
 
             # Extract all image URLs from RSS entry
             extracted_images = self._extract_images(entry)
@@ -453,20 +448,24 @@ class RSSFetcher:
             logger.error(f"Could not record the image storage state: {e!r}")
 
     def _parse_date(self, date_string: str | None) -> datetime | None:
-        """Parse various date formats from RSS feeds."""
+        """Parse a feed date into UTC without a timezone, as the columns store it.
+
+        A date without a timezone (RFC 822 "-0000", ISO without offset) counts as UTC.
+        """
         if not date_string:
             return None
 
         try:
             from email.utils import parsedate_to_datetime
 
-            return parsedate_to_datetime(date_string)
+            parsed = parsedate_to_datetime(date_string)
         except (TypeError, ValueError):
             try:
-                return datetime.fromisoformat(date_string.replace("Z", "+00:00"))
+                parsed = datetime.fromisoformat(date_string.replace("Z", "+00:00"))
             except ValueError:
                 logger.warning(f"Could not parse date: {date_string}")
                 return None
+        return to_naive_utc(parsed)
 
     def _extract_images(self, entry: dict) -> list[str]:
         """Extract all image URLs from an RSS feed entry."""

@@ -6,11 +6,12 @@ Also removes orphaned image files.
 """
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import and_, exists, not_
 from sqlalchemy.orm import Session
 
+from app.core.clock import as_utc, utcnow
 from app.models.article import Article
 from app.models.saved_article import SavedArticle
 from app.services.image_storage import (
@@ -45,7 +46,7 @@ class ArticleCleanupService:
             f"Starting article cleanup (keeping articles from last {days_to_keep} days)"
         )
 
-        cutoff_date = datetime.now(UTC) - timedelta(days=days_to_keep)
+        cutoff_date = utcnow() - timedelta(days=days_to_keep)
 
         # Find articles that are:
         # 1. Older than cutoff date
@@ -105,7 +106,7 @@ class ArticleCleanupService:
         return {
             "deleted_articles": deleted_count,
             "article_ids": article_ids,
-            "cutoff_date": cutoff_date.isoformat(),
+            "cutoff_date": as_utc(cutoff_date).isoformat(),
             "cleaned_images": cleaned_images,
         }
 
@@ -156,7 +157,7 @@ class ArticleCleanupService:
         """
         from sqlalchemy import select
 
-        cutoff_date = datetime.now(UTC) - timedelta(days=days_to_keep)
+        cutoff_date = utcnow() - timedelta(days=days_to_keep)
 
         # Count articles that would be deleted
         is_saved = exists(
@@ -183,7 +184,7 @@ class ArticleCleanupService:
         )
 
         return {
-            "cutoff_date": cutoff_date.isoformat(),
+            "cutoff_date": as_utc(cutoff_date).isoformat(),
             "articles_to_delete": deletable_count,
             "old_saved_articles_kept": saved_count,
             "days_to_keep": days_to_keep,

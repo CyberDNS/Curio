@@ -1,19 +1,19 @@
-from datetime import datetime
-
 from pydantic import BaseModel
+
+from app.schemas.types import UTCDateTime
 
 
 class AIStatus(BaseModel):
     failing: bool
     # key_rejected, model_unavailable, rate_limited, unreachable or other
     error_kind: str | None = None
-    failing_since: datetime | None = None
-    last_success_at: datetime | None = None
+    failing_since: UTCDateTime | None = None
+    last_success_at: UTCDateTime | None = None
 
 
 class StorageStatus(BaseModel):
     full: bool
-    full_since: datetime | None = None
+    full_since: UTCDateTime | None = None
 
 
 class OperatorStatus(BaseModel):

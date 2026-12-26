@@ -9,3 +9,8 @@ export function parseServerDate(value: string): Date {
 export function durationSince(value: string): string {
   return formatDistanceToNow(parseServerDate(value));
 }
+
+/** "about 2 hours ago": a server time relative to now. */
+export function timeAgo(value: string): string {
+  return formatDistanceToNow(parseServerDate(value), { addSuffix: true });
+}

@@ -1,6 +1,8 @@
-from datetime import date, datetime
+from datetime import date
 
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.types import UTCDateTime
 
 
 class NewspaperStructure(BaseModel):
@@ -26,7 +28,7 @@ class NewspaperUpdate(BaseModel):
 class Newspaper(NewspaperBase):
     id: int
     user_id: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
