@@ -1,6 +1,9 @@
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
+import { installIntersectionObserver } from "./intersectionObserver";
+
+installIntersectionObserver();
 
 // Cleanup after each test
 afterEach(() => {

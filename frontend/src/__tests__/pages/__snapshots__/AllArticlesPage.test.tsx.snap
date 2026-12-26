@@ -1,0 +1,4003 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`All Articles page > rendered output > renders statistics, filters, the desktop table and the mobile list 1`] = `
+<div>
+  <div
+    class="space-y-6"
+  >
+    <div
+      class="mb-4 border-b-4 border-double border-newspaper-900 pb-4"
+    >
+      <div
+        class="flex items-center gap-3 mb-2"
+      >
+        <div
+          class="grow border-t border-newspaper-400"
+        />
+        <h1
+          class="newspaper-heading text-2xl md:text-3xl uppercase tracking-wider"
+        >
+          All Articles
+        </h1>
+        <div
+          class="grow border-t border-newspaper-400"
+        />
+      </div>
+      <p
+        class="text-xs text-center text-newspaper-600 font-serif italic"
+      >
+        View and manage all articles • Processing status and AI selections
+      </p>
+    </div>
+    <div
+      class="flex items-center gap-3 flex-wrap"
+    >
+      <button
+        class="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        title="Run full update: fetch feeds, process articles, regenerate newspaper (runs in background)"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-newspaper w-4 h-4"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M15 18h-5"
+          />
+          <path
+            d="M18 14h-8"
+          />
+          <path
+            d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+          />
+          <rect
+            height="4"
+            rx="1"
+            width="8"
+            x="10"
+            y="6"
+          />
+        </svg>
+        Update & Regenerate Today
+      </button>
+    </div>
+    <div
+      class="grid grid-cols-2 md:grid-cols-5 gap-4"
+    >
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-newspaper-900"
+        >
+          3
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Total Articles
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-green-700"
+        >
+          2
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Processed
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-orange-600"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Unprocessed
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-blue-700"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          AI Selected
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-purple-700"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Duplicates
+        </div>
+      </div>
+    </div>
+    <div
+      class="space-y-4"
+    >
+      <div
+        class="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Days Back
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value="1"
+            >
+              Last 24 hours
+            </option>
+            <option
+              value="3"
+            >
+              Last 3 days
+            </option>
+            <option
+              value="7"
+            >
+              Last week
+            </option>
+            <option
+              value="14"
+            >
+              Last 2 weeks
+            </option>
+            <option
+              value="30"
+            >
+              Last month
+            </option>
+            <option
+              value="60"
+            >
+              Last 2 months
+            </option>
+            <option
+              value="90"
+            >
+              Last 3 months
+            </option>
+          </select>
+        </div>
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Category
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value=""
+            >
+              All Categories
+            </option>
+            <option
+              value="1"
+            >
+              Technology
+            </option>
+            <option
+              value="2"
+            >
+              Science
+            </option>
+          </select>
+        </div>
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Source
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value=""
+            >
+              All Sources
+            </option>
+            <option
+              value="11"
+            >
+              Feed A
+            </option>
+            <option
+              value="12"
+            >
+              Feed B
+            </option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <div
+          class="text-sm font-semibold text-newspaper-900 mb-2"
+        >
+          Filter by Status
+        </div>
+        <div
+          class="flex gap-2 flex-wrap"
+        >
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-900 text-white"
+          >
+            All (
+            3
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Processed (
+            2
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Unprocessed (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            AI Selected (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Not Selected (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Duplicates (
+            1
+            )
+          </button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="hidden md:block bg-white border border-newspaper-300 overflow-x-auto"
+    >
+      <table
+        class="w-full"
+      >
+        <thead
+          class="bg-newspaper-100 border-b border-newspaper-300"
+        >
+          <tr>
+            <th
+              class="text-left p-3 text-sm font-semibold w-12"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                title="Select all"
+                type="checkbox"
+              />
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold"
+            >
+              Title
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Category
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Status
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-48"
+            >
+              Appeared In
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-24"
+            >
+              Score
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Published
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Actions
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Rockets land on the moon
+              </div>
+              <div
+                class="text-xs text-newspaper-800 font-semibold mt-1"
+              >
+                Space News
+              </div>
+              <div
+                class="text-xs text-newspaper-600 mt-1 line-clamp-2"
+              >
+                A summary about rockets.
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+              >
+                Technology
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Processed
+                </span>
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Recommended
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-xs text-newspaper-600 space-y-0.5"
+              >
+                <div
+                  class="flex items-center gap-1"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-newspaper w-3 h-3 shrink-0"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 18h-5"
+                    />
+                    <path
+                      d="M18 14h-8"
+                    />
+                    <path
+                      d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+                    />
+                    <rect
+                      height="4"
+                      rx="1"
+                      width="8"
+                      x="10"
+                      y="6"
+                    />
+                  </svg>
+                  <span>
+                    Dec 25
+                     (
+                    technology
+                    )
+                  </span>
+                </div>
+                <div
+                  class="flex items-center gap-1"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-newspaper w-3 h-3 shrink-0"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 18h-5"
+                    />
+                    <path
+                      d="M18 14h-8"
+                    />
+                    <path
+                      d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+                    />
+                    <rect
+                      height="4"
+                      rx="1"
+                      width="8"
+                      x="10"
+                      y="6"
+                    />
+                  </svg>
+                  <span>
+                    Dec 24
+                     (
+                    Today
+                    )
+                  </span>
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-sm space-y-1"
+              >
+                <div
+                  class="flex items-center gap-1 flex-wrap"
+                >
+                  <span
+                    class="text-gray-400 line-through text-xs"
+                  >
+                    90
+                    %
+                  </span>
+                  <span
+                    class="font-semibold text-orange-600"
+                  >
+                    50
+                    %
+                  </span>
+                  <button
+                    class="text-blue-600 hover:text-blue-800"
+                    title="Explain adjustment"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="lucide lucide-info w-3 h-3"
+                      fill="none"
+                      height="24"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                      width="24"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                      />
+                      <path
+                        d="M12 16v-4"
+                      />
+                      <path
+                        d="M12 8h.01"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <div
+                  class="w-16 h-2 bg-newspaper-200"
+                >
+                  <div
+                    class="h-full bg-blue-600"
+                    style="width: 50%;"
+                  />
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              1 day ago
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/1"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-gray-600 hover:bg-gray-100"
+                  title="Downvote (less like this)"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Another rocket story
+              </div>
+              <div
+                class="text-xs text-newspaper-800 font-semibold mt-1"
+              >
+                Other News
+              </div>
+              <div
+                class="text-xs text-newspaper-600 mt-1 line-clamp-2"
+              >
+                A second summary.
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+              >
+                Science
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Processed
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-sm space-y-1"
+              >
+                <div
+                  class="font-semibold"
+                >
+                  40
+                  %
+                </div>
+                <div
+                  class="w-16 h-2 bg-newspaper-200"
+                >
+                  <div
+                    class="h-full bg-blue-600"
+                    style="width: 40%;"
+                  />
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              about 4 hours ago
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/2"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-red-600 hover:bg-red-50"
+                  title="Remove downvote"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4 fill-current"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-purple-600 hover:bg-purple-50 rounded-sm transition-colors"
+                  title="View related articles"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-copy w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <rect
+                      height="14"
+                      rx="2"
+                      ry="2"
+                      width="14"
+                      x="8"
+                      y="8"
+                    />
+                    <path
+                      d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Raw headline
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-orange-600"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-x w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M18 6 6 18"
+                    />
+                    <path
+                      d="m6 6 12 12"
+                    />
+                  </svg>
+                  Pending
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            />
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              Unknown
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/3"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-gray-600 hover:bg-gray-100"
+                  title="Downvote (less like this)"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div
+      class="md:hidden space-y-3"
+    >
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Rockets land on the moon
+            </div>
+          </div>
+          <div
+            class="text-xs text-newspaper-800 font-semibold"
+          >
+            Space News
+          </div>
+          <div>
+            <span
+              class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+            >
+              Technology
+            </span>
+          </div>
+          <div
+            class="text-xs text-newspaper-600 line-clamp-3"
+          >
+            A summary about rockets.
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Processed
+            </span>
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Recommended
+            </span>
+          </div>
+          <div
+            class="flex items-start gap-2 text-xs"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-newspaper w-3 h-3 text-newspaper-600 mt-0.5 shrink-0"
+              fill="none"
+              height="24"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M15 18h-5"
+              />
+              <path
+                d="M18 14h-8"
+              />
+              <path
+                d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+              />
+              <rect
+                height="4"
+                rx="1"
+                width="8"
+                x="10"
+                y="6"
+              />
+            </svg>
+            <div
+              class="text-newspaper-600"
+            >
+              <span
+                class="font-semibold"
+              >
+                Appeared in: 
+              </span>
+              <span>
+                Dec 25
+                 (
+                technology
+                )
+                , 
+              </span>
+              <span>
+                Dec 24
+                 (
+                Today
+                )
+              </span>
+            </div>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div>
+              <div
+                class="flex items-center gap-1"
+              >
+                <span
+                  class="text-gray-400 line-through"
+                >
+                  90
+                  %
+                </span>
+                <span
+                  class="font-semibold text-orange-600"
+                >
+                  50
+                  %
+                </span>
+                <button
+                  class="text-blue-600 hover:text-blue-800"
+                  title="Explain adjustment"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-info w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10"
+                    />
+                    <path
+                      d="M12 16v-4"
+                    />
+                    <path
+                      d="M12 8h.01"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div>
+              1 day ago
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/1"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-gray-600 hover:text-gray-800"
+              title="Downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvote
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Another rocket story
+            </div>
+          </div>
+          <div
+            class="text-xs text-newspaper-800 font-semibold"
+          >
+            Other News
+          </div>
+          <div>
+            <span
+              class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+            >
+              Science
+            </span>
+          </div>
+          <div
+            class="text-xs text-newspaper-600 line-clamp-3"
+          >
+            A second summary.
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Processed
+            </span>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div>
+              <div
+                class="flex items-center gap-1"
+              >
+                <span
+                  class="font-semibold"
+                >
+                  Score: 
+                  40
+                  %
+                </span>
+              </div>
+            </div>
+            <div>
+              about 4 hours ago
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/2"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-red-600 hover:text-red-800"
+              title="Remove downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3 fill-current"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvoted
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-purple-700 hover:text-purple-900"
+              title="View related articles"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-copy w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  height="14"
+                  rx="2"
+                  ry="2"
+                  width="14"
+                  x="8"
+                  y="8"
+                />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                />
+              </svg>
+              Related
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Raw headline
+            </div>
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-orange-600"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-x w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M18 6 6 18"
+                />
+                <path
+                  d="m6 6 12 12"
+                />
+              </svg>
+              Pending
+            </span>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div />
+            <div>
+              Unknown
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/3"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-gray-600 hover:text-gray-800"
+              title="Downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvote
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
+exports[`All Articles page > rendered output > renders the compare dialog 1`] = `
+<div>
+  <div
+    class="space-y-6"
+  >
+    <div
+      class="mb-4 border-b-4 border-double border-newspaper-900 pb-4"
+    >
+      <div
+        class="flex items-center gap-3 mb-2"
+      >
+        <div
+          class="grow border-t border-newspaper-400"
+        />
+        <h1
+          class="newspaper-heading text-2xl md:text-3xl uppercase tracking-wider"
+        >
+          All Articles
+        </h1>
+        <div
+          class="grow border-t border-newspaper-400"
+        />
+      </div>
+      <p
+        class="text-xs text-center text-newspaper-600 font-serif italic"
+      >
+        View and manage all articles • Processing status and AI selections
+      </p>
+    </div>
+    <div
+      class="flex items-center gap-3 flex-wrap"
+    >
+      <button
+        class="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        title="Run full update: fetch feeds, process articles, regenerate newspaper (runs in background)"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-newspaper w-4 h-4"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M15 18h-5"
+          />
+          <path
+            d="M18 14h-8"
+          />
+          <path
+            d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+          />
+          <rect
+            height="4"
+            rx="1"
+            width="8"
+            x="10"
+            y="6"
+          />
+        </svg>
+        Update & Regenerate Today
+      </button>
+      <button
+        class="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        title="Compare selected articles"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-git-compare w-4 h-4"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <circle
+            cx="18"
+            cy="18"
+            r="3"
+          />
+          <circle
+            cx="6"
+            cy="6"
+            r="3"
+          />
+          <path
+            d="M13 6h3a2 2 0 0 1 2 2v7"
+          />
+          <path
+            d="M11 18H8a2 2 0 0 1-2-2V9"
+          />
+        </svg>
+        Compare (
+        2
+        )
+      </button>
+      <button
+        class="px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors"
+      >
+        Clear Selection
+      </button>
+    </div>
+    <div
+      class="grid grid-cols-2 md:grid-cols-5 gap-4"
+    >
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-newspaper-900"
+        >
+          3
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Total Articles
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-green-700"
+        >
+          2
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Processed
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-orange-600"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Unprocessed
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-blue-700"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          AI Selected
+        </div>
+      </div>
+      <div
+        class="border border-newspaper-300 p-4 bg-white"
+      >
+        <div
+          class="text-2xl font-bold text-purple-700"
+        >
+          1
+        </div>
+        <div
+          class="text-sm text-newspaper-600"
+        >
+          Duplicates
+        </div>
+      </div>
+    </div>
+    <div
+      class="space-y-4"
+    >
+      <div
+        class="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Days Back
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value="1"
+            >
+              Last 24 hours
+            </option>
+            <option
+              value="3"
+            >
+              Last 3 days
+            </option>
+            <option
+              value="7"
+            >
+              Last week
+            </option>
+            <option
+              value="14"
+            >
+              Last 2 weeks
+            </option>
+            <option
+              value="30"
+            >
+              Last month
+            </option>
+            <option
+              value="60"
+            >
+              Last 2 months
+            </option>
+            <option
+              value="90"
+            >
+              Last 3 months
+            </option>
+          </select>
+        </div>
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Category
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value=""
+            >
+              All Categories
+            </option>
+            <option
+              value="1"
+            >
+              Technology
+            </option>
+            <option
+              value="2"
+            >
+              Science
+            </option>
+          </select>
+        </div>
+        <div>
+          <label
+            class="block text-sm font-semibold text-newspaper-900 mb-2"
+          >
+            Source
+          </label>
+          <select
+            class="w-full px-3 py-2 border border-newspaper-300 bg-white text-newspaper-900 focus:outline-hidden focus:ring-2 focus:ring-newspaper-600"
+          >
+            <option
+              value=""
+            >
+              All Sources
+            </option>
+            <option
+              value="11"
+            >
+              Feed A
+            </option>
+            <option
+              value="12"
+            >
+              Feed B
+            </option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <div
+          class="text-sm font-semibold text-newspaper-900 mb-2"
+        >
+          Filter by Status
+        </div>
+        <div
+          class="flex gap-2 flex-wrap"
+        >
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-900 text-white"
+          >
+            All (
+            3
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Processed (
+            2
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Unprocessed (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            AI Selected (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Not Selected (
+            1
+            )
+          </button>
+          <button
+            class="px-4 py-2 text-sm transition-colors bg-newspaper-200 text-newspaper-900 hover:bg-newspaper-300"
+          >
+            Duplicates (
+            1
+            )
+          </button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="hidden md:block bg-white border border-newspaper-300 overflow-x-auto"
+    >
+      <table
+        class="w-full"
+      >
+        <thead
+          class="bg-newspaper-100 border-b border-newspaper-300"
+        >
+          <tr>
+            <th
+              class="text-left p-3 text-sm font-semibold w-12"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                title="Select all"
+                type="checkbox"
+              />
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold"
+            >
+              Title
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Category
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Status
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-48"
+            >
+              Appeared In
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-24"
+            >
+              Score
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Published
+            </th>
+            <th
+              class="text-left p-3 text-sm font-semibold w-32"
+            >
+              Actions
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Rockets land on the moon
+              </div>
+              <div
+                class="text-xs text-newspaper-800 font-semibold mt-1"
+              >
+                Space News
+              </div>
+              <div
+                class="text-xs text-newspaper-600 mt-1 line-clamp-2"
+              >
+                A summary about rockets.
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+              >
+                Technology
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Processed
+                </span>
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Recommended
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-xs text-newspaper-600 space-y-0.5"
+              >
+                <div
+                  class="flex items-center gap-1"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-newspaper w-3 h-3 shrink-0"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 18h-5"
+                    />
+                    <path
+                      d="M18 14h-8"
+                    />
+                    <path
+                      d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+                    />
+                    <rect
+                      height="4"
+                      rx="1"
+                      width="8"
+                      x="10"
+                      y="6"
+                    />
+                  </svg>
+                  <span>
+                    Dec 25
+                     (
+                    technology
+                    )
+                  </span>
+                </div>
+                <div
+                  class="flex items-center gap-1"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-newspaper w-3 h-3 shrink-0"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 18h-5"
+                    />
+                    <path
+                      d="M18 14h-8"
+                    />
+                    <path
+                      d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+                    />
+                    <rect
+                      height="4"
+                      rx="1"
+                      width="8"
+                      x="10"
+                      y="6"
+                    />
+                  </svg>
+                  <span>
+                    Dec 24
+                     (
+                    Today
+                    )
+                  </span>
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-sm space-y-1"
+              >
+                <div
+                  class="flex items-center gap-1 flex-wrap"
+                >
+                  <span
+                    class="text-gray-400 line-through text-xs"
+                  >
+                    90
+                    %
+                  </span>
+                  <span
+                    class="font-semibold text-orange-600"
+                  >
+                    50
+                    %
+                  </span>
+                  <button
+                    class="text-blue-600 hover:text-blue-800"
+                    title="Explain adjustment"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="lucide lucide-info w-3 h-3"
+                      fill="none"
+                      height="24"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                      width="24"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                      />
+                      <path
+                        d="M12 16v-4"
+                      />
+                      <path
+                        d="M12 8h.01"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <div
+                  class="w-16 h-2 bg-newspaper-200"
+                >
+                  <div
+                    class="h-full bg-blue-600"
+                    style="width: 50%;"
+                  />
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              1 day ago
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/1"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-gray-600 hover:bg-gray-100"
+                  title="Downvote (less like this)"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Another rocket story
+              </div>
+              <div
+                class="text-xs text-newspaper-800 font-semibold mt-1"
+              >
+                Other News
+              </div>
+              <div
+                class="text-xs text-newspaper-600 mt-1 line-clamp-2"
+              >
+                A second summary.
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+              >
+                Science
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-green-700"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-check w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M20 6 9 17l-5-5"
+                    />
+                  </svg>
+                  Processed
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="text-sm space-y-1"
+              >
+                <div
+                  class="font-semibold"
+                >
+                  40
+                  %
+                </div>
+                <div
+                  class="w-16 h-2 bg-newspaper-200"
+                >
+                  <div
+                    class="h-full bg-blue-600"
+                    style="width: 40%;"
+                  />
+                </div>
+              </div>
+            </td>
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              about 4 hours ago
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/2"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-red-600 hover:bg-red-50"
+                  title="Remove downvote"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4 fill-current"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-purple-600 hover:bg-purple-50 rounded-sm transition-colors"
+                  title="View related articles"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-copy w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <rect
+                      height="14"
+                      rx="2"
+                      ry="2"
+                      width="14"
+                      x="8"
+                      y="8"
+                    />
+                    <path
+                      d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr
+            class="border-b border-newspaper-200 hover:bg-newspaper-50"
+          >
+            <td
+              class="p-3"
+            >
+              <input
+                class="w-4 h-4 cursor-pointer"
+                type="checkbox"
+              />
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="font-semibold text-sm"
+              >
+                Raw headline
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex flex-col gap-1"
+              >
+                <span
+                  class="inline-flex items-center gap-1 text-xs text-orange-600"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-x w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M18 6 6 18"
+                    />
+                    <path
+                      d="m6 6 12 12"
+                    />
+                  </svg>
+                  Pending
+                </span>
+              </div>
+            </td>
+            <td
+              class="p-3"
+            >
+              <span
+                class="text-xs text-newspaper-400"
+              >
+                —
+              </span>
+            </td>
+            <td
+              class="p-3"
+            />
+            <td
+              class="p-3 text-xs text-newspaper-600"
+            >
+              Unknown
+            </td>
+            <td
+              class="p-3"
+            >
+              <div
+                class="flex items-center gap-2"
+              >
+                <a
+                  class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+                  href="https://example.com/articles/3"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-external-link w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M15 3h6v6"
+                    />
+                    <path
+                      d="M10 14 21 3"
+                    />
+                    <path
+                      d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    />
+                  </svg>
+                  View
+                </a>
+                <button
+                  class="p-2 rounded-sm transition-colors disabled:opacity-50 text-gray-600 hover:bg-gray-100"
+                  title="Downvote (less like this)"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-thumbs-down w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                    />
+                    <path
+                      d="M17 14V2"
+                    />
+                  </svg>
+                </button>
+                <button
+                  class="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors disabled:opacity-50"
+                  title="Recalculate LLM analysis"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-refresh-cw w-4 h-4"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                    />
+                    <path
+                      d="M21 3v5h-5"
+                    />
+                    <path
+                      d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                    />
+                    <path
+                      d="M8 16H3v5"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div
+      class="md:hidden space-y-3"
+    >
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Rockets land on the moon
+            </div>
+          </div>
+          <div
+            class="text-xs text-newspaper-800 font-semibold"
+          >
+            Space News
+          </div>
+          <div>
+            <span
+              class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+            >
+              Technology
+            </span>
+          </div>
+          <div
+            class="text-xs text-newspaper-600 line-clamp-3"
+          >
+            A summary about rockets.
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Processed
+            </span>
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Recommended
+            </span>
+          </div>
+          <div
+            class="flex items-start gap-2 text-xs"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-newspaper w-3 h-3 text-newspaper-600 mt-0.5 shrink-0"
+              fill="none"
+              height="24"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M15 18h-5"
+              />
+              <path
+                d="M18 14h-8"
+              />
+              <path
+                d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"
+              />
+              <rect
+                height="4"
+                rx="1"
+                width="8"
+                x="10"
+                y="6"
+              />
+            </svg>
+            <div
+              class="text-newspaper-600"
+            >
+              <span
+                class="font-semibold"
+              >
+                Appeared in: 
+              </span>
+              <span>
+                Dec 25
+                 (
+                technology
+                )
+                , 
+              </span>
+              <span>
+                Dec 24
+                 (
+                Today
+                )
+              </span>
+            </div>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div>
+              <div
+                class="flex items-center gap-1"
+              >
+                <span
+                  class="text-gray-400 line-through"
+                >
+                  90
+                  %
+                </span>
+                <span
+                  class="font-semibold text-orange-600"
+                >
+                  50
+                  %
+                </span>
+                <button
+                  class="text-blue-600 hover:text-blue-800"
+                  title="Explain adjustment"
+                >
+                  <svg
+                    aria-hidden="true"
+                    class="lucide lucide-info w-3 h-3"
+                    fill="none"
+                    height="24"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10"
+                    />
+                    <path
+                      d="M12 16v-4"
+                    />
+                    <path
+                      d="M12 8h.01"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div>
+              1 day ago
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/1"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-gray-600 hover:text-gray-800"
+              title="Downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvote
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Another rocket story
+            </div>
+          </div>
+          <div
+            class="text-xs text-newspaper-800 font-semibold"
+          >
+            Other News
+          </div>
+          <div>
+            <span
+              class="inline-block px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-sm"
+            >
+              Science
+            </span>
+          </div>
+          <div
+            class="text-xs text-newspaper-600 line-clamp-3"
+          >
+            A second summary.
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-green-700"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-check w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M20 6 9 17l-5-5"
+                />
+              </svg>
+              Processed
+            </span>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div>
+              <div
+                class="flex items-center gap-1"
+              >
+                <span
+                  class="font-semibold"
+                >
+                  Score: 
+                  40
+                  %
+                </span>
+              </div>
+            </div>
+            <div>
+              about 4 hours ago
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/2"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-red-600 hover:text-red-800"
+              title="Remove downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3 fill-current"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvoted
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-purple-700 hover:text-purple-900"
+              title="View related articles"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-copy w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  height="14"
+                  rx="2"
+                  ry="2"
+                  width="14"
+                  x="8"
+                  y="8"
+                />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                />
+              </svg>
+              Related
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+      <div
+        class="bg-white border border-newspaper-300 p-4"
+      >
+        <div
+          class="space-y-2"
+        >
+          <div
+            class="flex items-start gap-3"
+          >
+            <input
+              class="w-5 h-5 cursor-pointer mt-0.5 shrink-0"
+              type="checkbox"
+            />
+            <div
+              class="font-semibold text-sm flex-1"
+            >
+              Raw headline
+            </div>
+          </div>
+          <div
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              class="inline-flex items-center gap-1 text-xs text-orange-600"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-x w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M18 6 6 18"
+                />
+                <path
+                  d="m6 6 12 12"
+                />
+              </svg>
+              Pending
+            </span>
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-newspaper-600"
+          >
+            <div />
+            <div>
+              Unknown
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 pt-2 border-t border-newspaper-200"
+          >
+            <a
+              class="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
+              href="https://example.com/articles/3"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-external-link w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M15 3h6v6"
+                />
+                <path
+                  d="M10 14 21 3"
+                />
+                <path
+                  d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                />
+              </svg>
+              View Article
+            </a>
+            <button
+              class="inline-flex items-center gap-1 text-xs disabled:opacity-50 text-gray-600 hover:text-gray-800"
+              title="Downvote"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-thumbs-down w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88"
+                />
+                <path
+                  d="M17 14V2"
+                />
+              </svg>
+              Downvote
+            </button>
+            <button
+              class="inline-flex items-center gap-1 text-xs text-newspaper-600 hover:text-newspaper-900 disabled:opacity-50"
+              title="Recalculate LLM analysis"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-refresh-cw w-3 h-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                />
+                <path
+                  d="M21 3v5h-5"
+                />
+                <path
+                  d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"
+                />
+                <path
+                  d="M8 16H3v5"
+                />
+              </svg>
+              Reprocess
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div
+      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    >
+      <div
+        class="bg-white max-w-6xl w-full max-h-[90vh] overflow-y-auto border-2 border-newspaper-900"
+      >
+        <div
+          class="sticky top-0 bg-white border-b-2 border-newspaper-900 p-6 z-10"
+        >
+          <div
+            class="flex items-center justify-between"
+          >
+            <h2
+              class="newspaper-heading text-2xl"
+            >
+              Compare Articles (
+              2
+              )
+            </h2>
+            <button
+              class="text-2xl font-bold hover:text-newspaper-700"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <div
+          class="p-6 space-y-6"
+        >
+          <div
+            class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+          >
+            <div
+              class="border-2 border-newspaper-300 p-4 bg-newspaper-50"
+            >
+              <h3
+                class="newspaper-heading text-lg mb-3 border-b border-newspaper-400 pb-2"
+              >
+                Rockets land on the moon
+              </h3>
+              <div
+                class="space-y-2 text-sm"
+              >
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    ID:
+                  </span>
+                   
+                  1
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Source:
+                  </span>
+                   
+                  Space News
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Category:
+                  </span>
+                   
+                  Technology
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Original Score:
+                  </span>
+                   
+                  <span
+                    class="line-through text-gray-400"
+                  >
+                    0.900
+                  </span>
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Adjusted Score:
+                  </span>
+                   
+                  <span
+                    class="text-orange-600 font-semibold"
+                  >
+                    0.500
+                  </span>
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    User Vote:
+                  </span>
+                   
+                  <span
+                    class="text-gray-500"
+                  >
+                    Neutral
+                  </span>
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Is Duplicate:
+                  </span>
+                   
+                  No
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Has Embedding:
+                  </span>
+                   
+                  Yes (2D)
+                </div>
+                <div
+                  class="mt-2 pt-2 border-t border-newspaper-300"
+                >
+                  <button
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg transition-colors text-xs font-medium text-orange-800"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="lucide lucide-info w-3.5 h-3.5"
+                      fill="none"
+                      height="24"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                      width="24"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                      />
+                      <path
+                        d="M12 16v-4"
+                      />
+                      <path
+                        d="M12 8h.01"
+                      />
+                    </svg>
+                    View Score Adjustment Details
+                  </button>
+                </div>
+              </div>
+              <a
+                class="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                href="https://example.com/articles/1"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-external-link w-3 h-3"
+                  fill="none"
+                  height="24"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                  width="24"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M15 3h6v6"
+                  />
+                  <path
+                    d="M10 14 21 3"
+                  />
+                  <path
+                    d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                  />
+                </svg>
+                View Article
+              </a>
+            </div>
+            <div
+              class="border-2 border-newspaper-300 p-4 bg-newspaper-50"
+            >
+              <h3
+                class="newspaper-heading text-lg mb-3 border-b border-newspaper-400 pb-2"
+              >
+                Another rocket story
+              </h3>
+              <div
+                class="space-y-2 text-sm"
+              >
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    ID:
+                  </span>
+                   
+                  2
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Source:
+                  </span>
+                   
+                  Other News
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Category:
+                  </span>
+                   
+                  Science
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Original Score:
+                  </span>
+                   
+                  <span
+                    class=""
+                  >
+                    0.400
+                  </span>
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    User Vote:
+                  </span>
+                   
+                  <span
+                    class="text-red-600 font-semibold"
+                  >
+                    Downvoted
+                  </span>
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Is Duplicate:
+                  </span>
+                   
+                  Yes
+                </div>
+                <div>
+                  <span
+                    class="font-semibold"
+                  >
+                    Has Embedding:
+                  </span>
+                   
+                  Yes (2D)
+                </div>
+              </div>
+              <a
+                class="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                href="https://example.com/articles/2"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-external-link w-3 h-3"
+                  fill="none"
+                  height="24"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                  width="24"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M15 3h6v6"
+                  />
+                  <path
+                    d="M10 14 21 3"
+                  />
+                  <path
+                    d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                  />
+                </svg>
+                View Article
+              </a>
+            </div>
+          </div>
+          <div
+            class="mt-6 border-t-2 border-newspaper-900 pt-6"
+          >
+            <h3
+              class="newspaper-heading text-xl mb-4"
+            >
+              Embedding Similarity Matrix
+            </h3>
+            <div
+              class="overflow-x-auto"
+            >
+              <table
+                class="w-full border border-newspaper-300 text-sm"
+              >
+                <thead
+                  class="bg-newspaper-100"
+                >
+                  <tr>
+                    <th
+                      class="border border-newspaper-300 p-2 text-left"
+                    >
+                      Article
+                    </th>
+                    <th
+                      class="border border-newspaper-300 p-2 text-center"
+                    >
+                      #
+                      1
+                    </th>
+                    <th
+                      class="border border-newspaper-300 p-2 text-center"
+                    >
+                      #
+                      2
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td
+                      class="border border-newspaper-300 p-2 font-semibold bg-newspaper-50"
+                    >
+                      #
+                      1
+                    </td>
+                    <td
+                      class="border border-newspaper-300 p-2 text-center bg-gray-200 font-semibold"
+                    >
+                      1.000
+                    </td>
+                    <td
+                      class="border border-newspaper-300 p-2 text-center "
+                    >
+                      0.600
+                    </td>
+                  </tr>
+                  <tr>
+                    <td
+                      class="border border-newspaper-300 p-2 font-semibold bg-newspaper-50"
+                    >
+                      #
+                      2
+                    </td>
+                    <td
+                      class="border border-newspaper-300 p-2 text-center "
+                    >
+                      0.600
+                    </td>
+                    <td
+                      class="border border-newspaper-300 p-2 text-center bg-gray-200 font-semibold"
+                    >
+                      1.000
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p
+                class="text-xs text-newspaper-600 mt-2"
+              >
+                <span
+                  class="font-semibold"
+                >
+                  Legend:
+                </span>
+                 
+                <span
+                  class="inline-block w-4 h-4 bg-red-100 border border-newspaper-300 align-middle"
+                />
+                 
+                High similarity (
+                &gt;
+                 0.8) •
+                 
+                <span
+                  class="inline-block w-4 h-4 bg-yellow-100 border border-newspaper-300 align-middle"
+                />
+                 
+                Medium similarity (
+                &gt;
+                 0.6)
+              </p>
+            </div>
+          </div>
+          <div
+            class="flex justify-end pt-4 border-t border-newspaper-300"
+          >
+            <button
+              class="px-6 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+`;
