@@ -7,6 +7,7 @@ Each test has two users: user A (the signed-in one, `test_user`) and user B
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -20,7 +21,7 @@ from app.models.feed import Feed
 from app.models.settings import UserSettings
 from app.models.user import User
 from app.services.llm_processor import LLMProcessor
-from app.services.rss_fetcher import RSSFetcher
+from app.services.rss_fetcher import FeedDownload, RSSFetcher
 
 B_IMAGE = "https://img.example.com/b.jpg"
 
@@ -187,18 +188,18 @@ def test_fetch_feeds_only_fetches_own_feeds(
 ):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None, client=None):
-        fetched.append(feed.id)
-        return []
+    async def fake_download(self, url, days_back=None, client=None):
+        fetched.append(url)
+        return FeedDownload(httpx.Response(200), None, None, [])
 
-    with patch.object(RSSFetcher, "fetch_feed", new=fake_fetch):
+    with patch.object(RSSFetcher, "_download_feed", new=fake_download):
         r = api.post("/api/actions/fetch-feeds")
     assert r.status_code == 200
-    assert fetched == [test_feed.id]
+    assert fetched == [test_feed.url]
 
 
 def test_fetch_feeds_foreign_feed_is_404(api, other_feed):
-    with patch.object(RSSFetcher, "fetch_feed", new=AsyncMock()) as fetch:
+    with patch.object(RSSFetcher, "_download_feed", new=AsyncMock()) as fetch:
         r = api.post("/api/actions/fetch-feeds", params={"feed_id": other_feed.id})
     assert r.status_code == 404
     fetch.assert_not_awaited()
@@ -207,14 +208,14 @@ def test_fetch_feeds_foreign_feed_is_404(api, other_feed):
 def test_fetch_feeds_own_feed(api, test_feed, other_feed):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None, client=None):
-        fetched.append(feed.id)
-        return []
+    async def fake_download(self, url, days_back=None, client=None):
+        fetched.append(url)
+        return FeedDownload(httpx.Response(200), None, None, [])
 
-    with patch.object(RSSFetcher, "fetch_feed", new=fake_fetch):
+    with patch.object(RSSFetcher, "_download_feed", new=fake_download):
         r = api.post("/api/actions/fetch-feeds", params={"feed_id": test_feed.id})
     assert r.status_code == 200
-    assert fetched == [test_feed.id]
+    assert fetched == [test_feed.url]
 
 
 @pytest.mark.parametrize("days_back", [None, 7])
@@ -262,13 +263,13 @@ def test_run_full_update_only_fetches_own_feeds(
 ):
     fetched = []
 
-    async def fake_fetch(self, feed, days_back=None, client=None):
-        fetched.append(feed.id)
-        return []
+    async def fake_download(self, url, days_back=None, client=None):
+        fetched.append(url)
+        return FeedDownload(httpx.Response(200), None, None, [])
 
     before = _snapshot(b_article)
     with (
-        patch.object(RSSFetcher, "fetch_feed", new=fake_fetch),
+        patch.object(RSSFetcher, "_download_feed", new=fake_download),
         patch.object(
             LLMProcessor, "process_articles", new=AsyncMock(return_value=0)
         ) as proc,
@@ -279,7 +280,7 @@ def test_run_full_update_only_fetches_own_feeds(
     ):
         r = api.post("/api/actions/run-full-update")
     assert r.status_code == 200
-    assert fetched == [test_feed.id]
+    assert fetched == [test_feed.url]
     assert proc.await_args.kwargs["user_id"] == test_user.id
     assert gen.await_args.args[0] == test_user.id
     db_session.refresh(b_article)

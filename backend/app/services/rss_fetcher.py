@@ -30,6 +30,16 @@ class FeedFetchError(Exception):
 
 
 @dataclass
+class FeedDownload:
+    """A downloaded and parsed feed address, before it is applied to feeds."""
+
+    response: httpx.Response
+    title: str | None
+    description: str | None
+    articles: list[dict]
+
+
+@dataclass
 class FeedFetchResult:
     new_articles: int = 0
     error: str | None = None
@@ -64,7 +74,8 @@ class RSSFetcher:
     def __init__(self, db: Session):
         self.db = db
         self._storage: ImageStorage | None = None
-        self._claimed_links: set[str] = set()
+        # (user id, link) of the articles taken in this run
+        self._claimed_links: set[tuple[int, str]] = set()
         # Image storage state as last written in this run (None: not yet known)
         self._storage_full: bool | None = None
 
@@ -83,25 +94,34 @@ class RSSFetcher:
     ) -> list[dict]:
         """Fetch and parse a single RSS feed; records the feed's health."""
         try:
-            articles = await self._download_feed(feed, days_back, client)
+            download = await self._download_feed(feed.url, days_back, client)
         except Exception as e:
             self._record_feed_failure(feed, e)
             self._commit(feed)
             return []
-        self._record_feed_success(feed)
+        self._apply_download(feed, download)
         self._commit(feed)
-        return articles
+        return download.articles
+
+    def _apply_download(self, feed: Feed, download: FeedDownload) -> None:
+        """Record a successful download on a feed: new address, metadata, health."""
+        self._update_moved_feed_url(feed, download.response)
+        if download.title:
+            feed.title = download.title
+        if download.description:
+            feed.description = download.description
+        self._record_feed_success(feed)
 
     async def _download_feed(
         self,
-        feed: Feed,
+        url: str,
         days_back: int | None = None,
         client: httpx.AsyncClient | None = None,
-    ) -> list[dict]:
-        """Download and parse a feed; raises when it cannot be read.
+    ) -> FeedDownload:
+        """Download and parse a feed address; raises when it cannot be read.
 
-        After the download there is no await, so the caller records the result
-        before another feed gets to the session.
+        Touches no feed: the caller applies the result to every feed with
+        this address, without an await in between.
         """
         if client is None:
             async with httpx.AsyncClient(
@@ -109,24 +129,16 @@ class RSSFetcher:
                 follow_redirects=True,
                 max_redirects=MAX_FEED_REDIRECTS,
             ) as own_client:
-                response = await own_client.get(feed.url)
+                response = await own_client.get(url)
         else:
-            response = await client.get(feed.url)
+            response = await client.get(url)
         response.raise_for_status()
-
-        self._update_moved_feed_url(feed, response)
 
         parsed = feedparser.parse(response.text)
 
         # A page that is not a feed parses to nothing; an empty feed has a version
         if not parsed.entries and (parsed.bozo or not parsed.version):
             raise FeedFetchError("not a valid feed")
-
-        # Update feed metadata
-        if parsed.feed.get("title"):
-            feed.title = parsed.feed.title
-        if parsed.feed.get("description"):
-            feed.description = parsed.feed.description
 
         # Calculate cutoff date if days_back is specified
         cutoff_date = None
@@ -161,8 +173,13 @@ class RSSFetcher:
             }
             articles.append(article_data)
 
-        logger.debug(f"Fetched {len(articles)} articles from {feed.url}")
-        return articles
+        logger.debug(f"Fetched {len(articles)} articles from {url}")
+        return FeedDownload(
+            response=response,
+            title=parsed.feed.get("title"),
+            description=parsed.feed.get("description"),
+            articles=articles,
+        )
 
     def _record_feed_success(self, feed: Feed) -> None:
         feed.last_fetched = utcnow()
@@ -266,6 +283,7 @@ class RSSFetcher:
     ) -> list[FeedFetchResult]:
         """One fetch run: list the image folder once, then fetch feeds in parallel.
 
+        Feeds with the same address (of several users) are downloaded once.
         Network work (feed, images) runs in parallel. Database work runs
         between awaits only, so one feed's rows never mix with another's in
         the shared session.
@@ -276,7 +294,9 @@ class RSSFetcher:
         await self._storage.load()
         self._claimed_links = set()
 
-        feed_urls = [feed.url for feed in feeds]
+        groups: dict[str, list[Feed]] = {}
+        for feed in feeds:
+            groups.setdefault(feed.url, []).append(feed)
         semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
 
         async with httpx.AsyncClient(
@@ -285,47 +305,85 @@ class RSSFetcher:
             max_redirects=MAX_FEED_REDIRECTS,
         ) as client:
 
-            async def fetch_one(feed: Feed) -> FeedFetchResult:
+            async def fetch_one(url: str, group: list[Feed]):
                 async with semaphore:
-                    return await self._fetch_and_store(feed, client, days_back)
+                    return await self._fetch_and_store(url, group, client, days_back)
 
             results = await asyncio.gather(
-                *(fetch_one(feed) for feed in feeds), return_exceptions=True
+                *(fetch_one(url, group) for url, group in groups.items()),
+                return_exceptions=True,
             )
 
-        outcomes = []
-        for url, result in zip(feed_urls, results, strict=True):
+        by_feed: dict[int, FeedFetchResult] = {}
+        for (url, group), result in zip(groups.items(), results, strict=True):
             if isinstance(result, BaseException):
                 logger.error(f"Error fetching feed {url}: {result!r}")
-                result = FeedFetchResult(error=describe_fetch_error(result))
-            outcomes.append(result)
-        return outcomes
+                error = FeedFetchResult(error=describe_fetch_error(result))
+                result = [error] * len(group)
+            for feed, outcome in zip(group, result, strict=True):
+                by_feed[id(feed)] = outcome
+        return [by_feed[id(feed)] for feed in feeds]
 
     async def _fetch_and_store(
-        self, feed: Feed, client: httpx.AsyncClient, days_back: int | None
-    ) -> FeedFetchResult:
-        """Fetch one feed, record its health, download the images of its new
-        articles and store them."""
-        # Records and commits the feed's health on its own, so that a failing
+        self,
+        url: str,
+        feeds: list[Feed],
+        client: httpx.AsyncClient,
+        days_back: int | None,
+    ) -> list[FeedFetchResult]:
+        """Download one address for all its feeds, record each feed's health,
+        download the images of the new articles once and store a copy of
+        each article for every feed's user."""
+        try:
+            download = await self._download_feed(url, days_back, client)
+        except Exception as e:
+            for feed in feeds:
+                self._record_feed_failure(feed, e)
+                self._commit(feed)
+            return [FeedFetchResult(error=describe_fetch_error(e)) for _ in feeds]
+
+        # Each feed's health is committed on its own, so that a failing
         # article cannot undo it; a success clears last_error.
-        articles_data = await self.fetch_feed(feed, days_back=days_back, client=client)
-        if feed.last_error:
-            return FeedFetchResult(error=feed.last_error)
+        for feed in feeds:
+            self._apply_download(feed, download)
+            self._commit(feed)
 
-        new_articles = self._claim_new_articles(articles_data)
+        new_by_feed = [
+            self._claim_new_articles(feed.user_id, download.articles) for feed in feeds
+        ]
 
-        for article_data in new_articles:
-            image_urls = []
-            for img_url in article_data.pop("extracted_images", []):
-                local_path = await self._download_image(img_url, client)
-                # If the download fails, keep the original URL
-                image_urls.append(local_path or img_url)
-            article_data["image_urls"] = image_urls
+        # Images are downloaded once per entry, whichever users get it
+        image_urls: dict[int, list[str]] = {}
+        for new_articles in new_by_feed:
+            for article_data in new_articles:
+                if id(article_data) in image_urls:
+                    continue
+                urls = []
+                for img_url in article_data["extracted_images"]:
+                    local_path = await self._download_image(img_url, client)
+                    # If the download fails, keep the original URL
+                    urls.append(local_path or img_url)
+                image_urls[id(article_data)] = urls
 
-        return FeedFetchResult(new_articles=self._store_articles(feed, new_articles))
+        results = []
+        for feed, new_articles in zip(feeds, new_by_feed, strict=True):
+            rows = [
+                {
+                    **{k: v for k, v in data.items() if k != "extracted_images"},
+                    "image_urls": list(image_urls[id(data)]),
+                }
+                for data in new_articles
+            ]
+            results.append(
+                FeedFetchResult(new_articles=self._store_articles(feed, rows))
+            )
+        return results
 
-    def _claim_new_articles(self, articles_data: list[dict]) -> list[dict]:
-        """Articles not in the database yet and not taken by another feed of this run."""
+    def _claim_new_articles(
+        self, user_id: int, articles_data: list[dict]
+    ) -> list[dict]:
+        """A user's articles not in the database yet and not taken by another
+        feed of this user in this run. Other users' copies do not count."""
         links = list({a["link"] for a in articles_data})
         existing = set()
         for i in range(0, len(links), 500):
@@ -333,16 +391,16 @@ class RSSFetcher:
             existing.update(
                 link
                 for (link,) in self.db.query(Article.link)
-                .filter(Article.link.in_(chunk))
+                .filter(Article.user_id == user_id, Article.link.in_(chunk))
                 .all()
             )
 
         new_articles = []
         for article_data in articles_data:
-            link = article_data["link"]
-            if link in existing or link in self._claimed_links:
+            key = (user_id, article_data["link"])
+            if article_data["link"] in existing or key in self._claimed_links:
                 continue
-            self._claimed_links.add(link)
+            self._claimed_links.add(key)
             new_articles.append(article_data)
         return new_articles
 
