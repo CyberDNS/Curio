@@ -76,8 +76,8 @@ class Settings(BaseSettings):
         "image/png",
         "image/gif",
         "image/webp",
-        "image/svg+xml",
-    ]
+        "image/avif",
+    ]  # Raster types only; SVG is never accepted (see safe_image_fetch)
 
     # OAuth2 / OpenID Connect
     OAUTH_CLIENT_ID: str
