@@ -10,6 +10,8 @@ All images are published to GitHub Container Registry (ghcr.io):
 - **Frontend**: `ghcr.io/cyberdns/curio-frontend:latest`
 - **Unraid (All-in-One)**: `ghcr.io/cyberdns/curio:latest`
 
+The backend and the all-in-one image migrate the database before the app starts; if the migration fails, the app does not start.
+
 ## Quick Start
 
 ### Option 1: Docker Compose

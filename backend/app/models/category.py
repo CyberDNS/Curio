@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, text
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -14,7 +14,13 @@ class Category(Base):
     slug = Column(String, nullable=False)
     description = Column(String, nullable=True)  # Description for LLM classification
     display_order = Column(Integer, default=0)
-    is_deleted = Column(Boolean, default=False, index=True)  # Soft delete flag
+    is_deleted = Column(
+        Boolean,
+        default=False,
+        nullable=False,
+        server_default=text("false"),
+        index=True,
+    )  # Soft delete flag
     deleted_at = Column(DateTime, nullable=True)  # When category was deleted
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
