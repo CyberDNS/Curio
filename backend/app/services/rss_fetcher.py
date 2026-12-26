@@ -3,7 +3,8 @@ import hashlib
 import logging
 import os
 import re
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import feedparser
 import httpx
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.feed import Feed
+from app.services import system_status
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 from app.services.safe_image_fetch import ImageFetchError, fetch_image
 
@@ -23,11 +25,48 @@ MAX_FEED_REDIRECTS = 5
 PERMANENT_REDIRECT_CODES = {301, 308}
 
 
+class FeedFetchError(Exception):
+    """A feed could not be fetched; the message is a short reason for the user."""
+
+
+@dataclass
+class FeedFetchResult:
+    new_articles: int = 0
+    error: str | None = None
+
+
+def describe_fetch_error(error: BaseException) -> str:
+    """A short reason for a failed fetch, without URLs or response bodies."""
+    if isinstance(error, FeedFetchError):
+        return str(error)
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        if 300 <= code < 400:
+            return f"redirect (HTTP {code})"
+        return f"HTTP {code}"
+    if isinstance(error, httpx.TooManyRedirects):
+        return "too many redirects"
+    if isinstance(error, httpx.TimeoutException):
+        return "timed out"
+    if isinstance(error, httpx.ConnectError):
+        text = str(error).lower()
+        if "refused" in text:
+            return "connection refused"
+        if "name" in text or "resolve" in text or "nodename" in text:
+            return "host not found"
+        return "could not connect"
+    if isinstance(error, httpx.RequestError):
+        return "network error"
+    return "unexpected error"
+
+
 class RSSFetcher:
     def __init__(self, db: Session):
         self.db = db
         self._storage: ImageStorage | None = None
         self._claimed_links: set[str] = set()
+        # Image storage state as last written in this run (None: not yet known)
+        self._storage_full: bool | None = None
 
     async def _get_storage(self) -> ImageStorage:
         """The image folder of the current run; listed once per run."""
@@ -42,77 +81,115 @@ class RSSFetcher:
         days_back: int = None,
         client: httpx.AsyncClient | None = None,
     ) -> list[dict]:
-        """Fetch and parse a single RSS feed."""
+        """Fetch and parse a single RSS feed; records the feed's health."""
         try:
-            if client is None:
-                async with httpx.AsyncClient(
-                    timeout=30.0,
-                    follow_redirects=True,
-                    max_redirects=MAX_FEED_REDIRECTS,
-                ) as own_client:
-                    response = await own_client.get(feed.url)
-            else:
-                response = await client.get(feed.url)
-            response.raise_for_status()
-
-            self._update_moved_feed_url(feed, response)
-
-            parsed = feedparser.parse(response.text)
-
-            # Update feed metadata
-            if parsed.feed.get("title"):
-                feed.title = parsed.feed.title
-            if parsed.feed.get("description"):
-                feed.description = parsed.feed.description
-            feed.last_fetched = utcnow()
-
-            # Calculate cutoff date if days_back is specified
-            cutoff_date = None
-            if days_back is not None:
-                from datetime import timedelta
-
-                cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
-
-            articles = []
-            for entry in parsed.entries:
-                published_date = self._parse_date(
-                    entry.get("published") or entry.get("updated")
-                )
-
-                # Skip articles older than cutoff_date if specified
-                # Only filter if we have both cutoff_date and a valid published_date
-                if cutoff_date and published_date:
-                    # Ensure both datetimes are timezone-aware for comparison
-                    if published_date.tzinfo is None:
-                        published_date = published_date.replace(tzinfo=UTC)
-                    if published_date < cutoff_date:
-                        continue
-
-                # Extract all image URLs from RSS entry
-                extracted_images = self._extract_images(entry)
-
-                article_data = {
-                    "title": entry.get("title", "No Title"),
-                    "link": entry.get("link", ""),
-                    "description": entry.get("summary", entry.get("description", "")),
-                    "content": (
-                        entry.get("content", [{}])[0].get("value", "")
-                        if entry.get("content")
-                        else ""
-                    ),
-                    "author": entry.get("author", ""),
-                    "published_date": published_date,
-                    "extracted_images": extracted_images,  # Store temporarily for download
-                }
-                articles.append(article_data)
-
-            self.db.commit()
-            logger.debug(f"Fetched {len(articles)} articles from {feed.url}")
-            return articles
-
+            articles = await self._download_feed(feed, days_back, client)
         except Exception as e:
-            logger.error(f"Error fetching feed {feed.url}: {str(e)}")
+            self._record_feed_failure(feed, e)
+            self._commit(feed)
             return []
+        self._record_feed_success(feed)
+        self._commit(feed)
+        return articles
+
+    async def _download_feed(
+        self,
+        feed: Feed,
+        days_back: int | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[dict]:
+        """Download and parse a feed; raises when it cannot be read.
+
+        After the download there is no await, so the caller records the result
+        before another feed gets to the session.
+        """
+        if client is None:
+            async with httpx.AsyncClient(
+                timeout=30.0,
+                follow_redirects=True,
+                max_redirects=MAX_FEED_REDIRECTS,
+            ) as own_client:
+                response = await own_client.get(feed.url)
+        else:
+            response = await client.get(feed.url)
+        response.raise_for_status()
+
+        self._update_moved_feed_url(feed, response)
+
+        parsed = feedparser.parse(response.text)
+
+        # A page that is not a feed parses to nothing; an empty feed has a version
+        if not parsed.entries and (parsed.bozo or not parsed.version):
+            raise FeedFetchError("not a valid feed")
+
+        # Update feed metadata
+        if parsed.feed.get("title"):
+            feed.title = parsed.feed.title
+        if parsed.feed.get("description"):
+            feed.description = parsed.feed.description
+
+        # Calculate cutoff date if days_back is specified
+        cutoff_date = None
+        if days_back is not None:
+            cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
+
+        articles = []
+        for entry in parsed.entries:
+            published_date = self._parse_date(
+                entry.get("published") or entry.get("updated")
+            )
+
+            # Skip articles older than cutoff_date if specified
+            # Only filter if we have both cutoff_date and a valid published_date
+            if cutoff_date and published_date:
+                # Ensure both datetimes are timezone-aware for comparison
+                if published_date.tzinfo is None:
+                    published_date = published_date.replace(tzinfo=UTC)
+                if published_date < cutoff_date:
+                    continue
+
+            # Extract all image URLs from RSS entry
+            extracted_images = self._extract_images(entry)
+
+            article_data = {
+                "title": entry.get("title", "No Title"),
+                "link": entry.get("link", ""),
+                "description": entry.get("summary", entry.get("description", "")),
+                "content": (
+                    entry.get("content", [{}])[0].get("value", "")
+                    if entry.get("content")
+                    else ""
+                ),
+                "author": entry.get("author", ""),
+                "published_date": published_date,
+                "extracted_images": extracted_images,  # Store temporarily for download
+            }
+            articles.append(article_data)
+
+        logger.debug(f"Fetched {len(articles)} articles from {feed.url}")
+        return articles
+
+    def _record_feed_success(self, feed: Feed) -> None:
+        feed.last_fetched = utcnow()
+        feed.last_error = None
+        feed.last_error_at = None
+        feed.failing_since = None
+
+    def _record_feed_failure(self, feed: Feed, error: BaseException) -> None:
+        reason = describe_fetch_error(error)
+        logger.error(f"Error fetching feed {feed.url}: {reason}: {error!r}")
+        now = utcnow()
+        feed.last_error = reason
+        feed.last_error_at = now
+        if feed.failing_since is None:
+            feed.failing_since = now
+
+    def _commit(self, feed: Feed) -> None:
+        try:
+            self.db.commit()
+        except Exception as e:
+            logger.error(f"Error saving the state of feed {feed.url}: {e!r}")
+            self.db.rollback()
 
     def _update_moved_feed_url(self, feed: Feed, response: httpx.Response) -> None:
         """Store the new address of a feed that moved permanently.
@@ -165,11 +242,13 @@ class RSSFetcher:
         except Exception as e:
             logger.warning(f"Could not process redirect of feed {feed.id}: {e}")
 
-    async def fetch_single_feed(self, feed: Feed, days_back: int = None) -> int:
+    async def fetch_single_feed(
+        self, feed: Feed, days_back: int = None
+    ) -> FeedFetchResult:
         """Fetch a single feed and store articles with image caching."""
-        total_articles = await self._fetch_feeds([feed], days_back)
-        logger.info(f"Fetched {total_articles} new articles from {feed.url}")
-        return total_articles
+        [result] = await self._fetch_feeds([feed], days_back)
+        logger.info(f"Fetched {result.new_articles} new articles from {feed.url}")
+        return result
 
     async def fetch_all_feeds(
         self, days_back: int = None, user_id: int | None = None
@@ -182,11 +261,14 @@ class RSSFetcher:
         if user_id is not None:
             query = query.filter(Feed.user_id == user_id)
         feeds = query.all()
-        total_articles = await self._fetch_feeds(feeds, days_back)
+        results = await self._fetch_feeds(feeds, days_back)
+        total_articles = sum(result.new_articles for result in results)
         logger.info(f"Fetched total of {total_articles} new articles")
         return total_articles
 
-    async def _fetch_feeds(self, feeds: list[Feed], days_back: int | None) -> int:
+    async def _fetch_feeds(
+        self, feeds: list[Feed], days_back: int | None
+    ) -> list[FeedFetchResult]:
         """One fetch run: list the image folder once, then fetch feeds in parallel.
 
         Network work (feed, images) runs in parallel. Database work runs
@@ -208,7 +290,7 @@ class RSSFetcher:
             max_redirects=MAX_FEED_REDIRECTS,
         ) as client:
 
-            async def fetch_one(feed: Feed) -> int:
+            async def fetch_one(feed: Feed) -> FeedFetchResult:
                 async with semaphore:
                     return await self._fetch_and_store(feed, client, days_back)
 
@@ -216,19 +298,25 @@ class RSSFetcher:
                 *(fetch_one(feed) for feed in feeds), return_exceptions=True
             )
 
-        total_articles = 0
+        outcomes = []
         for url, result in zip(feed_urls, results, strict=True):
             if isinstance(result, BaseException):
-                logger.error(f"Error fetching feed {url}: {result}")
-            else:
-                total_articles += result
-        return total_articles
+                logger.error(f"Error fetching feed {url}: {result!r}")
+                result = FeedFetchResult(error=describe_fetch_error(result))
+            outcomes.append(result)
+        return outcomes
 
     async def _fetch_and_store(
         self, feed: Feed, client: httpx.AsyncClient, days_back: int | None
-    ) -> int:
-        """Fetch one feed, download the images of its new articles, store them."""
+    ) -> FeedFetchResult:
+        """Fetch one feed, record its health, download the images of its new
+        articles and store them."""
+        # Records and commits the feed's health on its own, so that a failing
+        # article cannot undo it; a success clears last_error.
         articles_data = await self.fetch_feed(feed, days_back=days_back, client=client)
+        if feed.last_error:
+            return FeedFetchResult(error=feed.last_error)
+
         new_articles = self._claim_new_articles(articles_data)
 
         for article_data in new_articles:
@@ -239,7 +327,7 @@ class RSSFetcher:
                 image_urls.append(local_path or img_url)
             article_data["image_urls"] = image_urls
 
-        return self._store_articles(feed, new_articles)
+        return FeedFetchResult(new_articles=self._store_articles(feed, new_articles))
 
     def _claim_new_articles(self, articles_data: list[dict]) -> list[dict]:
         """Articles not in the database yet and not taken by another feed of this run."""
@@ -291,6 +379,20 @@ class RSSFetcher:
                 logger.error(f"Skipping article {data.get('link')}: {str(e)}")
                 self.db.rollback()
         return stored
+
+    def _record_storage_state(self, full: bool) -> None:
+        """Record whether images are refused because the storage is full.
+
+        Written through its own session, so that a rollback of the articles
+        in the shared session cannot lose it; only written when it changes.
+        """
+        if self._storage_full is full:
+            return
+        try:
+            system_status.record_storage_state(self.db.get_bind(), full)
+            self._storage_full = full
+        except Exception as e:
+            logger.error(f"Could not record the image storage state: {e!r}")
 
     def _parse_date(self, date_string: str | None) -> datetime | None:
         """Parse various date formats from RSS feeds."""
@@ -455,6 +557,7 @@ class RSSFetcher:
                     f"Image storage is full ({storage.total} bytes) with images of "
                     f"saved articles. Cannot download {image_url}"
                 )
+                self._record_storage_state(full=True)
                 return None
 
             # Fetch with the same checks as the image proxy: no internal
@@ -476,7 +579,9 @@ class RSSFetcher:
                     f"Image storage is full ({storage.total} bytes) with images of "
                     f"saved articles. Cannot download {image_url}"
                 )
+                self._record_storage_state(full=True)
                 return None
+            self._record_storage_state(full=False)
 
             logger.debug(
                 f"Downloaded and validated image: {filename} ({len(content)} bytes, type: {mime_type})"

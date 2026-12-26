@@ -7,8 +7,81 @@ import {
   deleteFeed,
   fetchFeeds,
 } from "../../services/api";
-import { Plus, Trash2, Loader2, RefreshCw, Pencil } from "lucide-react";
-import type { FeedCreate, Feed } from "../../types";
+import {
+  Plus,
+  Trash2,
+  Loader2,
+  RefreshCw,
+  Pencil,
+  AlertTriangle,
+} from "lucide-react";
+import type { FeedCreate, Feed, FetchFeedsResult } from "../../types";
+import { durationSince, parseServerDate } from "../../utils/serverTime";
+
+function FeedHealth({ feed }: { feed: Feed }) {
+  if (feed.failing_since) {
+    return (
+      <div
+        className="mt-2 p-2 bg-red-50 border border-red-200 text-sm text-red-800 flex items-start gap-2"
+        role="status"
+      >
+        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+        <div>
+          <p className="font-semibold">
+            Failing for {durationSince(feed.failing_since)}
+            {feed.last_error && `: ${feed.last_error}`}
+          </p>
+          <p className="text-xs">
+            {feed.last_fetched
+              ? `Last successful fetch ${durationSince(feed.last_fetched)} ago. `
+              : "Never fetched successfully. "}
+            Check the feed URL, or delete the feed if the site no longer offers
+            it.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (feed.last_fetched) {
+    return (
+      <p
+        className="text-xs text-newspaper-500 mt-1"
+        title={parseServerDate(feed.last_fetched).toLocaleString()}
+      >
+        Last fetched successfully {durationSince(feed.last_fetched)} ago
+      </p>
+    );
+  }
+  return null;
+}
+
+function FetchResult({ result }: { result: FetchFeedsResult }) {
+  if (!result.success) {
+    return (
+      <div className="mb-6 p-3 bg-red-50 border border-red-200 text-sm text-red-800">
+        <p className="font-semibold">The feed could not be fetched</p>
+        <p>{result.error ? `Reason: ${result.error}` : result.message}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-6 p-3 bg-newspaper-50 border border-newspaper-300 text-sm text-newspaper-800">
+      <p className="font-semibold">
+        {result.new_articles === 0
+          ? "No new articles."
+          : result.new_articles === 1
+            ? "1 new article fetched."
+            : `${result.new_articles} new articles fetched.`}
+      </p>
+      {result.new_articles > 0 && (
+        <p>
+          They appear in the newspaper only after the AI has rated them, which
+          happens automatically in the background.
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function FeedSettings() {
   const queryClient = useQueryClient();
@@ -19,6 +92,7 @@ export default function FeedSettings() {
   const [fetchingFeedId, setFetchingFeedId] = useState<number | null>(null);
   const [daysBack, setDaysBack] = useState<number>(7);
   const [fetchingFeeds, setFetchingFeeds] = useState<Set<number>>(new Set());
+  const [fetchResult, setFetchResult] = useState<FetchFeedsResult | null>(null);
 
   const { data: feeds = [], isLoading } = useQuery({
     queryKey: ["feeds"],
@@ -53,8 +127,10 @@ export default function FeedSettings() {
   const fetchMutation = useMutation({
     mutationFn: ({ feedId, days }: { feedId?: number; days: number }) =>
       fetchFeeds(feedId, days),
-    onSuccess: (_, variables) => {
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      queryClient.invalidateQueries({ queryKey: ["status"] });
       setFetchingFeeds((prev) => {
         const next = new Set(prev);
         if (variables.feedId) {
@@ -64,10 +140,15 @@ export default function FeedSettings() {
         }
         return next;
       });
-      setShowFetchDialog(false);
-      setFetchingFeedId(null);
+      setFetchResult(result);
     },
-    onError: (_, variables) => {
+    onError: (error, variables) => {
+      setFetchResult({
+        success: false,
+        message: `The fetch failed: ${error.message}`,
+        new_articles: 0,
+        error: null,
+      });
       setFetchingFeeds((prev) => {
         const next = new Set(prev);
         if (variables.feedId) {
@@ -106,7 +187,14 @@ export default function FeedSettings() {
 
   const handleFetchClick = (feedId?: number) => {
     setFetchingFeedId(feedId || null);
+    setFetchResult(null);
     setShowFetchDialog(true);
+  };
+
+  const closeFetchDialog = () => {
+    setShowFetchDialog(false);
+    setFetchingFeedId(null);
+    setFetchResult(null);
   };
 
   const handleFetchConfirm = () => {
@@ -215,43 +303,54 @@ export default function FeedSettings() {
                   }"`
                 : "Fetch articles from all RSS feeds"}
             </p>
-            <div className="mb-6">
-              <label className="block text-sm font-medium mb-2">
-                Days to go back
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="365"
-                value={daysBack}
-                onChange={(e) => setDaysBack(parseInt(e.target.value) || 7)}
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
-                placeholder="7"
-              />
-              <p className="text-xs text-newspaper-600 mt-1">
-                Note: Most RSS feeds only provide recent articles (typically
-                10-50 items)
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={handleFetchConfirm}
-                disabled={fetchMutation.isPending}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
-              >
-                {fetchMutation.isPending ? "Fetching..." : "Fetch"}
-              </button>
-              <button
-                onClick={() => {
-                  setShowFetchDialog(false);
-                  setFetchingFeedId(null);
-                }}
-                disabled={fetchMutation.isPending}
-                className="flex-1 px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </div>
+            {fetchResult ? (
+              <>
+                <FetchResult result={fetchResult} />
+                <button
+                  onClick={closeFetchDialog}
+                  className="w-full px-4 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors"
+                >
+                  Close
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="mb-6">
+                  <label className="block text-sm font-medium mb-2">
+                    Days to go back
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={daysBack}
+                    onChange={(e) => setDaysBack(parseInt(e.target.value) || 7)}
+                    className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
+                    placeholder="7"
+                  />
+                  <p className="text-xs text-newspaper-600 mt-1">
+                    Note: Most RSS feeds only provide recent articles (typically
+                    10-50 items)
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleFetchConfirm}
+                    disabled={fetchMutation.isPending}
+                    className="flex-1 px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
+                  >
+                    {fetchMutation.isPending ? "Fetching..." : "Fetch"}
+                  </button>
+                  <button
+                    onClick={closeFetchDialog}
+                    disabled={fetchMutation.isPending}
+                    className="flex-1 px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -337,7 +436,11 @@ export default function FeedSettings() {
               </form>
             ) : (
               // Display mode
-              <div className="flex justify-between items-center p-4 border border-newspaper-300 bg-white">
+              <div
+                className={`flex justify-between items-center p-4 border bg-white ${
+                  feed.failing_since ? "border-red-300" : "border-newspaper-300"
+                }`}
+              >
                 <div className="flex-1">
                   <h4 className="font-semibold">
                     {feed.title || "Untitled Feed"}
@@ -350,12 +453,7 @@ export default function FeedSettings() {
                   <p className="text-sm text-newspaper-600 truncate">
                     {feed.url}
                   </p>
-                  {feed.last_fetched && (
-                    <p className="text-xs text-newspaper-500 mt-1">
-                      Last fetched:{" "}
-                      {new Date(feed.last_fetched).toLocaleString()}
-                    </p>
-                  )}
+                  <FeedHealth feed={feed} />
                   {!feed.is_active && (
                     <span className="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded-sm mt-1">
                       Inactive

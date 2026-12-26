@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from itertools import zip_longest
 
@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.models.article import Article
 from app.models.category import Category
 from app.models.settings import UserSettings
+from app.services import system_status
 from app.services.downvote_handler import DownvoteHandler
 from app.services.duplicate_detector import DuplicateDetector
 from app.services.llm_client import create_chat_client
@@ -99,6 +100,15 @@ class Outcome(Enum):
     RATED = "rated"
     SKIPPED = "skipped"
     FAILED = "failed"
+    AI_FAILED = "ai_failed"
+
+
+@dataclass
+class AICalls:
+    """The AI calls of one run: how many answered, and the errors of the others."""
+
+    answers: int = 0
+    errors: list[BaseException] = field(default_factory=list)
 
 
 class LLMProcessor:
@@ -158,12 +168,15 @@ class LLMProcessor:
         )
 
         outcomes: list[Outcome] = []
+        calls = AICalls()
         pending = iter(queue)
 
         async def worker() -> None:
             for owner_id, article_id in pending:
                 outcomes.append(
-                    await self._process_single_article(article_id, contexts[owner_id])
+                    await self._process_single_article(
+                        article_id, contexts[owner_id], calls
+                    )
                 )
 
         workers = max(1, min(settings.LLM_MAX_CONCURRENT, len(queue)))
@@ -174,9 +187,20 @@ class LLMProcessor:
         self.db.expire_all()
 
         processed = outcomes.count(Outcome.RATED)
-        failed = outcomes.count(Outcome.FAILED)
+        failed = len(outcomes) - processed - outcomes.count(Outcome.SKIPPED)
         if failed:
             logger.warning(f"Failed to process {failed} articles")
+
+        # The provider counts as failing only when a whole run gets no answer
+        try:
+            if calls.answers:
+                system_status.record_ai_success(self.db)
+            elif calls.errors:
+                system_status.record_ai_failure(self.db, calls.errors)
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Could not record the AI provider status: {e!r}")
+
         logger.info(f"Processed {processed} articles with LLM (parallel)")
         return processed
 
@@ -240,7 +264,7 @@ class LLMProcessor:
         return UserContext(user_id, selection_prompt, categories)
 
     async def _process_single_article(
-        self, article_id: int, context: UserContext
+        self, article_id: int, context: UserContext, calls: AICalls | None = None
     ) -> Outcome:
         """
         Rate one article in its own database sessions.
@@ -248,7 +272,12 @@ class LLMProcessor:
         A per-article lock keeps two runs from rating the same article at once;
         an article that is no longer unrated once the lock is held is skipped.
         No database connection is held while waiting for the model.
+
+        Every AI call is counted in `calls`: an answer, or the error of a failed
+        call (AI_FAILED). A later step failing (saving) returns FAILED.
         """
+        if calls is None:
+            calls = AICalls()
         async with _article_lock(article_id):
             try:
                 with self.session_factory() as session:
@@ -260,13 +289,20 @@ class LLMProcessor:
                     ):
                         return Outcome.SKIPPED
 
+            except Exception as e:
+                logger.error(f"Error loading article {article_id}: {e!r}")
+                return Outcome.FAILED
+
+            try:
                 result = await self._analyze_article_comprehensive(
                     article, context.selection_prompt, context.categories
                 )
             except Exception as e:
                 # The article stays unrated, so the next run tries it again.
                 logger.error(f"Error processing article {article_id}: {e!r}")
-                return Outcome.FAILED
+                calls.errors.append(e)
+                return Outcome.AI_FAILED
+            calls.answers += 1
 
             with self.session_factory() as session:
                 try:
@@ -361,25 +397,17 @@ User's Interest Criteria:
 
 Analyze this article and provide your assessment."""
 
-        try:
-            response = await self.client.chat.completions.create(
-                model=settings.LLM_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                response_format={"type": "json_object"},
-            )
-
-            result = json.loads(response.choices[0].message.content)
-            return result
-
-        except Exception as e:
-            logger.error(f"LLM API error: {str(e)}")
-            return {
-                "summary": article.description[:200] if article.description else "",
-                "relevance_score": 0.0,
-            }
+        # No made-up result when the call fails: the caller keeps the article
+        # unprocessed so that a later run retries it.
+        response = await self.client.chat.completions.create(
+            model=settings.LLM_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            response_format={"type": "json_object"},
+        )
+        return parse_json_object(response.choices[0].message.content)
 
     async def _analyze_article_comprehensive(
         self,

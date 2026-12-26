@@ -48,7 +48,7 @@ class TestEndToEndWorkflow:
             mock_client.get.return_value = mock_response
 
             article_count = await fetcher.fetch_single_feed(test_feed)
-            assert article_count >= 0
+            assert article_count.new_articles >= 0
 
         # Step 3: Process articles with LLM
         processor = LLMProcessor(db_session)

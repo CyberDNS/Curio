@@ -88,7 +88,7 @@ class TestRSSFetcher:
 
             count = await fetcher.fetch_single_feed(test_feed)
 
-            assert count >= 0
+            assert count.new_articles >= 0 and count.error is None
 
     def test_parse_date_valid(self, db_session):
         """Test date parsing with valid dates."""
@@ -308,7 +308,9 @@ class TestFeedRedirects:
             FEED_NEW: (200, {}, mock_rss_feed_data),
         }
         with _serve(routes):
-            count = await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            count = (
+                await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            ).new_articles
 
         db_session.refresh(test_feed)
         assert count == 2
@@ -324,7 +326,9 @@ class TestFeedRedirects:
             FEED_NEW: (200, {}, mock_rss_feed_data),
         }
         with caplog.at_level("INFO"), _serve(routes):
-            count = await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            count = (
+                await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            ).new_articles
 
         db_session.refresh(test_feed)
         assert count == 2
@@ -342,7 +346,9 @@ class TestFeedRedirects:
             FEED_NEW: (200, {}, mock_rss_feed_data),
         }
         with _serve(routes):
-            count = await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            count = (
+                await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            ).new_articles
 
         db_session.refresh(test_feed)
         assert count == 2
@@ -358,7 +364,9 @@ class TestFeedRedirects:
             target: (200, {}, mock_rss_feed_data),
         }
         with _serve(routes):
-            count = await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            count = (
+                await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            ).new_articles
 
         db_session.refresh(test_feed)
         assert count == 2
@@ -377,7 +385,9 @@ class TestFeedRedirects:
             FEED_NEW: (200, {}, mock_rss_feed_data),
         }
         with _serve(routes):
-            count = await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            count = (
+                await RSSFetcher(db_session).fetch_single_feed(test_feed)
+            ).new_articles
 
         db_session.refresh(test_feed)
         assert count == 2

@@ -166,7 +166,7 @@ async def test_folder_is_listed_once_per_run(
         monkeypatch.setattr(pathlib.Path, name, forbidden)
     monkeypatch.setattr(os, "listdir", forbidden)
 
-    count = await RSSFetcher(db_session).fetch_single_feed(feed)
+    count = (await RSSFetcher(db_session).fetch_single_feed(feed)).new_articles
 
     assert count == 10
     assert len(listings) == 1
@@ -241,7 +241,7 @@ async def test_slow_file_type_check_does_not_block_the_app(
 
     ticker = asyncio.create_task(other_requests())
     try:
-        count = await RSSFetcher(db_session).fetch_single_feed(feed)
+        count = (await RSSFetcher(db_session).fetch_single_feed(feed)).new_articles
     finally:
         ticker.cancel()
 
@@ -302,7 +302,7 @@ async def test_full_folder_makes_room_and_keeps_saved_articles_images(
     feeds["https://a.example.com/rss"] = feed_xml("a", [new_urls])
     feed = add_feed(db_session, test_user, "https://a.example.com/rss")
 
-    count = await RSSFetcher(db_session).fetch_single_feed(feed)
+    count = (await RSSFetcher(db_session).fetch_single_feed(feed)).new_articles
 
     assert count == 1
     new_article = db_session.query(Article).filter_by(feed_id=feed.id).one()
@@ -341,7 +341,7 @@ async def test_folder_full_of_saved_images_skips_new_downloads(
     feed = add_feed(db_session, test_user, "https://a.example.com/rss")
 
     with caplog.at_level(logging.WARNING):
-        count = await RSSFetcher(db_session).fetch_single_feed(feed)
+        count = (await RSSFetcher(db_session).fetch_single_feed(feed)).new_articles
 
     assert count == 1
     new_article = db_session.query(Article).filter_by(feed_id=feed.id).one()

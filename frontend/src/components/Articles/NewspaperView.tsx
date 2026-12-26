@@ -10,6 +10,15 @@ import {
 import { useNewspaper } from "../../contexts/NewspaperContext";
 import { ArticleLayoutView } from "./index";
 import type { ViewMode } from "./useViewMode";
+import {
+  ServiceNotices,
+  ReaderHints,
+  countNotices,
+  useAppStatus,
+} from "./StatusNotices";
+
+/** Fewer articles than this count as a thin newspaper */
+const THIN_NEWSPAPER = 5;
 
 interface NewspaperViewProps {
   /** Category slug for filtering, or null for "today" (all categories) */
@@ -26,6 +35,7 @@ export default function NewspaperView({
   viewMode = "grid",
 }: NewspaperViewProps) {
   const { selectedDate } = useNewspaper();
+  const status = useAppStatus();
   const isToday =
     format(selectedDate, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
 
@@ -69,8 +79,23 @@ export default function NewspaperView({
     );
   }
 
+  const isEmpty = displayArticles.length === 0;
+  const isThin = displayArticles.length < THIN_NEWSPAPER;
+  const noticeCount = status ? countNotices(status) : 0;
+  // Waiting articles and failing feeds only matter when they explain a thin paper
+  const hasReaderHints =
+    !!status && (status.waiting_articles > 0 || status.failing_feeds > 0);
+
   return (
     <>
+      {/* Problems of the shared services, always at the top */}
+      {status && (
+        <div className="mb-6 space-y-2 empty:hidden">
+          <ServiceNotices status={status} />
+          {isThin && !isEmpty && <ReaderHints status={status} />}
+        </div>
+      )}
+
       {/* Fallback warning (homepage only) */}
       {showingFallback && (
         <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex items-start gap-3">
@@ -106,18 +131,25 @@ export default function NewspaperView({
       )}
 
       {/* No articles message - Newspaper-style centered text */}
-      {displayArticles.length === 0 && (newspaper || showingFallback) && (
+      {isEmpty && (newspaper || showingFallback) && (
         <div className="text-center py-12">
           <p className="text-xl font-serif text-newspaper-600">
             {categorySlug
               ? "No articles in this section."
               : "No articles available yet."}
           </p>
-          <p className="text-sm text-newspaper-500 mt-2">
-            {categorySlug
-              ? "The AI editor hasn't curated any articles for this section in today's edition yet."
-              : "Add some RSS feeds in settings and click refresh to get started!"}
-          </p>
+          {noticeCount === 0 && (
+            <p className="text-sm text-newspaper-500 mt-2">
+              {categorySlug
+                ? "The AI editor hasn't curated any articles for this section in today's edition yet."
+                : "Add some RSS feeds in settings and click refresh to get started!"}
+            </p>
+          )}
+        </div>
+      )}
+      {isEmpty && hasReaderHints && (
+        <div className="max-w-2xl mx-auto space-y-2 text-left">
+          <ReaderHints status={status} />
         </div>
       )}
     </>
