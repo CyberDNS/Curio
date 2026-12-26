@@ -54,6 +54,15 @@ async def _get_article_lock(article_id: int) -> asyncio.Lock:
         return _article_locks[article_id]
 
 
+def parse_json_object(content: str | None) -> dict:
+    """Parse a model's JSON answer; some models put it in a Markdown code block."""
+    text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content or "")
+    result = json.loads(text)
+    if not isinstance(result, dict) or not result.get("summary"):
+        raise ValueError("The model's answer is not an object with a summary")
+    return result
+
+
 class LLMProcessor:
     def __init__(self, db: Session):
         self.db = db
@@ -186,7 +195,7 @@ class LLMProcessor:
 
                 # Assign to category (only if LLM found a matching category)
                 category_id = result.get("category_id")
-                if category_id:
+                if category_id in {category.id for category in existing_categories}:
                     article.category_id = category_id
                 # If no category match, leave category_id as None
 
@@ -399,7 +408,7 @@ Analyze and provide comprehensive JSON output."""
                         actual_tokens, estimated_tokens
                     )
 
-            result = json.loads(response.choices[0].message.content)
+            result = parse_json_object(response.choices[0].message.content)
 
             # Log the response (DEBUG level for details)
             logger.debug("=" * 80)
@@ -417,15 +426,10 @@ Analyze and provide comprehensive JSON output."""
             return result
 
         except Exception as e:
-            logger.error(f"LLM API error: {str(e)}")
-            logger.error(f"Full exception: {repr(e)}")
-            return {
-                "title": article.title,
-                "subtitle": "",
-                "summary": article.description[:200] if article.description else "",
-                "category_id": None,
-                "relevance_score": 0.0,
-            }
+            # Not hidden behind a made-up result: the article would count as processed
+            # with score 0 and never appear. Unprocessed, the next run tries it again.
+            logger.error(f"LLM API error ({settings.LLM_MODEL}): {e!r}")
+            raise
 
     def _extract_image_urls_from_content(self, content: str) -> list[str]:
         """Extract image URLs from HTML/text content."""

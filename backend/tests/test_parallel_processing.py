@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import UTC
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -111,7 +111,9 @@ class TestParallelProcessing:
         processor = LLMProcessor(db_session)
 
         # Mock the LLM API
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
             mock_response.choices[0].message.content = str(

@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     # LLM
     OPENAI_API_KEY: str
     OPENAI_BASE_URL: str | None = None  # OpenAI-compatible API (default: OpenAI)
-    LLM_MODEL: str = "gpt-5-nano"
+    LLM_MODEL: str = "gpt-6-luna"
 
     # LLM Rate Limiting & Parallelization
     LLM_MAX_CONCURRENT: int = 5  # Max concurrent LLM API calls
