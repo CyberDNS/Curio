@@ -1,6 +1,6 @@
 """Tests for LLM processor service."""
 
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -25,13 +25,15 @@ class TestLLMProcessor:
         """Test comprehensive article analysis with LLM."""
         processor = LLMProcessor(db_session)
 
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
             mock_response.choices[0].message.content = str(
                 mock_openai_response
             ).replace("'", '"')
-            mock_response.usage = Mock()
+            mock_response.usage = Mock(total_tokens=1000)
             mock_create.return_value = mock_response
 
             result = await processor._analyze_article_comprehensive(
@@ -62,13 +64,15 @@ class TestLLMProcessor:
 
         processor = LLMProcessor(db_session)
 
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
             mock_response.choices[0].message.content = str(
                 mock_openai_response
             ).replace("'", '"')
-            mock_response.usage = Mock()
+            mock_response.usage = Mock(total_tokens=1000)
             mock_create.return_value = mock_response
 
             # Mock duplicate detector
@@ -79,7 +83,7 @@ class TestLLMProcessor:
             ):
                 processed = await processor.process_articles(user_id=test_user.id)
 
-                assert processed >= 0
+                assert processed > 0
 
     @pytest.mark.asyncio
     async def test_process_articles_with_duplicate_detection(
@@ -102,13 +106,15 @@ class TestLLMProcessor:
 
         processor = LLMProcessor(db_session)
 
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
             mock_response.choices[0].message.content = str(
                 mock_openai_response
             ).replace("'", '"')
-            mock_response.usage = Mock()
+            mock_response.usage = Mock(total_tokens=1000)
             mock_create.return_value = mock_response
 
             with patch.object(
@@ -118,7 +124,7 @@ class TestLLMProcessor:
 
                 processed = await processor.process_articles(user_id=test_user.id)
 
-                assert processed >= 0
+                assert processed > 0
 
     @pytest.mark.asyncio
     async def test_process_articles_no_prompt(
@@ -131,13 +137,15 @@ class TestLLMProcessor:
 
         processor = LLMProcessor(db_session)
 
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_response = Mock()
             mock_response.choices = [Mock()]
             mock_response.choices[
                 0
             ].message.content = '{"summary": "test", "relevance_score": 0.5}'
-            mock_response.usage = Mock()
+            mock_response.usage = Mock(total_tokens=1000)
             mock_create.return_value = mock_response
 
             with patch.object(
@@ -147,7 +155,7 @@ class TestLLMProcessor:
             ):
                 processed = await processor.process_articles(user_id=test_user.id)
 
-                assert processed >= 0
+                assert processed > 0
 
     @pytest.mark.asyncio
     async def test_analyze_article_api_error(
@@ -156,17 +164,15 @@ class TestLLMProcessor:
         """Test article analysis when LLM API fails."""
         processor = LLMProcessor(db_session)
 
-        with patch.object(processor.client.chat.completions, "create") as mock_create:
+        with patch.object(
+            processor.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
             mock_create.side_effect = Exception("API Error")
 
-            result = await processor._analyze_article_comprehensive(
-                test_article, "Select articles", [test_category]
-            )
-
-            # Should return fallback values
-            assert "summary" in result
-            assert "relevance_score" in result
-            assert result["relevance_score"] == 0.0
+            with pytest.raises(Exception, match="API Error"):
+                await processor._analyze_article_comprehensive(
+                    test_article, "Select articles", [test_category]
+                )
 
     def test_strip_images_from_content(self, db_session):
         """Test removing images from content to save tokens."""

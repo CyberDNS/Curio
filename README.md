@@ -205,7 +205,7 @@ Go to **Settings → Categories** to organize your feeds:
 | -------------------- | -------- | ------------------------ | ------------------------------------------- |
 | `OPENAI_API_KEY`     | Yes      | -                        | API key of your LLM provider                |
 | `OPENAI_BASE_URL`    | No       | OpenAI                   | URL of another OpenAI-compatible API        |
-| `LLM_MODEL`          | No       | `gpt-5-nano`             | Model to use                                |
+| `LLM_MODEL`          | No       | `gpt-6-luna`             | Model to use                                |
 | `EMBEDDING_MODEL`    | No       | `text-embedding-3-small` | Embedding model; empty turns embeddings off |
 | `EMBEDDING_BASE_URL` | No       | `OPENAI_BASE_URL`        | Separate API URL for embeddings             |
 | `EMBEDDING_API_KEY`  | No       | `OPENAI_API_KEY`         | Separate API key for embeddings             |
@@ -261,7 +261,7 @@ Curio uses OpenAI's API for AI features. Typical costs:
 
 - **Initial setup:** ~$0.10-0.50 to process your first batch of articles
 - **Daily usage:** ~$0.05-0.20 depending on article volume
-- **Tip:** Use `gpt-4o-mini` model for lower costs (set `LLM_MODEL=gpt-4o-mini`)
+- **Tip:** `OPENAI_BASE_URL` lets you use another provider, for example OpenRouter (see `.env.example`)
 
 Monitor your usage at [OpenAI Platform](https://platform.openai.com/usage).
 
