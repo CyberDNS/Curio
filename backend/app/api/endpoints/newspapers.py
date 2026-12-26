@@ -1,14 +1,15 @@
+from datetime import date, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
-from typing import List, Optional
-from datetime import datetime, date, timedelta
-from app.core.database import get_db
+
 from app.core.auth import get_current_user
-from app.models.newspaper import Newspaper
+from app.core.database import get_db
 from app.models.article import Article
+from app.models.newspaper import Newspaper
 from app.models.user import User
-from app.schemas.newspaper import Newspaper as NewspaperSchema
 from app.schemas.article import Article as ArticleSchema
+from app.schemas.newspaper import Newspaper as NewspaperSchema
 from app.services.newspaper_generator import NewspaperGenerator
 
 router = APIRouter()
@@ -44,9 +45,7 @@ async def get_newspaper_by_date(
     """Get newspaper for a specific date."""
     newspaper = (
         db.query(Newspaper)
-        .filter(
-            Newspaper.user_id == current_user.id, Newspaper.date == newspaper_date
-        )
+        .filter(Newspaper.user_id == current_user.id, Newspaper.date == newspaper_date)
         .first()
     )
 
@@ -58,7 +57,7 @@ async def get_newspaper_by_date(
     return newspaper
 
 
-@router.get("/history", response_model=List[NewspaperSchema])
+@router.get("/history", response_model=list[NewspaperSchema])
 async def get_newspaper_history(
     days_back: int = Query(7, ge=1, le=30),
     db: Session = Depends(get_db),
@@ -69,9 +68,7 @@ async def get_newspaper_history(
 
     newspapers = (
         db.query(Newspaper)
-        .filter(
-            Newspaper.user_id == current_user.id, Newspaper.date >= start_date
-        )
+        .filter(Newspaper.user_id == current_user.id, Newspaper.date >= start_date)
         .order_by(Newspaper.date.desc())
         .all()
     )
@@ -79,7 +76,7 @@ async def get_newspaper_history(
     return newspapers
 
 
-@router.get("/dates", response_model=List[date])
+@router.get("/dates", response_model=list[date])
 async def get_available_dates(
     days_back: int = Query(7, ge=1, le=30),
     db: Session = Depends(get_db),
@@ -90,9 +87,7 @@ async def get_available_dates(
 
     newspapers = (
         db.query(Newspaper.date)
-        .filter(
-            Newspaper.user_id == current_user.id, Newspaper.date >= start_date
-        )
+        .filter(Newspaper.user_id == current_user.id, Newspaper.date >= start_date)
         .order_by(Newspaper.date.desc())
         .all()
     )
@@ -116,11 +111,12 @@ async def regenerate_today_newspaper(
     }
 
 
-@router.get("/{newspaper_id}/articles", response_model=List[ArticleSchema])
+@router.get("/{newspaper_id}/articles", response_model=list[ArticleSchema])
 async def get_newspaper_articles(
     newspaper_id: int,
-    section: Optional[str] = Query(
-        None, description="Section to get articles from (e.g., 'today' or category slug)"
+    section: str | None = Query(
+        None,
+        description="Section to get articles from (e.g., 'today' or category slug)",
     ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -176,6 +172,6 @@ async def get_newspaper_articles(
     id_to_position = {aid: idx for idx, aid in enumerate(article_ids)}
 
     # Sort by LLM's curated order only (don't move read articles)
-    articles.sort(key=lambda a: id_to_position.get(a.id, float('inf')))
+    articles.sort(key=lambda a: id_to_position.get(a.id, float("inf")))
 
     return articles

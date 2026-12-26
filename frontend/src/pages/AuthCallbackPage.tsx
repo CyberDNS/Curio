@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 
 const AuthCallbackPage: React.FC = () => {
   const navigate = useNavigate();
@@ -7,15 +7,12 @@ const AuthCallbackPage: React.FC = () => {
   useEffect(() => {
     // Auth token is now set via HttpOnly cookie by the backend
     // No need to extract from URL or store in localStorage
-    console.log("Auth callback - triggering auth check");
 
     // Dispatch custom event to notify AuthContext to check auth
     window.dispatchEvent(new Event("authUpdate"));
-    console.log("Auth update event dispatched");
 
     // Navigate to home after a short delay to allow auth check
     setTimeout(() => {
-      console.log("Navigating to home page");
       navigate("/", { replace: true });
     }, 500);
   }, [navigate]);

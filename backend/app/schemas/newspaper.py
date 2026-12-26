@@ -1,12 +1,13 @@
-from pydantic import BaseModel
-from datetime import datetime, date
-from typing import Dict, List
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict
 
 
 class NewspaperStructure(BaseModel):
     """Structure of a newspaper with today section and category sections"""
-    today: List[int]  # List of article IDs for today's section
-    categories: Dict[str, List[int]]  # category_slug -> list of article IDs
+
+    today: list[int]  # List of article IDs for today's section
+    categories: dict[str, list[int]]  # category_slug -> list of article IDs
 
 
 class NewspaperBase(BaseModel):
@@ -28,5 +29,4 @@ class Newspaper(NewspaperBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

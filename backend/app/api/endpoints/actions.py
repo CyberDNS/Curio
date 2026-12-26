@@ -1,12 +1,15 @@
-from fastapi import APIRouter, Depends, BackgroundTasks, Request
-from sqlalchemy.orm import Session
-from app.core.database import get_db
-from app.core.auth import get_current_user
-from app.models.user import User
-from app.services.rss_fetcher import RSSFetcher
-from app.services.llm_processor import LLMProcessor
+from datetime import UTC
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy.orm import Session
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.models.user import User
+from app.services.llm_processor import LLMProcessor
+from app.services.rss_fetcher import RSSFetcher
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -66,18 +69,19 @@ async def process_articles(
     Args:
         days_back: Optional number of days to go back for selecting unprocessed articles
     """
+    from datetime import datetime, timedelta
+
     from app.models.article import Article
-    from datetime import timedelta, timezone, datetime
 
     processor = LLMProcessor(db)
 
     # If days_back is specified, filter articles by date
     article_ids = None
     if days_back is not None:
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_back)
+        cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
         articles = (
             db.query(Article)
-            .filter(Article.summary == None, Article.created_at >= cutoff_date)
+            .filter(Article.summary.is_(None), Article.created_at >= cutoff_date)
             .all()
         )
         article_ids = [a.id for a in articles]
@@ -152,19 +156,18 @@ async def run_full_update(
     This does what the scheduler does automatically.
     Returns immediately to prevent 504 timeouts.
     """
+
     from app.services.newspaper_generator import NewspaperGenerator
-    from app.models.article import Article
-    from datetime import datetime, timedelta, timezone
 
     async def run_full_update_task():
         """Background task for full update to prevent timeouts."""
         # Step 1: Fetch articles from all feeds
         fetcher = RSSFetcher(db)
-        new_articles = await fetcher.fetch_all_feeds(days_back=7)
+        await fetcher.fetch_all_feeds(days_back=7)
 
         # Step 2: Process articles with LLM (last 24 hours)
         processor = LLMProcessor(db)
-        processed = await processor.process_articles(user_id=current_user.id)
+        await processor.process_articles(user_id=current_user.id)
 
         # Step 3: Regenerate today's newspaper
         generator = NewspaperGenerator(db)
@@ -187,8 +190,9 @@ async def download_article_images(
     current_user: User = Depends(get_current_user),
 ):
     """Download images for articles that have external URLs."""
-    from app.models.article import Article
     import httpx
+
+    from app.models.article import Article
 
     articles = db.query(Article).all()
     updated_count = 0

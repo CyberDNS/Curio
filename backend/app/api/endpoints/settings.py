@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List, Optional
+
+from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.core.auth import get_current_user, get_current_user_optional
 from app.models.settings import UserSettings
 from app.models.user import User
+from app.schemas.settings import UserSettings as SettingsSchema
 from app.schemas.settings import (
-    UserSettings as SettingsSchema,
     UserSettingsCreate,
     UserSettingsUpdate,
 )
@@ -14,7 +14,7 @@ from app.schemas.settings import (
 router = APIRouter()
 
 
-@router.get("/", response_model=List[SettingsSchema])
+@router.get("/", response_model=list[SettingsSchema])
 def get_all_settings(
     db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):

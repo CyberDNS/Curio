@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSetting, createOrUpdateSetting } from "../../services/api";
 import { Save } from "lucide-react";
 
 export default function LLMSettings() {
   const queryClient = useQueryClient();
-  const [prompt, setPrompt] = useState("");
+  const [draft, setDraft] = useState<string | null>(null); // null = not edited
 
   const { data: promptSetting } = useQuery({
     queryKey: ["settings", "llm_selection_prompt"],
@@ -13,11 +13,7 @@ export default function LLMSettings() {
     retry: false,
   });
 
-  useEffect(() => {
-    if (promptSetting) {
-      setPrompt(promptSetting.value);
-    }
-  }, [promptSetting]);
+  const prompt = draft ?? promptSetting?.value ?? "";
 
   const saveMutation = useMutation({
     mutationFn: (value: string) =>
@@ -58,8 +54,8 @@ Please select articles that match these interests and provide concise summaries.
           </label>
           <textarea
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900 font-mono text-sm"
+            onChange={(e) => setDraft(e.target.value)}
+            className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900 font-mono text-sm"
             rows={12}
             placeholder={defaultPrompt}
           />
@@ -82,7 +78,7 @@ Please select articles that match these interests and provide concise summaries.
           {prompt && (
             <button
               type="button"
-              onClick={() => setPrompt(defaultPrompt)}
+              onClick={() => setDraft(defaultPrompt)}
               className="px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors"
             >
               Reset to Default

@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getCategories } from "../services/api";
 import PageHeader from "../components/Layout/PageHeader";

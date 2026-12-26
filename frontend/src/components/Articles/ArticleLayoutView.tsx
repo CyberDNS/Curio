@@ -41,7 +41,7 @@ export default function ArticleLayoutView({
     };
 
     const layoutArticles: LayoutArticle[] = [];
-    let remainingArticles = [...articles];
+    const remainingArticles = [...articles];
 
     // Track how many of each size we've created for better distribution
     let heroCount = 0;

@@ -5,7 +5,7 @@ import React, {
   useEffect,
   ReactNode,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 
 interface User {
   id: number;
@@ -46,7 +46,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // Function to check and load auth state from cookie
   const checkAuth = React.useCallback(async () => {
     try {
-      console.log("[Auth] Checking auth state...");
       const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
       // First try to get user info
@@ -54,39 +53,28 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         credentials: "include", // Include cookies
       });
 
-      console.log("[Auth] Initial auth check response:", response.status);
 
       // If 401, try to refresh the token first
       if (response.status === 401) {
-        console.log("[Auth] Access token expired, attempting refresh...");
         const refreshResponse = await fetch(`${API_BASE}/auth/refresh`, {
           method: "POST",
           credentials: "include",
         });
 
-        console.log("[Auth] Refresh response:", refreshResponse.status);
 
         if (refreshResponse.ok) {
           // Retry getting user info after refresh
-          console.log("[Auth] Token refreshed, retrying auth check...");
           response = await fetch(`${API_BASE}/auth/me`, {
             credentials: "include",
           });
-          console.log("[Auth] Retry auth check response:", response.status);
         }
       }
 
       if (response.ok) {
         const userData = await response.json();
-        console.log("[Auth] User authenticated:", userData.email);
         setUser(userData);
         setToken("cookie"); // Token is in HttpOnly cookie, just set a placeholder
       } else {
-        console.log(
-          "[Auth] User not authenticated (status:",
-          response.status,
-          ")"
-        );
         setUser(null);
         setToken(null);
       }
@@ -100,34 +88,33 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    // Check auth state on mount
+    // Check auth state on mount; the state is only set once the server has answered
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkAuth();
 
     // Listen for custom auth update events
-    const handleAuthUpdate = (_e: Event) => {
-      console.log("Auth update event received");
+    const handleAuthUpdate = () => {
       checkAuth();
     };
 
     // Listen for auth expired events (from API interceptor when refresh fails)
-    const handleAuthExpired = (_e: Event) => {
-      console.log("Auth expired event received - session ended");
+    const handleAuthExpired = () => {
       setUser(null);
       setToken(null);
       navigate("/login");
     };
 
-    window.addEventListener("authUpdate", handleAuthUpdate as EventListener);
-    window.addEventListener("authExpired", handleAuthExpired as EventListener);
+    window.addEventListener("authUpdate", handleAuthUpdate);
+    window.addEventListener("authExpired", handleAuthExpired);
 
     return () => {
       window.removeEventListener(
         "authUpdate",
-        handleAuthUpdate as EventListener
+        handleAuthUpdate
       );
       window.removeEventListener(
         "authExpired",
-        handleAuthExpired as EventListener
+        handleAuthExpired
       );
     };
   }, [checkAuth, navigate]);

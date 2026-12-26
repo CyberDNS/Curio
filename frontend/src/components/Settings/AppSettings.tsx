@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSetting, createOrUpdateSetting } from "../../services/api";
 import { Save, Newspaper } from "lucide-react";
 
 export default function AppSettings() {
   const queryClient = useQueryClient();
-  const [newspaperTitle, setNewspaperTitle] = useState("");
+  const [draft, setDraft] = useState<string | null>(null); // null = not edited
 
   const { data: titleSetting } = useQuery({
     queryKey: ["settings", "newspaper_title"],
@@ -13,11 +13,7 @@ export default function AppSettings() {
     retry: false,
   });
 
-  useEffect(() => {
-    if (titleSetting) {
-      setNewspaperTitle(titleSetting.value);
-    }
-  }, [titleSetting]);
+  const newspaperTitle = draft ?? titleSetting?.value ?? "";
 
   const saveMutation = useMutation({
     mutationFn: (value: string) =>
@@ -58,8 +54,8 @@ export default function AppSettings() {
               <input
                 type="text"
                 value={newspaperTitle}
-                onChange={(e) => setNewspaperTitle(e.target.value)}
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-none focus:border-newspaper-900 font-serif text-lg"
+                onChange={(e) => setDraft(e.target.value)}
+                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900 font-serif text-lg"
                 placeholder="CURIO"
               />
               <p className="text-xs text-newspaper-600 mt-2">
@@ -88,7 +84,7 @@ export default function AppSettings() {
                         className="w-12 h-12 object-contain"
                       />
                       {/* Ornament */}
-                      <div className="flex flex-col items-center flex-shrink-0">
+                      <div className="flex flex-col items-center shrink-0">
                         <div className="w-8 h-px bg-newspaper-900 mb-0.5"></div>
                         <div className="w-6 h-px bg-newspaper-900 mb-0.5"></div>
                         <div className="w-4 h-px bg-newspaper-900"></div>
@@ -108,7 +104,7 @@ export default function AppSettings() {
                     {/* Right side: Ornament and spacer */}
                     <div className="absolute right-0 top-0 flex items-center gap-2">
                       {/* Ornament */}
-                      <div className="flex flex-col items-center flex-shrink-0">
+                      <div className="flex flex-col items-center shrink-0">
                         <div className="w-8 h-px bg-newspaper-900 mb-0.5"></div>
                         <div className="w-6 h-px bg-newspaper-900 mb-0.5"></div>
                         <div className="w-4 h-px bg-newspaper-900"></div>
@@ -139,7 +135,7 @@ export default function AppSettings() {
           {newspaperTitle && (
             <button
               type="button"
-              onClick={() => setNewspaperTitle("")}
+              onClick={() => setDraft("")}
               className="px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors"
             >
               Reset to Default

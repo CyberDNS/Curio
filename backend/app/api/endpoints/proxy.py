@@ -1,11 +1,11 @@
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
-import httpx
-import logging
 import ipaddress
+import logging
 import socket
 from urllib.parse import urlparse
-from typing import Optional
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -53,7 +53,7 @@ def validate_url_safety(url: str) -> None:
     # Parse URL
     try:
         parsed = urlparse(url)
-    except Exception as e:
+    except Exception:
         logger.warning(f"Invalid URL format: {url}")
         raise HTTPException(status_code=400, detail="Invalid URL format")
 
@@ -159,7 +159,7 @@ async def proxy_image(request: Request, url: str):
                     )
                     raise HTTPException(
                         status_code=413,
-                        detail=f"Image exceeds maximum size of {MAX_IMAGE_SIZE // (1024*1024)}MB",
+                        detail=f"Image exceeds maximum size of {MAX_IMAGE_SIZE // (1024 * 1024)}MB",
                     )
 
                 # Read and validate size during streaming
@@ -172,7 +172,7 @@ async def proxy_image(request: Request, url: str):
                         )
                         raise HTTPException(
                             status_code=413,
-                            detail=f"Image exceeds maximum size of {MAX_IMAGE_SIZE // (1024*1024)}MB",
+                            detail=f"Image exceeds maximum size of {MAX_IMAGE_SIZE // (1024 * 1024)}MB",
                         )
 
                 # Return the image

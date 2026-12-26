@@ -1,6 +1,7 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Date
+from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Integer
 from sqlalchemy.orm import relationship
-from datetime import datetime
+
+from app.core.clock import utcnow
 from app.core.database import Base
 
 
@@ -22,8 +23,8 @@ class Newspaper(Base):
     structure = Column(JSON, nullable=False)
 
     # Metadata
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
     user = relationship("User", back_populates="newspapers")

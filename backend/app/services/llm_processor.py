@@ -1,22 +1,23 @@
-from typing import List, Dict, Optional
+import asyncio
+import json
+import logging
+import re
+from datetime import timedelta
+
 from sqlalchemy.orm import Session
-from datetime import datetime, timedelta
+
+from app.core.clock import utcnow
+from app.core.config import settings
 from app.models.article import Article
 from app.models.category import Category
 from app.models.settings import UserSettings
-from app.core.config import settings
-from app.services.duplicate_detector import DuplicateDetector
 from app.services.downvote_handler import DownvoteHandler
+from app.services.duplicate_detector import DuplicateDetector
 from app.services.llm_client import create_chat_client
 from app.services.rate_limiter import (
     TokenBucketRateLimiter,
     estimate_request_tokens,
 )
-from slugify import slugify
-import logging
-import json
-import re
-import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ class LLMProcessor:
         self.semaphore = _get_shared_semaphore()
 
     async def process_articles(
-        self, article_ids: Optional[List[int]] = None, user_id: Optional[int] = None
+        self, article_ids: list[int] | None = None, user_id: int | None = None
     ) -> int:
         """
         Process articles with LLM - comprehensive analysis and categorization.
@@ -77,9 +78,9 @@ class LLMProcessor:
 
         # Get unprocessed articles from last 24 hours only (unless specific IDs requested)
         days_back = 1
-        date_threshold = datetime.utcnow() - timedelta(days=days_back)
+        date_threshold = utcnow() - timedelta(days=days_back)
 
-        query = self.db.query(Article).filter(Article.summary == None)
+        query = self.db.query(Article).filter(Article.summary.is_(None))
 
         # Only apply date filter if not processing specific article IDs
         if not article_ids:
@@ -123,7 +124,7 @@ class LLMProcessor:
         # Get existing active (non-deleted) categories with descriptions for the LLM to consider
         existing_categories = (
             self.db.query(Category)
-            .filter(Category.is_deleted == False, Category.user_id == user_id)
+            .filter(Category.is_deleted.is_(False), Category.user_id == user_id)
             .all()
         )
 
@@ -151,7 +152,7 @@ class LLMProcessor:
         self,
         article: Article,
         selection_prompt: str,
-        existing_categories: List[Category],
+        existing_categories: list[Category],
     ) -> bool:
         """
         Process a single article with rate limiting and concurrency control.
@@ -193,7 +194,7 @@ class LLMProcessor:
                 self.db.commit()
 
                 # Duplicate detection (generates embedding and checks for duplicates)
-                original = self.duplicate_detector.process_article_for_duplicates(
+                original = await self.duplicate_detector.process_article_for_duplicates(
                     article
                 )
                 if original:
@@ -223,7 +224,7 @@ class LLMProcessor:
                 self.db.rollback()
                 return False
 
-    async def _analyze_article(self, article: Article, selection_prompt: str) -> Dict:
+    async def _analyze_article(self, article: Article, selection_prompt: str) -> dict:
         """Analyze a single article with LLM."""
 
         system_prompt = """You are a news curator assistant. Your job is to:
@@ -277,8 +278,8 @@ Analyze this article and provide your assessment."""
         self,
         article: Article,
         selection_prompt: str,
-        existing_categories: List[Category],
-    ) -> Dict:
+        existing_categories: list[Category],
+    ) -> dict:
         """
         Comprehensive LLM analysis with category assignment and content enhancement.
 
@@ -301,7 +302,7 @@ Analyze this article and provide your assessment."""
                 "\n\nNo categories defined yet. Return null for category_id."
             )
 
-        system_prompt = f"""You are a news curator. Your PRIMARY job is to score articles based on how well they match the user's specific interests.
+        system_prompt = """You are a news curator. Your PRIMARY job is to score articles based on how well they match the user's specific interests.
 
 Tasks:
 1. Enhanced Title (max 80 chars, newspaper-style)
@@ -327,13 +328,13 @@ Category Assignment:
 - Return null if no good match
 
 JSON format:
-{{
+{
     "title": "headline",
     "subtitle": "tagline",
     "summary": "2-3 sentences",
     "category_id": 123,
     "relevance_score": 0.85
-}}"""
+}"""
 
         # Extract content for analysis
         content = article.content or article.description or "No content available"
@@ -426,7 +427,7 @@ Analyze and provide comprehensive JSON output."""
                 "relevance_score": 0.0,
             }
 
-    def _extract_image_urls_from_content(self, content: str) -> List[str]:
+    def _extract_image_urls_from_content(self, content: str) -> list[str]:
         """Extract image URLs from HTML/text content."""
         urls = []
 
@@ -499,7 +500,7 @@ Analyze and provide comprehensive JSON output."""
         # Truncate and add ellipsis
         return text[:max_chars] + "..."
 
-    async def regenerate_summaries(self, category_id: Optional[int] = None) -> int:
+    async def regenerate_summaries(self, category_id: int | None = None) -> int:
         """Regenerate summaries for existing articles."""
         query = self.db.query(Article)
         if category_id:

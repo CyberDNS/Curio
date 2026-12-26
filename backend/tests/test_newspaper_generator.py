@@ -1,10 +1,12 @@
 """Tests for newspaper generation logic."""
 
+from datetime import datetime, timedelta
+
 import pytest
-from datetime import datetime, timedelta, date
+
+from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.category import Category
-from app.models.newspaper import Newspaper
 from app.services.newspaper_generator import NewspaperGenerator
 
 
@@ -32,8 +34,8 @@ class TestNewspaperGenerator:
                 category_id=category.id,
                 title=f"Tech Article {i}",
                 link=f"https://example.com/tech-{i}",
-                published_date=datetime.utcnow(),
-                created_at=datetime.utcnow(),
+                published_date=utcnow(),
+                created_at=utcnow(),
                 relevance_score=0.95,
                 summary=f"Summary {i}",
                 is_read=False,
@@ -49,15 +51,15 @@ class TestNewspaperGenerator:
 
         # Verify "today" section has exactly 9 articles (max for 0.9+ score category)
         today_articles = newspaper.structure.get("today", [])
-        assert (
-            len(today_articles) == 9
-        ), f"Expected 9 articles in today, got {len(today_articles)}"
+        assert len(today_articles) == 9, (
+            f"Expected 9 articles in today, got {len(today_articles)}"
+        )
 
         # Remaining 6 should be in category section
         tech_section = newspaper.structure.get("categories", {}).get("technology", [])
-        assert (
-            len(tech_section) == 6
-        ), f"Expected 6 articles in tech section, got {len(tech_section)}"
+        assert len(tech_section) == 6, (
+            f"Expected 6 articles in tech section, got {len(tech_section)}"
+        )
 
     @pytest.mark.asyncio
     async def test_total_today_articles_respects_quality_limits(
@@ -85,8 +87,8 @@ class TestNewspaperGenerator:
                     category_id=cat_high.id,
                     title=f"High {i}",
                     link=f"https://example.com/high-{i}",
-                    published_date=datetime.utcnow(),
-                    created_at=datetime.utcnow(),
+                    published_date=utcnow(),
+                    created_at=utcnow(),
                     relevance_score=0.95,
                     summary=f"Summary {i}",
                     is_read=False,
@@ -102,8 +104,8 @@ class TestNewspaperGenerator:
                     category_id=cat_med.id,
                     title=f"Med {i}",
                     link=f"https://example.com/med-{i}",
-                    published_date=datetime.utcnow(),
-                    created_at=datetime.utcnow(),
+                    published_date=utcnow(),
+                    created_at=utcnow(),
                     relevance_score=0.75,
                     summary=f"Summary {i}",
                     is_read=False,
@@ -119,8 +121,8 @@ class TestNewspaperGenerator:
                     category_id=cat_low.id,
                     title=f"Low {i}",
                     link=f"https://example.com/low-{i}",
-                    published_date=datetime.utcnow(),
-                    created_at=datetime.utcnow(),
+                    published_date=utcnow(),
+                    created_at=utcnow(),
                     relevance_score=0.65,
                     summary=f"Summary {i}",
                     is_read=False,
@@ -136,9 +138,9 @@ class TestNewspaperGenerator:
         today_articles = newspaper.structure.get("today", [])
 
         # Should have 9 + 4 + 3 = 16 total articles
-        assert (
-            len(today_articles) == 16
-        ), f"Expected 16 total in today, got {len(today_articles)}"
+        assert len(today_articles) == 16, (
+            f"Expected 16 total in today, got {len(today_articles)}"
+        )
 
     @pytest.mark.asyncio
     async def test_article_not_duplicated_in_today_and_category(
@@ -159,8 +161,8 @@ class TestNewspaperGenerator:
                     category_id=category.id,
                     title=f"Article {i}",
                     link=f"https://example.com/{i}",
-                    published_date=datetime.utcnow(),
-                    created_at=datetime.utcnow(),
+                    published_date=utcnow(),
+                    created_at=utcnow(),
                     relevance_score=0.95,
                     summary=f"Summary {i}",
                     is_read=False,
@@ -177,9 +179,9 @@ class TestNewspaperGenerator:
 
         # No overlap
         overlap = today_ids & tech_ids
-        assert (
-            len(overlap) == 0
-        ), f"Found {len(overlap)} articles in both today and category section"
+        assert len(overlap) == 0, (
+            f"Found {len(overlap)} articles in both today and category section"
+        )
 
     @pytest.mark.asyncio
     async def test_article_in_todays_edition_can_move_sections(
@@ -199,8 +201,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Existing Article",
             link="https://example.com/existing",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.70,  # Lower score - might move to category section
             summary="Summary",
             is_read=False,
@@ -215,8 +217,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="New Article",
             link="https://example.com/new",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.95,  # Higher score - should go to today section
             summary="Summary",
             is_read=False,
@@ -234,12 +236,12 @@ class TestNewspaperGenerator:
             all_article_ids.extend(cat_ids)
 
         # Both articles should be in the newspaper (somewhere)
-        assert (
-            len(all_article_ids) == 2
-        ), f"Expected 2 articles total, got {len(all_article_ids)}"
-        assert (
-            existing_article.id in all_article_ids
-        ), "Existing article should still be in newspaper"
+        assert len(all_article_ids) == 2, (
+            f"Expected 2 articles total, got {len(all_article_ids)}"
+        )
+        assert existing_article.id in all_article_ids, (
+            "Existing article should still be in newspaper"
+        )
         assert new_article.id in all_article_ids, "New article should be in newspaper"
 
     @pytest.mark.asyncio
@@ -261,8 +263,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Old Article",
             link="https://example.com/old",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.95,
             summary="Summary",
             is_read=True,  # User read it
@@ -281,9 +283,9 @@ class TestNewspaperGenerator:
             all_article_ids.extend(cat_ids)
 
         # Old read article should not appear
-        assert (
-            article.id not in all_article_ids
-        ), "Read article from previous edition should be excluded"
+        assert article.id not in all_article_ids, (
+            "Read article from previous edition should be excluded"
+        )
 
     @pytest.mark.asyncio
     async def test_unread_article_from_previous_edition_included(
@@ -304,8 +306,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Unread Article",
             link="https://example.com/unread",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.95,
             summary="Summary",
             is_read=False,  # Still unread
@@ -324,9 +326,9 @@ class TestNewspaperGenerator:
             all_article_ids.extend(cat_ids)
 
         # Unread article should appear again
-        assert (
-            article.id in all_article_ids
-        ), "Unread article from previous edition should be included"
+        assert article.id in all_article_ids, (
+            "Unread article from previous edition should be included"
+        )
 
     @pytest.mark.asyncio
     async def test_articles_outside_24h_window_excluded(self, db_session, test_user):
@@ -343,8 +345,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Old Article",
             link="https://example.com/old",
-            published_date=datetime.utcnow() - timedelta(hours=25),
-            created_at=datetime.utcnow() - timedelta(hours=25),
+            published_date=utcnow() - timedelta(hours=25),
+            created_at=utcnow() - timedelta(hours=25),
             relevance_score=0.95,
             summary="Summary",
             is_read=False,
@@ -358,8 +360,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Recent Article",
             link="https://example.com/recent",
-            published_date=datetime.utcnow() - timedelta(hours=2),
-            created_at=datetime.utcnow() - timedelta(hours=2),
+            published_date=utcnow() - timedelta(hours=2),
+            created_at=utcnow() - timedelta(hours=2),
             relevance_score=0.95,
             summary="Summary",
             is_read=False,
@@ -378,9 +380,9 @@ class TestNewspaperGenerator:
 
         # Only recent article should appear
         assert recent_article.id in all_article_ids, "Recent article should be included"
-        assert (
-            old_article.id not in all_article_ids
-        ), "Article older than 24h should be excluded"
+        assert old_article.id not in all_article_ids, (
+            "Article older than 24h should be excluded"
+        )
 
     @pytest.mark.asyncio
     async def test_articles_never_removed_from_edition(self, db_session, test_user):
@@ -401,8 +403,8 @@ class TestNewspaperGenerator:
                 category_id=category.id,
                 title=f"Existing {i}",
                 link=f"https://example.com/existing-{i}",
-                published_date=datetime.utcnow() - timedelta(hours=3),
-                created_at=datetime.utcnow() - timedelta(hours=3),
+                published_date=utcnow() - timedelta(hours=3),
+                created_at=utcnow() - timedelta(hours=3),
                 relevance_score=0.70,
                 summary=f"Summary {i}",
                 is_read=False,
@@ -428,8 +430,8 @@ class TestNewspaperGenerator:
                 category_id=category.id,
                 title=f"New {i}",
                 link=f"https://example.com/new-{i}",
-                published_date=datetime.utcnow(),
-                created_at=datetime.utcnow(),
+                published_date=utcnow(),
+                created_at=utcnow(),
                 relevance_score=0.95,
                 summary=f"Summary {i}",
                 is_read=False,
@@ -446,9 +448,9 @@ class TestNewspaperGenerator:
             final_ids.update(cat_ids)
 
         # All initial articles must still be present
-        assert initial_ids.issubset(
-            final_ids
-        ), "Existing articles were removed - this should never happen!"
+        assert initial_ids.issubset(final_ids), (
+            "Existing articles were removed - this should never happen!"
+        )
         assert len(final_ids) > len(initial_ids), "New articles should have been added"
 
     @pytest.mark.asyncio
@@ -469,8 +471,8 @@ class TestNewspaperGenerator:
             category_id=cat1.id,
             title="In Today",
             link="https://example.com/today",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.65,
             summary="Summary",
             is_read=False,
@@ -487,8 +489,8 @@ class TestNewspaperGenerator:
                     category_id=cat1.id,
                     title=f"High Score {i}",
                     link=f"https://example.com/high-{i}",
-                    published_date=datetime.utcnow(),
-                    created_at=datetime.utcnow(),
+                    published_date=utcnow(),
+                    created_at=utcnow(),
                     relevance_score=0.95,
                     summary=f"Summary {i}",
                     is_read=False,
@@ -505,16 +507,16 @@ class TestNewspaperGenerator:
         tech_ids = set(newspaper.structure.get("categories", {}).get("tech", []))
 
         # Article must be in one section or the other
-        assert article_in_today.id in (
-            today_ids | tech_ids
-        ), "Article must still be in newspaper"
+        assert article_in_today.id in (today_ids | tech_ids), (
+            "Article must still be in newspaper"
+        )
 
         # It's acceptable for it to stay in today or move to category
         # The key is it's not removed
         if article_in_today.id in tech_ids:
-            assert (
-                article_in_today.id not in today_ids
-            ), "Article should not be in both sections"
+            assert article_in_today.id not in today_ids, (
+                "Article should not be in both sections"
+            )
 
     @pytest.mark.asyncio
     async def test_score_below_threshold_preserved_if_already_in_edition(
@@ -535,8 +537,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Low Score",
             link="https://example.com/low",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.40,  # Below threshold
             summary="Summary",
             is_read=False,
@@ -555,9 +557,9 @@ class TestNewspaperGenerator:
             all_ids.update(cat_ids)
 
         # Low-scoring article should be preserved
-        assert (
-            low_score_article.id in all_ids
-        ), "Article with score < 0.6 should be kept if already in edition"
+        assert low_score_article.id in all_ids, (
+            "Article with score < 0.6 should be kept if already in edition"
+        )
 
     @pytest.mark.asyncio
     async def test_reading_article_excludes_from_future_editions(
@@ -578,8 +580,8 @@ class TestNewspaperGenerator:
             category_id=category.id,
             title="Read Article",
             link="https://example.com/read",
-            published_date=datetime.utcnow(),
-            created_at=datetime.utcnow(),
+            published_date=utcnow(),
+            created_at=utcnow(),
             relevance_score=0.95,
             summary="Summary",
             is_read=True,  # User read it
@@ -598,9 +600,9 @@ class TestNewspaperGenerator:
             all_ids.update(cat_ids)
 
         # Read article should not appear in today's edition
-        assert (
-            read_article.id not in all_ids
-        ), "Read article from previous edition should not appear in new editions"
+        assert read_article.id not in all_ids, (
+            "Read article from previous edition should not appear in new editions"
+        )
 
     @pytest.mark.asyncio
     async def test_per_category_limit_scaling_by_quality(self, db_session, test_user):
@@ -612,7 +614,7 @@ class TestNewspaperGenerator:
             ("acceptable", 0.65, 3),  # 0.6-0.7: max 3 articles
         ]
 
-        for slug, score, expected_max in categories_config:
+        for slug, score, _ in categories_config:
             cat = Category(
                 user_id=test_user.id,
                 name=slug.title(),
@@ -630,8 +632,8 @@ class TestNewspaperGenerator:
                         category_id=cat.id,
                         title=f"{slug} {i}",
                         link=f"https://example.com/{slug}-{i}",
-                        published_date=datetime.utcnow(),
-                        created_at=datetime.utcnow(),
+                        published_date=utcnow(),
+                        created_at=utcnow(),
                         relevance_score=score,
                         summary=f"Summary {i}",
                         is_read=False,
@@ -658,9 +660,9 @@ class TestNewspaperGenerator:
         for cat in categories:
             count = by_category.get(cat.id, 0)
             # Find expected max for this category
-            for slug, score, expected_max in categories_config:
+            for slug, _, expected_max in categories_config:
                 if cat.slug == slug:
-                    assert (
-                        count <= expected_max
-                    ), f"Category {cat.slug} has {count} articles, expected max {expected_max}"
+                    assert count <= expected_max, (
+                        f"Category {cat.slug} has {count} articles, expected max {expected_max}"
+                    )
                     break

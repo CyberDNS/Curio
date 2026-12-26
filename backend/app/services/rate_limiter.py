@@ -1,11 +1,10 @@
 """Token-based rate limiter for LLM API calls."""
 
 import asyncio
-import time
-import tiktoken
-from typing import Optional
-from app.core.config import settings
 import logging
+import time
+
+import tiktoken
 
 logger = logging.getLogger(__name__)
 

@@ -31,12 +31,12 @@ See [README.md](README.md#development) for manual setup instructions.
 
 - Follow PEP 8
 - Use type hints
-- Format with Black: `black .`
-- Lint with pylint: `pylint app/`
+- Format: `uv run ruff format .`
+- Lint: `uv run ruff check .`
 
 ### TypeScript/React (Frontend)
 
-- Follow ESLint rules
+- Lint: `npm run lint`
 - Use functional components with hooks
 - Format with Prettier
 - Use TypeScript for all new code
@@ -47,13 +47,15 @@ See [README.md](README.md#development) for manual setup instructions.
 
 ```bash
 cd backend
-pytest
+uv sync
+uv run pytest
 ```
 
 ### Frontend Tests
 
 ```bash
 cd frontend
+npm ci
 npm test
 ```
 

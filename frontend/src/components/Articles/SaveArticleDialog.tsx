@@ -78,7 +78,7 @@ export default function SaveArticleDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between p-6 border-b border-gray-200">
@@ -136,7 +136,7 @@ export default function SaveArticleDialog({
                       ? "Type a tag and press Enter..."
                       : ""
                   }
-                  className="flex-1 min-w-[120px] outline-none text-sm"
+                  className="flex-1 min-w-[120px] outline-hidden text-sm"
                 />
               </div>
 

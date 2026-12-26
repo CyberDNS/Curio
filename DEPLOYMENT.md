@@ -167,8 +167,8 @@ docker-compose up -d
 
 ### Requirements
 
-- Python 3.12+
-- Node.js 20+
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.14 itself)
+- Node.js 24+
 - PostgreSQL 16+
 
 ### Backend Setup
@@ -176,12 +176,8 @@ docker-compose up -d
 ```bash
 cd backend
 
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+# Install Python and the dependencies
+uv sync --no-dev
 
 # Set environment variables
 export POSTGRES_USER="curio"
@@ -193,10 +189,10 @@ export OPENAI_API_KEY="sk-your-key"
 export SECRET_KEY="your-secret"
 
 # Run migrations
-alembic upgrade head
+uv run --no-dev alembic upgrade head
 
 # Start server
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 ### Frontend Setup
@@ -205,7 +201,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 cd frontend
 
 # Install dependencies
-npm install
+npm ci
 
 # Build for production
 npm run build
@@ -221,7 +217,7 @@ npx serve -s dist -l 3000
 npm install -g pm2
 
 # Start backend
-pm2 start "uvicorn app.main:app --host 0.0.0.0 --port 8000" --name curio-backend
+pm2 start "uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port 8000" --name curio-backend
 
 # Start frontend
 pm2 start "npx serve -s dist -l 3000" --name curio-frontend

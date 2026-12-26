@@ -1,17 +1,15 @@
-from typing import List, Dict, Optional
+import logging
+from datetime import date, datetime, timedelta
+
 from sqlalchemy.orm import Session
-from datetime import datetime, date, timedelta
+
+from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User
-import logging
 
 logger = logging.getLogger(__name__)
-
-# Minimum relevance score for articles to appear in newspapers
-# Articles below this threshold are considered too low quality
-MIN_NEWSPAPER_SCORE = 0.6
 
 # Minimum relevance score for articles to appear in newspapers
 # Articles below this threshold are considered too low quality
@@ -33,9 +31,9 @@ class NewspaperGenerator:
     def __init__(self, db: Session):
         self.db = db
 
-    async def generate_newspapers_for_all_users(self) -> Dict[str, int]:
+    async def generate_newspapers_for_all_users(self) -> dict[str, int]:
         """Generate newspapers for all active users."""
-        users = self.db.query(User).filter(User.is_active == True).all()
+        users = self.db.query(User).filter(User.is_active.is_(True)).all()
 
         results = {"total_users": len(users), "successful": 0, "failed": 0}
 
@@ -53,7 +51,7 @@ class NewspaperGenerator:
         return results
 
     async def generate_newspaper_for_user(
-        self, user_id: int, target_date: Optional[date] = None
+        self, user_id: int, target_date: date | None = None
     ) -> Newspaper:
         """
         Generate or update newspaper for a specific user and date.
@@ -113,7 +111,7 @@ class NewspaperGenerator:
         # Get user's active (non-deleted) categories (ordered by display_order)
         categories = (
             self.db.query(Category)
-            .filter(Category.user_id == user_id, Category.is_deleted == False)
+            .filter(Category.user_id == user_id, Category.is_deleted.is_(False))
             .order_by(Category.display_order)
             .all()
         )
@@ -133,11 +131,11 @@ class NewspaperGenerator:
 
     def _curate_articles_rule_based(
         self,
-        categories: List[Category],
-        existing_newspaper: Optional[Newspaper] = None,
-        target_date: Optional[date] = None,
+        categories: list[Category],
+        existing_newspaper: Newspaper | None = None,
+        target_date: date | None = None,
         existing_article_ids: set = None,
-    ) -> Dict:
+    ) -> dict:
         """
         Rule-based curation algorithm.
 
@@ -175,14 +173,14 @@ class NewspaperGenerator:
             return structure
 
         # STEP 1: Fetch ALL eligible articles from last 24 hours
-        date_threshold = datetime.utcnow() - timedelta(hours=24)
+        date_threshold = utcnow() - timedelta(hours=24)
 
         # Fetch articles from last 24 hours
         recent_articles = (
             self.db.query(Article)
             .filter(
                 Article.user_id == user_id,
-                Article.is_duplicate == False,
+                Article.is_duplicate.is_(False),
                 Article.created_at >= date_threshold,
                 Article.summary.isnot(None),  # Must be processed
             )
@@ -272,19 +270,16 @@ class NewspaperGenerator:
         for cat_id in articles_by_category:
             articles_by_category[cat_id] = sorted(
                 articles_by_category[cat_id],
-                key=lambda a: (a.adjusted_relevance_score or a.relevance_score or 0.0),
+                key=lambda a: a.adjusted_relevance_score or a.relevance_score or 0.0,
                 reverse=True,
             )
 
         # Sort uncategorized articles by score
         articles_uncategorized = sorted(
             articles_uncategorized,
-            key=lambda a: (a.adjusted_relevance_score or a.relevance_score or 0.0),
+            key=lambda a: a.adjusted_relevance_score or a.relevance_score or 0.0,
             reverse=True,
         )
-
-        # Create category slug lookup
-        cat_id_to_slug = {cat.id: cat.slug for cat in categories}
 
         # STEP 4: Select articles for Today section based on quality tiers
         today_articles = []
@@ -385,7 +380,7 @@ class NewspaperGenerator:
         return structure
 
     def _create_or_update_newspaper(
-        self, user_id: int, target_date: date, structure: Dict
+        self, user_id: int, target_date: date, structure: dict
     ) -> Newspaper:
         """Create or update newspaper for the given date."""
 
@@ -431,7 +426,7 @@ class NewspaperGenerator:
         if existing:
             # Update existing newspaper
             existing.structure = structure
-            existing.updated_at = datetime.utcnow()
+            existing.updated_at = utcnow()
             self.db.commit()
             self.db.refresh(existing)
             logger.info(f"Updated newspaper for user {user_id}, date {target_date}")

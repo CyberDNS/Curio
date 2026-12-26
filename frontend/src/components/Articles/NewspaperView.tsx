@@ -74,7 +74,7 @@ export default function NewspaperView({
       {/* Fallback warning (homepage only) */}
       {showingFallback && (
         <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+          <AlertCircle className="w-5 h-5 text-yellow-600 shrink-0 mt-0.5" />
           <div className="text-sm text-yellow-800">
             <p className="font-semibold mb-1">No newspaper edition yet</p>
             <p>
@@ -88,7 +88,7 @@ export default function NewspaperView({
       {/* No newspaper warning (category pages) */}
       {!showingFallback && !newspaper && (
         <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+          <AlertCircle className="w-5 h-5 text-yellow-600 shrink-0 mt-0.5" />
           <div className="text-sm text-yellow-800">
             <p className="font-semibold mb-1">No newspaper edition yet</p>
             <p>

@@ -41,28 +41,28 @@ backend/tests/
 ```bash
 # Run all tests
 cd backend
-pytest
+uv run pytest
 
 # Run with coverage
-pytest --cov=app --cov-report=html
+uv run pytest --cov=app --cov-report=html
 
 # Run specific test file
-pytest tests/test_auth.py
+uv run pytest tests/test_auth.py
 
 # Run specific test
-pytest tests/test_auth.py::TestAuthentication::test_create_access_token
+uv run pytest tests/test_auth.py::TestAuthentication::test_create_access_token
 
 # Run only unit tests
-pytest -m unit
+uv run pytest -m unit
 
 # Run only integration tests
-pytest -m integration
+uv run pytest -m integration
 
 # Run with verbose output
-pytest -v
+uv run pytest -v
 
 # Run and show print statements
-pytest -s
+uv run pytest -s
 ```
 
 ### Test Fixtures
@@ -84,7 +84,7 @@ After running tests with coverage, view the HTML report:
 
 ```bash
 cd backend
-pytest --cov=app --cov-report=html
+uv run pytest --cov=app --cov-report=html
 open htmlcov/index.html
 ```
 
@@ -98,7 +98,6 @@ The frontend uses Vitest with React Testing Library:
 - `@testing-library/react` - React component testing
 - `@testing-library/jest-dom` - DOM matchers
 - `@testing-library/user-event` - User interaction simulation
-- `msw` - API mocking
 
 ### Test Structure
 
@@ -107,7 +106,6 @@ frontend/src/
 ├── test/
 │   ├── setup.ts           # Test environment setup
 │   ├── mockData.ts        # Mock data for tests
-│   └── handlers.ts        # MSW API handlers
 └── __tests__/
     ├── hooks/
     │   ├── useArticleActions.test.tsx
@@ -124,7 +122,7 @@ cd frontend
 npm test
 
 # Run with UI
-npm run test:ui
+npm test -- --watch
 
 # Run with coverage
 npm run test:coverage
@@ -174,7 +172,7 @@ Run integration tests specifically:
 
 ```bash
 cd backend
-pytest -m integration
+uv run pytest -m integration
 ```
 
 ## Continuous Integration
@@ -191,10 +189,11 @@ The CI pipeline:
 
 1. Sets up Python and Node.js environments
 2. Installs dependencies
-3. Runs backend tests with PostgreSQL
-4. Runs frontend tests
-5. Uploads coverage reports to Codecov
-6. Runs linting checks
+3. Runs the linters
+4. Runs the backend and frontend tests
+5. Runs the database migrations on PostgreSQL
+6. Type-checks and builds the frontend
+7. Builds the Docker images (pull requests; version tags also publish them)
 
 ### Local CI Simulation
 
@@ -203,7 +202,7 @@ Run tests like CI does:
 ```bash
 # Backend
 cd backend
-pytest --cov=app --cov-report=xml
+uv run pytest --cov=app --cov-report=xml
 
 # Frontend
 cd frontend
@@ -244,7 +243,7 @@ make clean-test
 ### Frontend
 
 1. Use React Testing Library's user-centric queries
-2. Mock API calls with MSW
+2. Mock the API functions with `vi.mock`
 3. Test user interactions, not implementation details
 4. Use `waitFor` for async operations
 5. Keep tests isolated and independent
@@ -264,11 +263,8 @@ make clean-test
 **Database connection errors:**
 
 ```bash
-# Make sure PostgreSQL is running (for integration tests)
-docker-compose up -d postgres
-
-# Or use SQLite (default for unit tests)
-pytest  # Uses in-memory SQLite by default
+# The tests use in-memory SQLite and need no PostgreSQL
+uv run pytest
 ```
 
 **Import errors:**
@@ -276,7 +272,7 @@ pytest  # Uses in-memory SQLite by default
 ```bash
 # Install test dependencies
 cd backend
-pip install -r requirements.txt
+uv sync
 ```
 
 ### Frontend Tests Failing
@@ -286,13 +282,13 @@ pip install -r requirements.txt
 ```bash
 # Install dependencies
 cd frontend
-npm install
+npm ci
 ```
 
 **Timeout errors:**
 
 ```bash
-# Increase timeout in vitest.config.ts
+# Increase timeout in vite.config.ts
 test: {
   testTimeout: 10000
 }
@@ -309,7 +305,7 @@ View current coverage:
 ```bash
 # Backend
 cd backend
-pytest --cov=app --cov-report=term-missing
+uv run pytest --cov=app --cov-report=term-missing
 
 # Frontend
 cd frontend
@@ -321,4 +317,3 @@ npm run test:coverage
 - [pytest documentation](https://docs.pytest.org/)
 - [React Testing Library](https://testing-library.com/react)
 - [Vitest documentation](https://vitest.dev/)
-- [MSW (Mock Service Worker)](https://mswjs.io/)

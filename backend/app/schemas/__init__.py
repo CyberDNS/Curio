@@ -1,12 +1,11 @@
-from app.schemas.feed import Feed, FeedCreate, FeedUpdate
 from app.schemas.article import Article, ArticleCreate, ArticleUpdate
 from app.schemas.category import Category, CategoryCreate, CategoryUpdate
-from app.schemas.settings import UserSettings, UserSettingsCreate, UserSettingsUpdate
+from app.schemas.feed import Feed, FeedCreate, FeedUpdate
 from app.schemas.newspaper import (
     Newspaper,
     NewspaperCreate,
-    NewspaperUpdate,
     NewspaperStructure,
+    NewspaperUpdate,
 )
 from app.schemas.saved_article import (
     SavedArticle,
@@ -16,6 +15,7 @@ from app.schemas.saved_article import (
     Tag,
     TagCreate,
 )
+from app.schemas.settings import UserSettings, UserSettingsCreate, UserSettingsUpdate
 
 __all__ = [
     "Feed",

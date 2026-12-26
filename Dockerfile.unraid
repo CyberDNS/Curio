@@ -1,30 +1,32 @@
-# Multi-stage build for Unraid deployment
+# All-in-one image for Unraid: nginx with the frontend and the backend in one container
 # Stage 1: Build frontend
-FROM node:20-alpine as frontend-build
+FROM node:24-alpine AS frontend-build
 
 WORKDIR /app/frontend
-COPY frontend/package*.json ./
-RUN npm install
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Build backend with frontend
-FROM python:3.12-slim
+# Stage 2: Backend with the built frontend
+FROM python:3.14-slim
 
-WORKDIR /app
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
+# libmagic is used to check the type of downloaded images
+RUN apt-get update && apt-get install -y --no-install-recommends \
     nginx \
     supervisor \
     libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy backend requirements and install
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+ENV PATH="/app/.venv/bin:$PATH"
+
+# Install the backend's dependencies first for better caching
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-dev --no-cache
 
 # Copy backend code
 COPY backend/ ./
@@ -34,8 +36,7 @@ COPY --from=frontend-build /app/frontend/dist /app/frontend-dist
 
 # Configure nginx for single container
 COPY nginx-unraid.conf /etc/nginx/sites-available/default
-RUN rm -f /etc/nginx/sites-enabled/default && \
-    ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
+RUN ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
 
 # Create media and log directories
 RUN mkdir -p /app/media && chmod 777 /app/media && \

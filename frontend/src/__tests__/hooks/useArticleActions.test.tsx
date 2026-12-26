@@ -1,12 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useArticleActions } from "../../hooks/useArticleActions";
+import type { Article } from "../../types";
 import { mockArticle } from "../../test/mockData";
 
 // Create a test component that uses the hook
-function TestComponent({ article }: { article: any }) {
+function TestComponent({ article }: { article: Article }) {
   const { handleClick, handleReprocess, markReadMutation } =
     useArticleActions();
 

@@ -1,18 +1,19 @@
+import hashlib
+import logging
+import os
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+
 import feedparser
 import httpx
-from datetime import datetime
-from typing import List, Dict, Optional
-from sqlalchemy.orm import Session
-from app.models.feed import Feed
-from app.models.article import Article
-from app.models.category import Category
-from bs4 import BeautifulSoup
-import logging
-import re
-import hashlib
-import os
-from pathlib import Path
 import magic
+from bs4 import BeautifulSoup
+from sqlalchemy.orm import Session
+
+from app.core.clock import utcnow
+from app.models.article import Article
+from app.models.feed import Feed
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ class RSSFetcher:
     def __init__(self, db: Session):
         self.db = db
 
-    async def fetch_feed(self, feed: Feed, days_back: int = None) -> List[Dict]:
+    async def fetch_feed(self, feed: Feed, days_back: int = None) -> list[dict]:
         """Fetch and parse a single RSS feed."""
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -35,19 +36,19 @@ class RSSFetcher:
                 feed.title = parsed.feed.title
             if parsed.feed.get("description"):
                 feed.description = parsed.feed.description
-            feed.last_fetched = datetime.utcnow()
+            feed.last_fetched = utcnow()
 
             # Calculate cutoff date if days_back is specified
             cutoff_date = None
             if days_back is not None:
-                from datetime import timedelta, timezone
+                from datetime import timedelta
 
-                cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_back)
+                cutoff_date = datetime.now(UTC) - timedelta(days=days_back)
 
             articles = []
             for entry in parsed.entries:
                 published_date = self._parse_date(
-                    entry.get("published", entry.get("updated"))
+                    entry.get("published") or entry.get("updated")
                 )
 
                 # Skip articles older than cutoff_date if specified
@@ -55,9 +56,7 @@ class RSSFetcher:
                 if cutoff_date and published_date:
                     # Ensure both datetimes are timezone-aware for comparison
                     if published_date.tzinfo is None:
-                        from datetime import timezone
-
-                        published_date = published_date.replace(tzinfo=timezone.utc)
+                        published_date = published_date.replace(tzinfo=UTC)
                     if published_date < cutoff_date:
                         continue
 
@@ -146,7 +145,7 @@ class RSSFetcher:
 
     async def fetch_all_feeds(self, days_back: int = None) -> int:
         """Fetch all active feeds and store articles."""
-        feeds = self.db.query(Feed).filter(Feed.is_active == True).all()
+        feeds = self.db.query(Feed).filter(Feed.is_active.is_(True)).all()
         total_articles = 0
 
         # Create HTTP client for downloading images
@@ -205,7 +204,7 @@ class RSSFetcher:
         logger.info(f"Fetched total of {total_articles} new articles")
         return total_articles
 
-    def _parse_date(self, date_string: Optional[str]) -> Optional[datetime]:
+    def _parse_date(self, date_string: str | None) -> datetime | None:
         """Parse various date formats from RSS feeds."""
         if not date_string:
             return None
@@ -214,14 +213,14 @@ class RSSFetcher:
             from email.utils import parsedate_to_datetime
 
             return parsedate_to_datetime(date_string)
-        except:
+        except (TypeError, ValueError):
             try:
                 return datetime.fromisoformat(date_string.replace("Z", "+00:00"))
-            except:
+            except ValueError:
                 logger.warning(f"Could not parse date: {date_string}")
                 return None
 
-    def _extract_images(self, entry: Dict) -> List[str]:
+    def _extract_images(self, entry: dict) -> list[str]:
         """Extract all image URLs from an RSS feed entry."""
         images = []
 
@@ -311,7 +310,7 @@ class RSSFetcher:
 
     async def _download_image(
         self, image_url: str, client: httpx.AsyncClient
-    ) -> Optional[str]:
+    ) -> str | None:
         """Download an image with security validation and save it locally.
 
         Security features:
@@ -350,17 +349,16 @@ class RSSFetcher:
                 # by checking if a metadata file exists with the original URL
                 metadata_file = filepath.with_suffix(filepath.suffix + ".meta")
                 if metadata_file.exists():
-                    with open(metadata_file, "r") as f:
-                        stored_url = f.read().strip()
-                        if stored_url != image_url:
-                            # Hash collision detected! Add timestamp suffix to make unique
-                            logger.warning(f"Hash collision detected for {image_url}")
-                            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-                            filename = f"{url_hash}_{timestamp}{ext}"
-                            filepath = images_dir / filename
-                        else:
-                            # Same URL, return cached version
-                            return f"/media/images/{filename}"
+                    stored_url = metadata_file.read_text().strip()
+                    if stored_url != image_url:
+                        # Hash collision detected! Add timestamp suffix to make unique
+                        logger.warning(f"Hash collision detected for {image_url}")
+                        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                        filename = f"{url_hash}_{timestamp}{ext}"
+                        filepath = images_dir / filename
+                    else:
+                        # Same URL, return cached version
+                        return f"/media/images/{filename}"
                 else:
                     # No metadata file, assume it's the correct file (legacy)
                     return f"/media/images/{filename}"
@@ -415,14 +413,12 @@ class RSSFetcher:
                 return None
 
             # Save the image
-            with open(filepath, "wb") as f:
-                f.write(content)
+            filepath.write_bytes(content)
 
             # Save metadata file for collision detection
             # This stores the original URL to verify the hash corresponds to the correct source
             metadata_file = filepath.with_suffix(filepath.suffix + ".meta")
-            with open(metadata_file, "w") as f:
-                f.write(image_url)
+            metadata_file.write_text(image_url)
 
             logger.debug(
                 f"Downloaded and validated image: {filename} ({len(content)} bytes, type: {mime_type})"

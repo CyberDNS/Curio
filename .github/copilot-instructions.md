@@ -31,14 +31,14 @@ articles = db.query(Article).filter(Article.user_id == current_user.id).all()
 
 ## Testing
 
-**Backend**: `pytest -v` (use fixtures: `db_session`, `authenticated_client`, `mock_openai_response`)
-**Frontend**: `npm test` (MSW handlers in `frontend/src/test/handlers.ts`)
+**Backend**: `uv run pytest` (use fixtures: `db_session`, `authenticated_client`, `mock_openai_response`)
+**Frontend**: `npm test` (mock data in `frontend/src/test/mockData.ts`)
 
 ## Common Tasks
 
 **Add Endpoint**: Create in `api/endpoints/` → Add `@limiter.limit("30/minute")` → Add auth → Filter by `user_id` → Register in `main.py`
 
-**Migration**: `cd backend && alembic revision --autogenerate -m "desc" && alembic upgrade head`
+**Migration**: `cd backend && uv run alembic revision --autogenerate -m "desc" && uv run alembic upgrade head`
 
 **Trigger Jobs**: `POST /api/actions/run-full-update`
 

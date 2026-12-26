@@ -1,6 +1,7 @@
 """Tests for categories API endpoints."""
 
 import pytest
+
 from app.models.category import Category
 
 
@@ -189,8 +190,8 @@ class TestFeedsAPI:
 
     def test_delete_feed(self, authenticated_client, test_feed, db_session):
         """Test deleting a feed - articles should remain but feed should be deleted."""
-        from app.models.feed import Feed
         from app.models.article import Article
+        from app.models.feed import Feed
 
         # Create some articles for the feed
         article1 = Article(
@@ -233,17 +234,17 @@ class TestFeedsAPI:
 
         assert remaining_article1 is not None, "Article 1 should not be deleted"
         assert remaining_article2 is not None, "Article 2 should not be deleted"
-        assert (
-            remaining_article1.feed_id is None
-        ), "Article 1 feed_id should be set to None"
-        assert (
-            remaining_article2.feed_id is None
-        ), "Article 2 feed_id should be set to None"
+        assert remaining_article1.feed_id is None, (
+            "Article 1 feed_id should be set to None"
+        )
+        assert remaining_article2.feed_id is None, (
+            "Article 2 feed_id should be set to None"
+        )
 
         # Verify feed_source_title shows "Nonexistent feed"
-        assert (
-            remaining_article1.feed_source_title == "Nonexistent feed"
-        ), "Article should show 'Nonexistent feed' as source"
-        assert (
-            remaining_article2.feed_source_title == "Nonexistent feed"
-        ), "Article should show 'Nonexistent feed' as source"
+        assert remaining_article1.feed_source_title == "Nonexistent feed", (
+            "Article should show 'Nonexistent feed' as source"
+        )
+        assert remaining_article2.feed_source_title == "Nonexistent feed", (
+            "Article should show 'Nonexistent feed' as source"
+        )

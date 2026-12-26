@@ -1,7 +1,9 @@
 """Tests for articles API endpoints."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
-from datetime import datetime, timezone, timedelta
+
 from app.models.article import Article
 
 
@@ -35,7 +37,6 @@ class TestArticlesAPI:
         """Test filtering for selected/recommended articles."""
         # Make article recommended (score >= 0.6)
         test_article.relevance_score = 0.8
-        authenticated_client.app.dependency_overrides
 
         response = authenticated_client.get(
             "/api/articles/", params={"selected_only": True}
@@ -73,7 +74,7 @@ class TestArticlesAPI:
             category_id=test_category.id,
             title="Old Article",
             link="https://example.com/old",
-            published_date=datetime.now(timezone.utc) - timedelta(days=10),
+            published_date=datetime.now(UTC) - timedelta(days=10),
         )
         db_session.add(old_article)
 
@@ -84,7 +85,7 @@ class TestArticlesAPI:
             category_id=test_category.id,
             title="Recent Article",
             link="https://example.com/recent",
-            published_date=datetime.now(timezone.utc),
+            published_date=datetime.now(UTC),
         )
         db_session.add(recent_article)
         db_session.commit()
@@ -101,7 +102,6 @@ class TestArticlesAPI:
         # Make all articles recommended
         for article in multiple_articles:
             article.relevance_score = 0.7
-        authenticated_client.app.dependency_overrides
 
         response = authenticated_client.get(
             "/api/articles/", params={"balanced": True, "selected_only": True}

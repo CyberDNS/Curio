@@ -6,15 +6,15 @@ Also removes orphaned image files.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import List
-from sqlalchemy.orm import Session
-from sqlalchemy import and_, not_, exists, or_
 
+from sqlalchemy import and_, exists, not_
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
 from app.models.article import Article
 from app.models.saved_article import SavedArticle
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class ArticleCleanupService:
             f"Starting article cleanup (keeping articles from last {days_to_keep} days)"
         )
 
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_to_keep)
+        cutoff_date = datetime.now(UTC) - timedelta(days=days_to_keep)
 
         # Find articles that are:
         # 1. Older than cutoff date
@@ -103,7 +103,7 @@ class ArticleCleanupService:
             "cleaned_images": cleaned_images,
         }
 
-    def cleanup_orphaned_images(self, candidate_urls: List[str] = None) -> int:
+    def cleanup_orphaned_images(self, candidate_urls: list[str] = None) -> int:
         """
         Remove image files that are no longer referenced by any article.
 
@@ -193,7 +193,7 @@ class ArticleCleanupService:
         """
         from sqlalchemy import select
 
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_to_keep)
+        cutoff_date = datetime.now(UTC) - timedelta(days=days_to_keep)
 
         # Count articles that would be deleted
         is_saved = exists(

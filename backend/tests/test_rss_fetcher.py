@@ -1,11 +1,13 @@
 """Tests for RSS fetcher service."""
 
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+import httpx
 import pytest
-from unittest.mock import Mock, MagicMock, patch, AsyncMock
-from datetime import datetime, timezone, timedelta
+
+from app.core.config import settings
 from app.services.rss_fetcher import RSSFetcher
-from app.models.feed import Feed
-from app.models.article import Article
 
 
 @pytest.mark.unit
@@ -155,31 +157,34 @@ class TestRSSFetcher:
         assert not fetcher._is_valid_image("https://example.com/small.jpg", img_tag)
 
     @pytest.mark.asyncio
-    async def test_download_image_security_validation(self, db_session):
+    async def test_download_image_security_validation(
+        self, db_session, tmp_path, monkeypatch
+    ):
         """Test image download with security validation."""
         fetcher = RSSFetcher(db_session)
 
-        mock_client = AsyncMock()
+        monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
+        jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
+        pages = {
+            "/ok.jpg": ("image/jpeg", jpeg),
+            "/huge.jpg": ("image/jpeg", jpeg + b"x" * settings.MAX_IMAGE_SIZE),
+            "/page.jpg": ("text/html", b"<html></html>"),
+            "/fake.jpg": ("image/jpeg", b"<html>not an image</html>"),
+        }
 
-        # Test file size limit
-        with patch("pathlib.Path.exists", return_value=False):
-            mock_response = AsyncMock()
-            mock_response.headers = {"content-type": "image/jpeg"}
-            mock_response.raise_for_status = Mock()
-
-            # Simulate large file
-            large_content = b"x" * (11 * 1024 * 1024)  # 11MB - exceeds limit
-
-            async def mock_aiter_bytes():
-                yield large_content
-
-            mock_response.aiter_bytes.return_value = mock_aiter_bytes()
-            mock_response.__aenter__ = AsyncMock(return_value=mock_response)
-            mock_response.__aexit__ = AsyncMock()
-
-            mock_client.stream.return_value = mock_response
-
-            result = await fetcher._download_image(
-                "https://example.com/huge.jpg", mock_client
+        def respond(request: httpx.Request) -> httpx.Response:
+            content_type, content = pages[request.url.path]
+            return httpx.Response(
+                200, headers={"content-type": content_type}, content=content
             )
-            assert result is None  # Should reject large file
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            results = {
+                path: await fetcher._download_image(
+                    f"https://example.com{path}", client
+                )
+                for path in pages
+            }
+
+        assert results.pop("/ok.jpg").startswith("/media/images/")
+        assert results == {"/huge.jpg": None, "/page.jpg": None, "/fake.jpg": None}
