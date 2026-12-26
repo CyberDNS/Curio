@@ -504,9 +504,13 @@ Analyze and provide comprehensive JSON output."""
         # Truncate and add ellipsis
         return text[:max_chars] + "..."
 
-    async def regenerate_summaries(self, category_id: int | None = None) -> int:
-        """Regenerate summaries for existing articles."""
+    async def regenerate_summaries(
+        self, category_id: int | None = None, user_id: int | None = None
+    ) -> int:
+        """Regenerate summaries for existing articles (of one user, if given)."""
         query = self.db.query(Article)
+        if user_id is not None:
+            query = query.filter(Article.user_id == user_id)
         if category_id:
             query = query.filter(Article.category_id == category_id)
 
@@ -520,4 +524,6 @@ Analyze and provide comprehensive JSON output."""
 
         # Reprocess
         article_ids = [a.id for a in articles]
-        return await self.process_articles(article_ids)
+        if not article_ids:
+            return 0
+        return await self.process_articles(article_ids, user_id=user_id)

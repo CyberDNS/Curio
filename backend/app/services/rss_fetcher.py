@@ -204,9 +204,14 @@ class RSSFetcher:
         logger.info(f"Fetched {total_articles} new articles from {feed.url}")
         return total_articles
 
-    async def fetch_all_feeds(self, days_back: int = None) -> int:
-        """Fetch all active feeds and store articles."""
-        feeds = self.db.query(Feed).filter(Feed.is_active.is_(True)).all()
+    async def fetch_all_feeds(
+        self, days_back: int = None, user_id: int | None = None
+    ) -> int:
+        """Fetch all active feeds (of one user, if given) and store articles."""
+        query = self.db.query(Feed).filter(Feed.is_active.is_(True))
+        if user_id is not None:
+            query = query.filter(Feed.user_id == user_id)
+        feeds = query.all()
         total_articles = 0
 
         # Create HTTP client for downloading images
