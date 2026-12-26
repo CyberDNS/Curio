@@ -148,9 +148,12 @@ class FakeRegistry:
             return json.dumps({"digest": self.tags[ref]})
         if args[0] == "create":
             source = args[-1].split("@")[1]
+            # Like buildx: a single-platform image is wrapped in a new index
+            # (another digest) unless told to copy it as it is.
+            digest = source if "--prefer-index=false" in args else f"{source}-index"
             for i, arg in enumerate(args):
                 if arg == "--tag":
-                    self.tags[args[i + 1]] = source
+                    self.tags[args[i + 1]] = digest
             return ""
         raise AssertionError(args)
 
@@ -186,6 +189,24 @@ class PromoteTest(unittest.TestCase):
                     f"sha256:{image}-1.10.1",
                 )
         self.assertEqual(len(registry.creates()), 3)
+
+    def test_copies_the_image_unchanged(self):
+        registry = registry_with("1.10.1")
+        self.promote("1.10.1", registry, released=True)
+        for call in registry.creates():
+            self.assertIn("--prefer-index=false", call)
+
+    def test_rerun_over_wrapped_tags_restores_the_digest(self):
+        registry = registry_with("1.10.1")
+        for tag in ("latest", "1", "1.10"):
+            registry.tags[f"{release.REGISTRY}/curio:{tag}"] = "sha256:wrapped"
+        self.promote("1.10.1", registry, released=True)
+        for image in release.IMAGES:
+            for tag in ("latest", "1", "1.10"):
+                self.assertEqual(
+                    registry.tags[f"{release.REGISTRY}/{image}:{tag}"],
+                    f"sha256:{image}-1.10.1",
+                )
 
     def test_older_release_moves_only_its_minor(self):
         registry = registry_with("1.9.2")

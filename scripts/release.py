@@ -211,7 +211,9 @@ def promote(
         log(f"{image}: {', '.join(tags)} -> {name} ({digest})")
         if dry_run:
             continue
-        args = ["create"]
+        # --prefer-index=false copies a single-platform image as it is; by
+        # default buildx wraps it in a new index, which has another digest.
+        args = ["create", "--prefer-index=false"]
         for target in targets:
             args += ["--tag", target]
         run([*args, f"{registry}/{image}@{digest}"])
