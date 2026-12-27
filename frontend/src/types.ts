@@ -21,9 +21,19 @@ export interface Feed {
   suggested_source_type?: SourceType | null;
   /** When Curio last searched the site for a new address */
   rediscovered_at?: string | null;
+  /** The reader pays for this source: its articles carry no paywall mark */
+  is_subscribed?: boolean;
   fetch_interval: number;
   created_at: string;
   updated_at: string;
+}
+
+/** The paid source the reader ran into most often lately */
+export interface WorthSubscribing {
+  feed_id: number;
+  source: string;
+  article_count: number;
+  days: number;
 }
 
 export interface Category {
@@ -64,6 +74,8 @@ export interface Article {
   score_adjustment_reason: string | null; // Brief explanation for UI
   // Feed source information
   feed_source_title: string | null;
+  /** Behind a paywall the reader does not subscribe to */
+  is_paywalled?: boolean;
   // Duplicate detection
   is_duplicate: boolean;
   duplicate_of_id: number | null;

@@ -12,6 +12,7 @@ import type {
   SavedArticleWithArticle,
   Tag,
   FetchFeedsResult,
+  WorthSubscribing,
   AppStatus,
   DiscoverResult,
   AdminUser,
@@ -268,6 +269,13 @@ export const updateFeed = async (
   const { data } = await api.put(`/feeds/${id}`, update);
   return data;
 };
+
+/** The paid source the reader ran into most often lately, or null */
+export const getWorthSubscribing =
+  async (): Promise<WorthSubscribing | null> => {
+    const { data } = await api.get("/feeds/worth-subscribing");
+    return data ?? null;
+  };
 
 export const deleteFeed = async (id: number): Promise<void> => {
   await api.delete(`/feeds/${id}`);

@@ -9,9 +9,16 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.feed import Feed
 from app.models.user import User
-from app.schemas.feed import DiscoverRequest, DiscoverResponse, FeedCreate, FeedUpdate
+from app.schemas.feed import (
+    DiscoverRequest,
+    DiscoverResponse,
+    FeedCreate,
+    FeedUpdate,
+    WorthSubscribing,
+)
 from app.schemas.feed import Feed as FeedSchema
-from app.services import feed_repair, source_discovery
+from app.services import feed_repair, source_discovery, subscriptions
+from app.services.duplicate_detector import repick_leads_for_user
 from app.services.safe_fetch import (
     BlockedAddressError,
     FetchError,
@@ -117,6 +124,16 @@ async def create_feed(
     return db_feed
 
 
+@router.get("/worth-subscribing", response_model=WorthSubscribing | None)
+def get_worth_subscribing(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The paid source the reader ran into most often lately, or null."""
+    hint = subscriptions.worth_subscribing(db, current_user.id)
+    return asdict(hint) if hint else None
+
+
 @router.get("/{feed_id}", response_model=FeedSchema)
 def get_feed(
     feed_id: int,
@@ -153,10 +170,21 @@ async def update_feed(
     update_data = feed_update.model_dump(exclude_unset=True)
     if update_data.get("url") and update_data["url"] != feed.url:
         await refuse_internal_address(update_data["url"])
+    subscription_changed = (
+        "is_subscribed" in update_data
+        and update_data["is_subscribed"] is not None
+        and update_data["is_subscribed"] != feed.is_subscribed
+    )
     for key, value in update_data.items():
+        if value is None and key == "is_subscribed":
+            continue
         setattr(feed, key, value)
 
     db.commit()
+    if subscription_changed:
+        # Which articles are locked changed: stories not shown yet may get
+        # another lead; the newspaper picks it up the next time it is put together
+        repick_leads_for_user(db, current_user.id)
     db.refresh(feed)
     return feed
 

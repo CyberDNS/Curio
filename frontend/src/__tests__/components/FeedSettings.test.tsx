@@ -8,6 +8,7 @@ import * as api from "../../services/api";
 // Mock the API module
 vi.mock("../../services/api", () => ({
   getFeeds: vi.fn(),
+  getWorthSubscribing: vi.fn().mockResolvedValue(null),
   createFeed: vi.fn(),
   updateFeed: vi.fn(),
   deleteFeed: vi.fn(),

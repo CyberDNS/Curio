@@ -24,6 +24,73 @@ from app.services.llm_client import create_embedding_client
 logger = logging.getLogger(__name__)
 
 
+def lead_key(a: Article) -> tuple:
+    """Which article leads a group of duplicates: the highest key wins.
+
+    Not locked behind a paywall for the reader, then relevance score (desc),
+    published date (asc), created date (asc).
+    """
+    return (
+        not a.is_paywalled,
+        a.relevance_score or 0.0,
+        -(a.published_date.timestamp() if a.published_date else float("inf")),
+        -(a.created_at.timestamp() if a.created_at else float("inf")),
+    )
+
+
+def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
+    """Choose the lead of the reader's groups of duplicates again.
+
+    Needed when a subscription changes which articles are locked for the
+    reader. Groups whose lead already appeared in a newspaper keep it, so a
+    story does not change or show twice on a page being read.
+    Returns the number of groups that got a new lead.
+    """
+    since = utcnow() - timedelta(days=days_back)
+    duplicates = (
+        db.query(Article)
+        .filter(
+            Article.user_id == user_id,
+            Article.is_duplicate.is_(True),
+            Article.duplicate_of_id.isnot(None),
+            Article.created_at >= since,
+        )
+        .all()
+    )
+    groups: dict[int, list[Article]] = {}
+    for article in duplicates:
+        groups.setdefault(article.duplicate_of_id, []).append(article)
+    if not groups:
+        return 0
+
+    leads = {
+        a.id: a
+        for a in db.query(Article)
+        .filter(Article.user_id == user_id, Article.id.in_(groups.keys()))
+        .all()
+    }
+    changed = 0
+    for lead_id, members in groups.items():
+        lead = leads.get(lead_id)
+        if lead is None or lead.is_duplicate or lead.newspaper_appearances:
+            continue
+        best = max([lead, *members], key=lead_key)
+        if best is lead:
+            continue
+        for article in [lead, *members]:
+            if article is best:
+                article.is_duplicate = False
+                article.duplicate_of_id = None
+            else:
+                article.is_duplicate = True
+                article.duplicate_of_id = best.id
+        changed += 1
+        logger.info(f"Article {best.id} now leads the group of article {lead_id}")
+    if changed:
+        db.commit()
+    return changed
+
+
 class DuplicateDetector:
     """Service for detecting duplicate articles using embedding-based similarity."""
 
@@ -302,9 +369,10 @@ class DuplicateDetector:
         Select which article should be considered the "original" among duplicates.
 
         Priority:
-        1. Highest relevance score
-        2. Earliest published date
-        3. Earliest created date
+        1. Free, or from a source the reader subscribes to, before paywalled
+        2. Highest relevance score
+        3. Earliest published date
+        4. Earliest created date
 
         Args:
             article: The new article being checked
@@ -316,15 +384,7 @@ class DuplicateDetector:
         # Include the current article in consideration
         all_articles = [article] + [a for a, _ in similar_articles]
 
-        # Sort by relevance score (desc), published_date (asc), created_at (asc)
-        best_article = max(
-            all_articles,
-            key=lambda a: (
-                a.relevance_score or 0.0,
-                -(a.published_date.timestamp() if a.published_date else float("inf")),
-                -(a.created_at.timestamp() if a.created_at else float("inf")),
-            ),
-        )
+        best_article = max(all_articles, key=lead_key)
 
         logger.info(
             f"Selected article {best_article.id} (score: {best_article.relevance_score}) "

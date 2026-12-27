@@ -79,6 +79,11 @@ class Article(Base):
         Text, nullable=True
     )  # OpenAI embedding for similarity (JSON array)
 
+    # The source puts the article behind a paywall
+    paywalled = Column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
+
     # Newspaper tracking
     # Format: {"2025-01-15": "today", "2025-01-16": "technology"}
     # Tracks which newspaper edition (date) and which section the article appeared in
@@ -114,3 +119,8 @@ class Article(Base):
         elif self.feed_id is None:
             return "Nonexistent feed"  # Feed was deleted
         return None
+
+    @property
+    def is_paywalled(self) -> bool:
+        """Paywalled for this article's reader: not when they subscribe to the source."""
+        return bool(self.paywalled) and not (self.feed and self.feed.is_subscribed)

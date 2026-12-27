@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, false
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -29,6 +29,11 @@ class Feed(Base):
     suggested_source_type = Column(String, nullable=True)
     rediscovered_at = Column(DateTime, nullable=True)
     fetch_interval = Column(Integer, default=60)  # minutes
+    # The reader pays for this source: its paywalled articles are not marked
+    # as locked for them and rank like free ones. Personal, like the feed row.
+    is_subscribed = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
