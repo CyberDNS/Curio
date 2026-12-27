@@ -85,7 +85,16 @@ class Article(Base):
     newspaper_appearances = Column(JSON, default=dict)
 
     # Metadata
-    is_read = Column(Boolean, default=False)  # False = "NEW" article, True = read
+    # Reading state: three separate facts per article
+    is_read = Column(Boolean, default=False)  # Opened. False = "NEW" article
+    # Removed from the front page by the reader, without voting on it
+    is_dismissed = Column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
+    # Was on screen for a while (scrolled past); moves down on the front page
+    is_shown = Column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
     created_at = Column(DateTime, default=utcnow, index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 

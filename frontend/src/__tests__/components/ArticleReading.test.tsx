@@ -1,11 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import HomePage from "../../pages/HomePage";
 import ArticleCard from "../../components/Articles/ArticleCard";
 import * as api from "../../services/api";
 import { renderPage } from "../../test/render";
 import { mockApiDefaults } from "../../test/apiMock";
 import { showElement } from "../../test/intersectionObserver";
+import {
+  resetShownRecorder,
+  SHOWN_AFTER_MS,
+  SHOWN_BATCH_MS,
+} from "../../hooks/useRecordShown";
 import { buildArticle, buildNewspaper, buildTag } from "../../test/mockData";
 import type { Article } from "../../types";
 
@@ -31,8 +36,16 @@ const alreadyRead = buildArticle({
 let frontPage: Article[];
 
 /** The card or list item that holds the given title */
-const articleWith = (title: string) =>
-  within(screen.getByText(title).closest("article, div.border") as HTMLElement);
+const articleElement = (title: string) =>
+  screen.getByText(title).closest("article, div.border") as HTMLElement;
+const articleWith = (title: string) => within(articleElement(title));
+
+/** The titles on the page, in their order */
+const titles = () =>
+  screen
+    .getAllByRole("heading")
+    .map((h) => h.textContent)
+    .filter((t) => t === "Unread story" || t === "Story already read" || t === "Third story");
 
 let openSpy: ReturnType<typeof vi.spyOn>;
 let confirmSpy: ReturnType<typeof vi.spyOn>;
@@ -41,6 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mockApiDefaults();
+  resetShownRecorder();
   frontPage = [unread, alreadyRead];
   vi.mocked(api.getTodayNewspaper).mockResolvedValue(buildNewspaper({ id: 5 }));
   vi.mocked(api.getNewspaperArticles).mockImplementation(async () => frontPage);
@@ -96,39 +110,114 @@ describe("Mark as read", () => {
     expect(api.updateArticle).not.toHaveBeenCalled();
   });
 
-  it("marks a card as read after it was on screen for a second", async () => {
-    renderPage(<ArticleCard article={unread} />);
-    const card = screen.getByText("Unread story").closest("article")!;
+  it("does not reload the page after opening an article", async () => {
+    const { user } = await renderFrontPage("grid");
 
-    showElement(card);
+    await user.click(screen.getByText("Unread story"));
 
-    await waitFor(
-      () => expect(api.updateArticle).toHaveBeenCalledWith(1, { is_read: true }),
-      { timeout: 2000 }
-    );
-    expect(api.updateArticle).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.updateArticle).toHaveBeenCalled());
+    // The opened article stays where it is, without its badge
+    expect(articleWith("Unread story").queryByText("UNREAD")).not.toBeInTheDocument();
+    expect(titles()).toEqual(["Unread story", "Story already read"]);
+    expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.getTodayNewspaper).mock.calls.filter(([fresh]) => fresh)).toHaveLength(1);
+  });
+});
+
+describe("Scrolling past", () => {
+  // The timers of "shown" run on a fake clock, so the tests need not wait
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const afterShownDelays = () =>
+    act(() => vi.advanceTimersByTimeAsync(SHOWN_AFTER_MS + SHOWN_BATCH_MS + 100));
+
+  it.each(["grid", "list"] as const)(
+    "records an article on screen for a second as shown, not read (%s view)",
+    async (viewMode) => {
+      await renderFrontPage(viewMode);
+
+      showElement(articleElement("Unread story"));
+      await afterShownDelays();
+
+      expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
+      expect(api.updateArticle).not.toHaveBeenCalled();
+      expect(articleWith("Unread story").getByText("UNREAD")).toBeInTheDocument();
+    }
+  );
+
+  it("sends the articles of one scroll in one call", async () => {
+    frontPage = [unread, { ...unread, id: 3, link: "https://example.com/3", llm_title: "Third story" }];
+    await renderFrontPage("grid");
+
+    showElement(articleElement("Unread story"));
+    showElement(articleElement("Third story"));
+    await afterShownDelays();
+
+    expect(api.markArticlesShown).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.markArticlesShown).mock.calls[0][0].sort()).toEqual([1, 3]);
   });
 
-  it("does not mark a card that left the screen before a second", async () => {
+  it("does not record a card that left the screen before a second", async () => {
     renderPage(<ArticleCard article={unread} />);
-    const card = screen.getByText("Unread story").closest("article")!;
+    const card = articleElement("Unread story");
 
     showElement(card);
     showElement(card, false);
+    await afterShownDelays();
 
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(api.markArticlesShown).not.toHaveBeenCalled();
     expect(api.updateArticle).not.toHaveBeenCalled();
   });
 
-  it("does not watch a card that is already read", async () => {
-    renderPage(<ArticleCard article={alreadyRead} />);
-    const card = screen.getByText("Story already read").closest("article")!;
+  it("does not watch a card that is already read or shown", async () => {
+    renderPage(
+      <>
+        <ArticleCard article={alreadyRead} />
+        <ArticleCard article={{ ...unread, is_shown: true }} />
+      </>
+    );
 
-    showElement(card);
+    showElement(articleElement("Story already read"));
+    showElement(articleElement("Unread story"));
+    await afterShownDelays();
 
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(api.updateArticle).not.toHaveBeenCalled();
+    expect(api.markArticlesShown).not.toHaveBeenCalled();
   });
+});
+
+describe("Dismiss", () => {
+  it.each(["grid", "list"] as const)(
+    "dismisses with one click, keeps the article in place and can undo it (%s view)",
+    async (viewMode) => {
+      const { user } = await renderFrontPage(viewMode);
+
+      await user.click(articleWith("Unread story").getByRole("button", { name: "Dismiss" }));
+
+      await waitFor(() =>
+        expect(api.updateArticle).toHaveBeenCalledWith(1, { is_dismissed: true })
+      );
+      expect(api.updateArticle).toHaveBeenCalledTimes(1);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(api.downvoteArticle).not.toHaveBeenCalled();
+      expect(titles()).toEqual(["Unread story", "Story already read"]);
+      expect(articleElement("Unread story")).toHaveAttribute("data-dismissed", "true");
+      // Dismissing is not opening: the badge stays
+      expect(articleWith("Unread story").getByText("UNREAD")).toBeInTheDocument();
+
+      await user.click(articleWith("Unread story").getByRole("button", { name: "Undo" }));
+
+      await waitFor(() =>
+        expect(api.updateArticle).toHaveBeenLastCalledWith(1, { is_dismissed: false })
+      );
+      expect(articleElement("Unread story")).not.toHaveAttribute("data-dismissed");
+      expect(articleWith("Unread story").getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+      expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
+    }
+  );
 });
 
 describe("Save and tag", () => {
@@ -202,18 +291,13 @@ describe("Save and tag", () => {
 
 describe("Downvote", () => {
   it("downvotes an article, shows it as downvoted and explains why", async () => {
-    vi.mocked(api.downvoteArticle).mockImplementation(async () => {
-      // The backend lowers the score and remembers the vote
-      frontPage = [
-        {
-          ...unread,
-          user_vote: -1,
-          adjusted_relevance_score: 0.2,
-          score_adjustment_reason: "You downvoted this article",
-        },
-        alreadyRead,
-      ];
-      return { message: "ok", user_vote: -1 };
+    vi.mocked(api.downvoteArticle).mockResolvedValue({ message: "ok", user_vote: -1 });
+    // The backend lowers the score and remembers the vote
+    vi.mocked(api.getArticle).mockResolvedValue({
+      ...unread,
+      user_vote: -1,
+      adjusted_relevance_score: 0.2,
+      score_adjustment_reason: "You downvoted this article",
     });
     vi.mocked(api.explainScoreAdjustment).mockResolvedValue({
       explanation: "Articles like this one get a lower score.",
@@ -239,6 +323,8 @@ describe("Downvote", () => {
     expect(await screen.findByText("You downvoted this article")).toBeInTheDocument();
     expect(screen.getByText("Articles like this one get a lower score.")).toBeInTheDocument();
     expect(api.explainScoreAdjustment).toHaveBeenCalledWith(1);
+    // The article changed where it is; the page was not reloaded
+    expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
   });
 
   it("does not downvote when the reader cancels", async () => {

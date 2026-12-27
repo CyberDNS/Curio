@@ -72,6 +72,7 @@ export default function RelatedArticlesDialog({
                 <ArticleListItem
                   key={relatedArticle.id}
                   article={relatedArticle}
+                  recordShown={false}
                   onArticleClick={handleArticleClick}
                   categoryName={
                     getCategoryName

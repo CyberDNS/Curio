@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef } from "react";
 import type { Article } from "../../types";
 import type { ArticleDisplayConfig, ArticleCardSize } from "./types";
 import { getSizeStyles } from "./types";
@@ -12,6 +12,7 @@ import {
   ArticleActions,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
+import { useRecordShown } from "../../hooks/useRecordShown";
 
 interface ArticleCardProps {
   article: Article;
@@ -19,8 +20,8 @@ interface ArticleCardProps {
   config?: Partial<ArticleDisplayConfig>;
   onArticleClick?: (article: Article) => void;
   categoryName?: string | null;
-  /** Auto-mark as read after being visible for 1 second */
-  autoMarkRead?: boolean;
+  /** Record the article as shown after being visible for 1 second */
+  recordShown?: boolean;
 }
 
 /**
@@ -34,16 +35,17 @@ export default function ArticleCard({
   config: configOverrides,
   onArticleClick,
   categoryName,
-  autoMarkRead = true,
+  recordShown = true,
 }: ArticleCardProps) {
   const articleRef = useRef<HTMLElement | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const config = mergeConfig(READER_CONFIG, configOverrides);
   const styles = getSizeStyles(size);
 
-  const { markReadMutation, handleClick: defaultHandleClick } =
-    useArticleActions();
+  const { handleClick: defaultHandleClick } = useArticleActions();
+  // A dismissed article stays where it is, dimmed, until the page is put
+  // together again; only its actions (with Undo) keep full strength
+  const dimmed = article.is_dismissed ? "opacity-40" : "";
 
   const handleClick = () => {
     if (onArticleClick) {
@@ -53,44 +55,9 @@ export default function ArticleCard({
     }
   };
 
-  // Auto-mark as read after being in viewport for 1 second
-  useEffect(() => {
-    if (!autoMarkRead || article.is_read || !articleRef.current) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            // Article is visible - start timer
-            timerRef.current = setTimeout(() => {
-              if (!article.is_read) {
-                markReadMutation.mutate(article.id);
-              }
-            }, 1000);
-          } else {
-            // Article left viewport - cancel timer
-            if (timerRef.current) {
-              clearTimeout(timerRef.current);
-              timerRef.current = null;
-            }
-          }
-        });
-      },
-      { threshold: 0.5 }
-    );
-
-    if (articleRef.current) {
-      observer.observe(articleRef.current);
-    }
-
-    return () => {
-      observer.disconnect();
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [article.id, article.is_read, markReadMutation, autoMarkRead]);
+  // Record "shown" once the card was on screen for a second; opening it
+  // is what marks it as read
+  useRecordShown(articleRef, article, recordShown);
 
   // Determine summary line clamp based on size
   const summaryLines =
@@ -108,13 +75,14 @@ export default function ArticleCard({
   return (
     <article
       ref={articleRef}
+      data-dismissed={article.is_dismissed || undefined}
       className={`${styles.container} pb-4 bg-white hover:bg-newspaper-50 transition-colors h-full flex flex-col`}
     >
       {/* Image */}
       {config.showImage && (
         <ArticleImage
           article={article}
-          className={styles.imageContainer}
+          className={`${styles.imageContainer} ${dimmed}`}
           onClick={handleClick}
           enableCycling={true}
         />
@@ -122,6 +90,7 @@ export default function ArticleCard({
 
       {/* Content */}
       <div className={`${styles.contentPadding} flex-1 flex flex-col`}>
+        <div className={`flex-1 flex flex-col ${dimmed}`}>
         {/* Title */}
         <ArticleTitle
           article={article}
@@ -166,6 +135,7 @@ export default function ArticleCard({
             lines={summaryLines}
           />
         )}
+        </div>
 
         {/* Actions */}
         <ArticleActions

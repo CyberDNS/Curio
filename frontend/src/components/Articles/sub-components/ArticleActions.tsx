@@ -6,9 +6,16 @@ import {
   Copy,
   Share2,
   Check,
+  X,
+  Undo2,
 } from "lucide-react";
-import { downvoteArticle, getRelatedArticles } from "../../../services/api";
+import {
+  downvoteArticle,
+  getArticle,
+  getRelatedArticles,
+} from "../../../services/api";
 import { useArticleActions } from "../../../hooks/useArticleActions";
+import { patchArticleInCaches } from "../../../hooks/articleCache";
 import type { Article } from "../../../types";
 import BookmarkButton from "../BookmarkButton";
 import RelatedArticlesDialog from "../RelatedArticlesDialog";
@@ -19,6 +26,7 @@ interface ArticleActionsConfig {
   save?: boolean;
   share?: boolean;
   downvote?: boolean;
+  dismiss?: boolean;
   reprocess?: boolean;
   related?: boolean;
 }
@@ -42,6 +50,7 @@ export default function ArticleActions({
     save: true,
     share: true,
     downvote: true,
+    dismiss: true,
     reprocess: false,
     related: true,
   },
@@ -55,6 +64,8 @@ export default function ArticleActions({
 
   const {
     reprocessMutation,
+    dismissMutation,
+    handleDismiss,
     handleClick: defaultHandleClick,
     handleReprocess: handleArticleReprocess,
   } = useArticleActions();
@@ -66,12 +77,14 @@ export default function ArticleActions({
     enabled: showRelatedDialog,
   });
 
+  // The article changes where it is; the page around it is not reloaded
   const downvoteMutation = useMutation({
-    mutationFn: () => downvoteArticle(article.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["newspaper"] });
+    mutationFn: async () => {
+      await downvoteArticle(article.id);
+      return getArticle(article.id);
     },
+    onSuccess: (updated) =>
+      patchArticleInCaches(queryClient, article.id, updated),
   });
 
   const handleClick = () => {
@@ -202,6 +215,31 @@ export default function ArticleActions({
             />
             {showLabels &&
               (article.user_vote === -1 ? "Downvoted" : "Downvote")}
+          </button>
+        )}
+
+        {/* Dismiss: off the front page, no vote; Undo while the page is open */}
+        {config.dismiss && (
+          <button
+            onClick={(e) => handleDismiss(e, article)}
+            disabled={dismissMutation.isPending}
+            className={`${buttonClass} ${
+              article.is_dismissed
+                ? "text-newspaper-900 underline underline-offset-2"
+                : "text-gray-600 hover:text-gray-800"
+            } disabled:opacity-50`}
+            title={
+              article.is_dismissed
+                ? "Undo dismiss"
+                : "Dismiss (off the front page)"
+            }
+          >
+            {article.is_dismissed ? (
+              <Undo2 className="w-3 h-3" />
+            ) : (
+              <X className="w-3 h-3" />
+            )}
+            {showLabels && (article.is_dismissed ? "Undo" : "Dismiss")}
           </button>
         )}
 

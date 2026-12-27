@@ -1,6 +1,7 @@
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2, AlertCircle, ArrowUp } from "lucide-react";
 import {
   getNewspaperByDate,
   getTodayNewspaper,
@@ -20,6 +21,12 @@ import {
 /** Fewer articles than this count as a thin newspaper */
 const THIN_NEWSPAPER = 5;
 
+/** A tab hidden at least this long counts as the reader coming back */
+export const RETURN_AFTER_HIDDEN_MS = 10 * 60 * 1000;
+
+/** How often the open front page asks whether a newer edition exists */
+export const NEWER_EDITION_CHECK_MS = 60 * 1000;
+
 interface NewspaperViewProps {
   /** Category slug for filtering, or null for "today" (all categories) */
   categorySlug?: string | null;
@@ -36,27 +43,87 @@ export default function NewspaperView({
 }: NewspaperViewProps) {
   const { selectedDate } = useNewspaper();
   const status = useAppStatus();
-  const isToday =
-    format(selectedDate, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
+  const dateKey = format(selectedDate, "yyyy-MM-dd");
+  const isToday = dateKey === format(new Date(), "yyyy-MM-dd");
+  const isFrontPage = isToday && !categorySlug;
 
-  // Get newspaper for selected date
-  const { data: newspaper, isLoading: isLoadingNewspaper } = useQuery({
-    queryKey: ["newspaper", format(selectedDate, "yyyy-MM-dd")],
+  // Today's edition is put together again whenever a page with it opens
+  // (Curio opened, reloaded, or navigated back to), and then holds still
+  // while the reader looks at it: it is kept for good while the page is
+  // open (no timed reload, no reload on focus or reconnect). Every visit has
+  // its own cache entry, so the next one never starts from an old page.
+  const [visit] = useState(() => Date.now());
+  const holdStill = isToday
+    ? { staleTime: Infinity, gcTime: 0, refetchOnReconnect: false }
+    : {};
+
+  const {
+    data: newspaper,
+    isLoading: isLoadingNewspaper,
+    refetch: rebuildNewspaper,
+  } = useQuery({
+    queryKey: isToday ? ["newspaper", dateKey, visit] : ["newspaper", dateKey],
     queryFn: () =>
-      isToday
-        ? getTodayNewspaper()
-        : getNewspaperByDate(format(selectedDate, "yyyy-MM-dd")),
-    refetchInterval: isToday && !categorySlug ? 30000 : undefined, // Only refetch today's homepage
+      isToday ? getTodayNewspaper(true) : getNewspaperByDate(dateKey),
     retry: false,
+    ...holdStill,
   });
 
   // Get articles for the newspaper (filtered by section if categorySlug provided)
   const section = categorySlug || "today";
   const { data: articles = [], isLoading: isLoadingArticles } = useQuery({
-    queryKey: ["newspaper", "articles", newspaper?.id, section],
+    // A rebuilt edition keeps its id, so its time tells the versions apart
+    queryKey: [
+      "newspaper",
+      "articles",
+      newspaper?.id,
+      section,
+      newspaper?.updated_at,
+    ],
     queryFn: () => getNewspaperArticles(newspaper!.id, section),
     enabled: !!newspaper,
+    ...holdStill,
   });
+
+  /** Puts the page together again, as if the reader came back */
+  const comeBack = useCallback(() => {
+    rebuildNewspaper();
+    window.scrollTo?.({ top: 0 });
+  }, [rebuildNewspaper]);
+
+  // Coming back to a tab that was hidden for a while counts as a return
+  useEffect(() => {
+    if (!isToday) return;
+    let hiddenAt: number | null = null;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+      } else if (hiddenAt !== null) {
+        if (Date.now() - hiddenAt >= RETURN_AFTER_HIDDEN_MS) comeBack();
+        hiddenAt = null;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [isToday, comeBack]);
+
+  // Whether a newer edition has articles this page does not show. It reads
+  // the stored edition (article ids only), never the article list.
+  const { data: latestEdition } = useQuery({
+    queryKey: ["front-page-check", newspaper?.id, newspaper?.updated_at],
+    queryFn: () => getTodayNewspaper(),
+    enabled: isFrontPage && !!newspaper,
+    refetchInterval: NEWER_EDITION_CHECK_MS,
+    staleTime: NEWER_EDITION_CHECK_MS,
+    gcTime: 0,
+    retry: false,
+  });
+  const onPage = new Set(newspaper?.structure.today ?? []);
+  const hasNewerEdition =
+    isFrontPage &&
+    !!latestEdition &&
+    latestEdition.structure.today.some((id) => !onPage.has(id));
 
   // Fallback: fetch all articles if no newspaper exists (homepage only)
   const { data: fallbackArticles = [] } = useQuery({
@@ -122,6 +189,23 @@ export default function NewspaperView({
                 : "The newspaper for this date is being generated. Articles are processed and curated automatically every hour."}
             </p>
           </div>
+        </div>
+      )}
+
+      {/* A calm hint; it floats over the page, so nothing in it moves */}
+      {hasNewerEdition && (
+        <div className="fixed bottom-6 inset-x-0 z-30 flex justify-center pointer-events-none">
+          <button
+            type="button"
+            onClick={comeBack}
+            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full border border-newspaper-300 bg-white/95 shadow-md text-sm font-serif text-newspaper-800 hover:bg-newspaper-50"
+          >
+            New articles
+            <span className="inline-flex items-center gap-1 font-semibold text-newspaper-900">
+              <ArrowUp className="w-3 h-3" />
+              Show
+            </span>
+          </button>
         </div>
       )}
 

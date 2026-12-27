@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { Article } from "../../types";
 import type { ArticleDisplayConfig } from "./types";
 import { READER_CONFIG, mergeConfig } from "./configs";
@@ -10,12 +11,15 @@ import {
   ArticleActions,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
+import { useRecordShown } from "../../hooks/useRecordShown";
 
 interface ArticleListItemProps {
   article: Article;
   config?: Partial<ArticleDisplayConfig>;
   onArticleClick?: (article: Article) => void;
   categoryName?: string | null;
+  /** Record the article as shown after being visible for 1 second */
+  recordShown?: boolean;
 }
 
 /**
@@ -28,7 +32,12 @@ export default function ArticleListItem({
   config: configOverrides,
   onArticleClick,
   categoryName,
+  recordShown = true,
 }: ArticleListItemProps) {
+  const itemRef = useRef<HTMLDivElement | null>(null);
+  useRecordShown(itemRef, article, recordShown);
+  // A dismissed article stays where it is, dimmed; its actions offer Undo
+  const dimmed = article.is_dismissed ? "opacity-40" : "";
   const config = mergeConfig(READER_CONFIG, configOverrides);
 
   const { handleClick: defaultHandleClick } = useArticleActions();
@@ -42,12 +51,15 @@ export default function ArticleListItem({
   };
 
   return (
-    <div className="border border-newspaper-300 hover:bg-newspaper-50 transition-colors flex flex-col sm:flex-row gap-3 sm:gap-0 sm:items-stretch">
+    <div
+      ref={itemRef}
+      data-dismissed={article.is_dismissed || undefined}
+      className="border border-newspaper-300 hover:bg-newspaper-50 transition-colors flex flex-col sm:flex-row gap-3 sm:gap-0 sm:items-stretch">
       {/* Image - full width on mobile, fixed width but full height on larger screens */}
       {config.showImage && (
         <ArticleImage
           article={article}
-          className="w-full h-40 sm:w-40 sm:h-auto sm:min-h-[120px] md:w-48 shrink-0"
+          className={`${dimmed} w-full h-40 sm:w-40 sm:h-auto sm:min-h-[120px] md:w-48 shrink-0`}
           onClick={handleClick}
           enableCycling={false}
         />
@@ -55,6 +67,7 @@ export default function ArticleListItem({
 
       {/* Content */}
       <div className="flex-1 p-3 sm:p-4 flex flex-col">
+        <div className={`flex-1 flex flex-col ${dimmed}`}>
         {/* Title */}
         <ArticleTitle
           article={article}
@@ -92,6 +105,7 @@ export default function ArticleListItem({
             lines={config.summaryLines === "full" ? 3 : config.summaryLines}
           />
         )}
+        </div>
 
         {/* Actions */}
         <ArticleActions
