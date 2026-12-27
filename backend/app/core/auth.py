@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.user import User
+from app.models.user import User, UserState
 
 logger = logging.getLogger(__name__)
 
@@ -203,13 +203,40 @@ async def get_current_user(
             detail="User not found",
         )
 
-    if not user.is_active:
+    check_user_state(user)
+    return user
+
+
+# Reasons the frontend recognises to show why access was refused
+ACCOUNT_DEACTIVATED = "account_deactivated"
+ACCOUNT_PENDING = "account_pending"
+
+
+def check_user_state(user: User) -> None:
+    """Refuse users who are deactivated or still wait for approval."""
+    if user.state == UserState.ACTIVE:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=ACCOUNT_PENDING
+        if user.state == UserState.PENDING
+        else ACCOUNT_DEACTIVATED,
+    )
+
+
+async def require_admin(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """The current user, who must be an administrator."""
+    from app.services.users import is_admin
+
+    if not is_admin(db, current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Inactive user",
+            detail="Administrators only",
         )
-
-    return user
+    return current_user
 
 
 async def get_current_user_optional(

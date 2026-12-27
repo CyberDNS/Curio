@@ -81,7 +81,7 @@ class PoliteFetcher:
         *,
         max_requests: int,
         max_bytes: int,
-        allow_internal: bool = True,
+        allow_internal: bool = False,
     ):
         self.client = client
         self.max_requests = max_requests

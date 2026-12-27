@@ -96,6 +96,8 @@ class NewsSitemapReader:
             self._client,
             max_requests=MAX_REQUESTS_PER_RUN,
             max_bytes=MAX_BYTES_PER_RUN,
+            # Hosts the operator lists in ALLOWED_INTERNAL_HOSTS, nothing else
+            allow_internal=True,
         )
         return self
 

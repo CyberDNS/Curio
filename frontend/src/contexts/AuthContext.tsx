@@ -6,6 +6,7 @@ import React, {
   ReactNode,
 } from "react";
 import { useNavigate } from "react-router";
+import { accessRefusal, type AccessRefusal } from "../services/api";
 
 interface User {
   id: number;
@@ -13,8 +14,8 @@ interface User {
   name: string;
   picture: string;
   preferred_username: string;
-  /** Sees problems only the deployment can fix (AI provider, storage) */
-  is_operator?: boolean;
+  /** Manages the instance; sees problems only the deployment can fix */
+  is_admin?: boolean;
 }
 
 interface AuthContextType {
@@ -23,6 +24,17 @@ interface AuthContextType {
   login: () => void;
   logout: () => void;
   isLoading: boolean;
+}
+
+/** The reason in a 403 answer of the server, if the account was refused */
+async function refusalOf(response: Response): Promise<AccessRefusal | null> {
+  if (response.status !== 403) return null;
+  try {
+    const body = await response.json();
+    return accessRefusal(response.status, body?.detail);
+  } catch {
+    return null;
+  }
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -69,10 +81,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           response = await fetch(`${API_BASE}/auth/me`, {
             credentials: "include",
           });
+        } else {
+          response = refreshResponse;
         }
       }
 
-      if (response.ok) {
+      const refusal = await refusalOf(response);
+      if (refusal) {
+        setUser(null);
+        setToken(null);
+        navigate(`/login?error=${refusal}`, { replace: true });
+      } else if (response.ok) {
         const userData = await response.json();
         setUser(userData);
         setToken("cookie"); // Token is in HttpOnly cookie, just set a placeholder
@@ -87,7 +106,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
     // Check auth state on mount; the state is only set once the server has answered
@@ -106,8 +125,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       navigate("/login");
     };
 
+    // The account was deactivated or waits for approval (from the API interceptor)
+    const handleAuthRefused = (event: Event) => {
+      const reason = (event as CustomEvent<AccessRefusal>).detail;
+      setUser(null);
+      setToken(null);
+      navigate(`/login?error=${reason}`, { replace: true });
+    };
+
     window.addEventListener("authUpdate", handleAuthUpdate);
     window.addEventListener("authExpired", handleAuthExpired);
+    window.addEventListener("authRefused", handleAuthRefused);
 
     return () => {
       window.removeEventListener(
@@ -118,6 +146,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         "authExpired",
         handleAuthExpired
       );
+      window.removeEventListener("authRefused", handleAuthRefused);
     };
   }, [checkAuth, navigate]);
 

@@ -46,7 +46,7 @@ async def fetch(db_session, feed, outcome):
         side_effect=outcome if isinstance(outcome, Exception) else None,
         return_value=None if isinstance(outcome, Exception) else outcome,
     )
-    with patch("httpx.AsyncClient.get", mock):
+    with patch("httpx.AsyncClient.send", mock):
         return await RSSFetcher(db_session).fetch_single_feed(feed)
 
 
@@ -55,10 +55,7 @@ class TestFeedHealth:
         "outcome, reason",
         [
             (http_response(404), "HTTP 404"),
-            (
-                http_response(301, headers={"location": "https://new.example.com"}),
-                "redirect (HTTP 301)",
-            ),
+            (http_response(301), "redirect (HTTP 301)"),
             (
                 httpx.ConnectError("[Errno 111] Connection refused"),
                 "connection refused",
@@ -115,10 +112,11 @@ class TestFeedHealth:
         db_session.add_all([good, bad])
         db_session.commit()
 
-        async def get(self, url, *args, **kwargs):
-            return http_response(404) if "bad" in url else http_response(200, RSS)
+        async def send(self, request, *args, **kwargs):
+            bad = request.headers["host"].startswith("bad")
+            return http_response(404) if bad else http_response(200, RSS)
 
-        with patch("httpx.AsyncClient.get", get):
+        with patch("httpx.AsyncClient.send", send):
             assert await RSSFetcher(db_session).fetch_all_feeds() == 1
 
         assert good.failing_since is None and good.last_fetched is not None
@@ -313,18 +311,21 @@ class TestOperatorFlag:
         )
         self.sign_in(client, provider, "op@example.com")
         user = db_session.query(User).filter(User.sub == "op-1").one()
-        assert user.is_operator is True
+        assert user.is_admin is True
 
         monkeypatch.setattr(settings, "OPERATOR_EMAILS", "x@example.com")
         self.sign_in(client, provider, "op@example.com")
         db_session.refresh(user)
-        assert user.is_operator is False
+        assert user.is_admin is False
 
-    def test_me_returns_the_flag(self, authenticated_client, test_user, db_session):
-        assert authenticated_client.get("/api/auth/me").json()["is_operator"] is False
-        test_user.is_operator = True
+    def test_me_returns_the_flag(
+        self, authenticated_client, test_user, db_session, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", "x@example.com")
+        assert authenticated_client.get("/api/auth/me").json()["is_admin"] is False
+        test_user.is_admin = True
         db_session.commit()
-        assert authenticated_client.get("/api/auth/me").json()["is_operator"] is True
+        assert authenticated_client.get("/api/auth/me").json()["is_admin"] is True
 
 
 class TestStatusEndpoint:
@@ -367,8 +368,9 @@ class TestStatusEndpoint:
         return other
 
     def test_user_sees_own_counts_without_details(
-        self, authenticated_client, situation
+        self, authenticated_client, situation, monkeypatch
     ):
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", "admin@example.com")
         body = authenticated_client.get("/api/status").json()
         # Unrated articles of any age: the rating run picks them all up
         assert body == {
@@ -382,7 +384,7 @@ class TestStatusEndpoint:
     def test_operator_gets_the_details(
         self, authenticated_client, test_user, db_session, situation
     ):
-        test_user.is_operator = True
+        test_user.is_admin = True
         db_session.commit()
         body = authenticated_client.get("/api/status").json()
         assert body["waiting_articles"] == 3
@@ -399,7 +401,7 @@ class TestStatusEndpoint:
         assert body["failing_feeds"] == 1
 
     def test_nothing_to_report(self, authenticated_client, test_user, db_session):
-        test_user.is_operator = True
+        test_user.is_admin = True
         db_session.commit()
         body = authenticated_client.get("/api/status").json()
         assert body["waiting_articles"] == 0

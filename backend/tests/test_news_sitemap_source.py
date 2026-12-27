@@ -118,7 +118,8 @@ async def test_sitemap_source_refuses_internal_addresses(
 
     result = await RSSFetcher(db_session).fetch_single_feed(sitemap_feed, days_back=7)
 
-    assert result.error == "internal address refused"
+    assert "gazette.example" in result.error
+    assert "ALLOWED_INTERNAL_HOSTS" in result.error
     assert web.requests == []
     assert sitemap_feed.failing_since is not None
 

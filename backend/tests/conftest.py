@@ -60,6 +60,7 @@ def test_app(db_session):
     from fastapi import FastAPI
 
     from app.api.endpoints import (
+        admin,
         articles,
         auth,
         categories,
@@ -82,6 +83,7 @@ def test_app(db_session):
         newspapers.router, prefix="/api/newspapers", tags=["newspapers"]
     )
     test_app.include_router(status.router, prefix="/api/status", tags=["status"])
+    test_app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 
     # Add health endpoint for testing
     @test_app.get("/health")
@@ -276,6 +278,28 @@ def setup_test_environment(monkeypatch):
     }
     for key, value in test_env.items():
         monkeypatch.setenv(key, value)
+
+
+PUBLIC_TEST_IP = "93.184.216.34"
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch):
+    """No test uses real DNS: every host name resolves to one public address.
+
+    fake_dns replaces this for tests that need particular answers.
+    """
+    import ipaddress
+
+    from app.services import safe_fetch
+
+    async def resolve(host: str, port: int):
+        try:
+            return [ipaddress.ip_address(host)]
+        except ValueError:
+            return [ipaddress.ip_address(PUBLIC_TEST_IP)]
+
+    monkeypatch.setattr(safe_fetch, "resolve_host", resolve)
 
 
 @pytest.fixture

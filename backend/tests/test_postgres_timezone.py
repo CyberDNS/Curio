@@ -166,8 +166,24 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
     # feed, so each has an own copy of its articles with the same links.
     old_app = create_engine(berlin_db_url)
     with Session(old_app) as db:
-        users = [User(email=f"{name}@example.com", sub=name) for name in ("a", "b")]
-        db.add_all(users)
+        # Plain SQL as well: the users table of that revision has no state yet.
+        # User a is an operator, user b is deactivated.
+        user_ids = [
+            db.execute(
+                text(
+                    "INSERT INTO users (sub, email, is_active, is_operator, created_at)"
+                    " VALUES (:sub, :email, :active, :operator, :now) RETURNING id"
+                ),
+                {
+                    "sub": name,
+                    "email": f"{name}@example.com",
+                    "active": active,
+                    "operator": operator,
+                    "now": utcnow(),
+                },
+            ).scalar_one()
+            for name, active, operator in [("a", True, True), ("b", False, False)]
+        ]
         db.commit()
         # Plain SQL: the current model would send title_embedding as text, which
         # a pgvector column rejects
@@ -177,7 +193,7 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
             " VALUES (:user_id, :title, :link, :published, :now, :now)"
         )
         now = utcnow()
-        for user in users:
+        for user_id in user_ids:
             rows = [
                 (str(index), f"https://example.com/{index}", expected)
                 for index, (_, expected) in enumerate([SUMMER, WINTER])
@@ -187,7 +203,7 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
                 db.execute(
                     insert,
                     {
-                        "user_id": user.id,
+                        "user_id": user_id,
                         "title": title,
                         "link": link,
                         # With its timezone, as the app sent it before
@@ -214,12 +230,28 @@ def test_migration_converts_berlin_times_to_utc(berlin_db_url, monkeypatch):
     utc_times = [SUMMER[1], WINTER[1], None] * 2
     assert stored() == berlin_times
 
+    def stored_users() -> list[tuple]:
+        with old_app.connect() as connection:
+            return [
+                tuple(row)
+                for row in connection.execute(
+                    text("SELECT email, state, is_admin FROM users ORDER BY email")
+                )
+            ]
+
+    users_at_head = [
+        ("a@example.com", "active", True),
+        ("b@example.com", "deactivated", False),
+    ]
+
     command.upgrade(config, "head")
     assert stored() == utc_times
+    assert stored_users() == users_at_head
 
     command.downgrade(config, BEFORE_CONVERSION)
     assert stored() == berlin_times
 
     command.upgrade(config, "head")
     assert stored() == utc_times
+    assert stored_users() == users_at_head
     old_app.dispose()

@@ -19,6 +19,18 @@ describe("LoginPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("did not respond");
   });
 
+  it("says that the account has been deactivated", () => {
+    renderAt("/login?error=deactivated");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your account has been deactivated"
+    );
+  });
+
+  it("says that the account waits for approval", () => {
+    renderAt("/login?error=pending");
+    expect(screen.getByRole("alert")).toHaveTextContent("waiting for approval");
+  });
+
   it("shows no error on a normal visit", () => {
     renderAt("/login");
     expect(screen.queryByRole("alert")).toBeNull();

@@ -12,8 +12,30 @@ from app.models.user import User
 from app.schemas.feed import DiscoverRequest, DiscoverResponse, FeedCreate, FeedUpdate
 from app.schemas.feed import Feed as FeedSchema
 from app.services import feed_repair, source_discovery
+from app.services.safe_fetch import (
+    BlockedAddressError,
+    FetchError,
+    checked_address,
+    internal_address_refusal,
+    parse_url,
+)
 
 router = APIRouter()
+
+
+async def refuse_internal_address(url: str) -> None:
+    """Refuse a feed address on an internal network the operator did not allow.
+
+    Other problems (a host that does not resolve yet) show up at the first fetch.
+    """
+    try:
+        await checked_address(parse_url(url), allow_internal=True)
+    except BlockedAddressError as e:
+        raise HTTPException(status_code=400, detail=internal_address_refusal(e.host))
+    except FetchError:
+        pass
+
+
 # A search makes many requests to another site: keep searches rare
 limiter = Limiter(key_func=get_remote_address)
 
@@ -72,7 +94,7 @@ def get_feeds(
 
 
 @router.post("/", response_model=FeedSchema)
-def create_feed(
+async def create_feed(
     feed: FeedCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -86,6 +108,7 @@ def create_feed(
     )
     if existing:
         raise HTTPException(status_code=400, detail="Feed already exists")
+    await refuse_internal_address(feed.url)
 
     db_feed = Feed(**feed.model_dump(), user_id=current_user.id)
     db.add(db_feed)
@@ -112,7 +135,7 @@ def get_feed(
 
 
 @router.put("/{feed_id}", response_model=FeedSchema)
-def update_feed(
+async def update_feed(
     feed_id: int,
     feed_update: FeedUpdate,
     db: Session = Depends(get_db),
@@ -128,6 +151,8 @@ def update_feed(
         raise HTTPException(status_code=404, detail="Feed not found")
 
     update_data = feed_update.model_dump(exclude_unset=True)
+    if update_data.get("url") and update_data["url"] != feed.url:
+        await refuse_internal_address(update_data["url"])
     for key, value in update_data.items():
         setattr(feed, key, value)
 

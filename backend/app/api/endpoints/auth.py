@@ -10,6 +10,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
+    check_user_state,
     create_access_token,
     create_token_pair,
     decode_token,
@@ -19,7 +20,8 @@ from app.core.clock import utcnow
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.logging_config import get_client_ip, log_security_event
-from app.models.user import User
+from app.models.user import User, UserState
+from app.services.users import is_admin, is_listed_admin, state_for_new_user
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,15 @@ async def preload_provider_metadata(attempts: int = 5, pause: float = 10) -> Non
             await asyncio.sleep(pause)
 
 
+def redirect_access_refused(state: str) -> RedirectResponse:
+    """Back to the login page, which says why there is no session."""
+    reason = "pending" if state == UserState.PENDING else "deactivated"
+    response = RedirectResponse(url=f"{settings.CORS_ORIGINS[0]}/login?error={reason}")
+    response.delete_cookie(key="auth_token")
+    response.delete_cookie(key="refresh_token")
+    return response
+
+
 def redirect_provider_unavailable(error: httpx2.HTTPError) -> RedirectResponse:
     """Send the browser back to the login page, which shows what went wrong."""
     logger.error(f"Login provider not reachable: {error!r}")
@@ -117,8 +128,9 @@ async def login(request: Request, db: Session = Depends(get_db)):
                 name="Development User",
                 picture="",
                 preferred_username="dev",
-                is_active=True,
-                is_operator=True,
+                state=UserState.ACTIVE,
+                # The development stack always has an administrator
+                is_admin=True,
                 last_login=utcnow(),
             )
             db.add(dev_user)
@@ -136,7 +148,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
             )
         else:
             dev_user.last_login = utcnow()
-            dev_user.is_operator = True
+            dev_user.is_admin = True
             db.commit()
 
         # Create token pair
@@ -222,8 +234,8 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 status_code=400, detail="Missing required user information"
             )
 
-        # The operator list of the deployment decides, also for existing users
-        is_operator = email.strip().lower() in settings.operator_emails
+        # The administrator list of the deployment decides, also for existing users
+        listed_admin = is_listed_admin(email)
 
         # Find or create user
         user = db.query(User).filter(User.sub == sub).first()
@@ -236,9 +248,9 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
             user.name = name
             user.picture = picture
             user.preferred_username = preferred_username
-            user.is_operator = is_operator
-            user.last_login = utcnow()
-            logger.info(f"User logged in: {email}")
+            user.is_admin = listed_admin
+            if listed_admin and user.state == UserState.PENDING:
+                user.state = UserState.ACTIVE
         else:
             # Create new user
             user = User(
@@ -247,12 +259,13 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 name=name,
                 picture=picture,
                 preferred_username=preferred_username,
-                is_active=True,
-                is_operator=is_operator,
-                last_login=utcnow(),
+                state=state_for_new_user(db, email),
+                is_admin=listed_admin,
+                last_login=None,
             )
             db.add(user)
-            logger.info(f"New user created: {email}")
+            db.flush()
+            logger.info(f"New user created: {email} ({user.state})")
 
             log_security_event(
                 event_type="auth.user.created",
@@ -265,6 +278,24 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
                 auth_provider="oauth",
             )
 
+        if user.state != UserState.ACTIVE:
+            db.commit()
+            logger.info(f"Sign-in refused, account {user.state}: {email}")
+            log_security_event(
+                event_type="auth.login.refused",
+                message=f"Sign-in refused: account {user.state}",
+                user_id=str(user.id),
+                username=email,
+                ip_address=client_ip,
+                user_agent=request.headers.get("user-agent"),
+                request_method="GET",
+                request_path="/api/auth/callback",
+                event_category="authentication",
+            )
+            return redirect_access_refused(user.state)
+
+        user.last_login = utcnow()
+        logger.info(f"User logged in: {email}")
         db.commit()
         db.refresh(user)
 
@@ -377,12 +408,13 @@ async def refresh_access_token(request: Request, db: Session = Depends(get_db)):
 
         # Verify user still exists and is active
         user = db.query(User).filter(User.id == user_id).first()
-        if not user or not user.is_active:
-            logger.warning(f"User {user_id} not found or inactive during token refresh")
+        if not user:
+            logger.warning(f"User {user_id} not found during token refresh")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found or inactive",
+                detail="User not found",
             )
+        check_user_state(user)
 
         # Create new access token (keep same refresh token)
         new_access_token = create_access_token(data={"sub": user_id})
@@ -482,7 +514,9 @@ async def logout(request: Request):
 
 
 @router.get("/me")
-async def get_current_user_info(current_user: User = Depends(get_current_user)):
+async def get_current_user_info(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Get current user information."""
     logger.debug(
         f"Get user info for user ID: {current_user.id}, email: {current_user.email}"
@@ -493,7 +527,7 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
         "name": current_user.name,
         "picture": current_user.picture,
         "preferred_username": current_user.preferred_username,
-        "is_operator": bool(current_user.is_operator),
+        "is_admin": is_admin(db, current_user),
     }
 
 

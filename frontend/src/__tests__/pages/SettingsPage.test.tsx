@@ -9,6 +9,11 @@ import type { Category, Feed, UserSettings } from "../../types";
 
 vi.mock("../../services/api");
 
+const auth = vi.hoisted(() => ({ isAdmin: false }));
+vi.mock("../../contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { id: 1, name: "Reader", is_admin: auth.isAdmin } }),
+}));
+
 /** The first argument of the first call; mutations pass a second, internal one */
 const firstArg = (fn: unknown) => vi.mocked(fn as (...a: unknown[]) => unknown).mock.calls[0][0];
 
@@ -17,6 +22,7 @@ let alertSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.isAdmin = false;
   mockApiDefaults();
   confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
   alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
@@ -331,5 +337,22 @@ describe("User settings", () => {
       expect(alertSpy).toHaveBeenCalledWith("Failed to save settings: Server error")
     );
     expect(alertSpy).not.toHaveBeenCalledWith("Settings saved successfully!");
+  });
+});
+
+describe("Users tab", () => {
+  it("is hidden for a normal user", async () => {
+    await openSettings();
+    expect(screen.queryByRole("button", { name: "Users" })).toBeNull();
+    expect(api.getAdminUsers).not.toHaveBeenCalled();
+  });
+
+  it("is there for an administrator", async () => {
+    auth.isAdmin = true;
+    vi.mocked(api.getAdminUsers).mockResolvedValue([]);
+    vi.mocked(api.getSignupMode).mockResolvedValue("open");
+    await openSettings("Users");
+    expect(await screen.findByRole("heading", { name: "Who may sign up" })).toBeInTheDocument();
+    expect(api.getAdminUsers).toHaveBeenCalled();
   });
 });

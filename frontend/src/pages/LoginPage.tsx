@@ -7,8 +7,10 @@ const LoginPage: React.FC = () => {
   const { user, login, isLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const providerUnavailable =
-    searchParams.get("error") === "provider_unavailable";
+  const error = searchParams.get("error");
+  const providerUnavailable = error === "provider_unavailable";
+  const deactivated = error === "deactivated";
+  const pending = error === "pending";
 
   useEffect(() => {
     // If user is already logged in, redirect to home
@@ -70,6 +72,26 @@ const LoginPage: React.FC = () => {
                 className="mb-6 px-4 py-3 border border-red-300 bg-red-50 text-red-800 text-sm text-center"
               >
                 The login service did not respond. Please try again.
+              </p>
+            )}
+
+            {deactivated && (
+              <p
+                role="alert"
+                className="mb-6 px-4 py-3 border border-red-300 bg-red-50 text-red-800 text-sm text-center"
+              >
+                Your account has been deactivated. Please contact the
+                administrator of this Curio.
+              </p>
+            )}
+
+            {pending && (
+              <p
+                role="alert"
+                className="mb-6 px-4 py-3 border border-amber-300 bg-amber-50 text-amber-900 text-sm text-center"
+              >
+                Your account is waiting for approval. An administrator of this
+                Curio has to approve it before you can read your newspaper.
               </p>
             )}
 

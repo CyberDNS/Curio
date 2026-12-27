@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.models.article import Article
 from app.models.category import Category
 from app.models.settings import UserSettings
+from app.models.user import User, UserState
 from app.services import system_status
 from app.services.downvote_handler import DownvoteHandler
 from app.services.duplicate_detector import DuplicateDetector
@@ -212,8 +213,11 @@ class LLMProcessor:
             return {}
 
         def query(session: Session, ids: list[int] | None):
-            q = session.query(Article.id, Article.user_id).filter(
-                Article.summary.is_(None)
+            # Users who are deactivated or wait for approval cause no AI cost
+            q = (
+                session.query(Article.id, Article.user_id)
+                .join(User, User.id == Article.user_id)
+                .filter(Article.summary.is_(None), User.state == UserState.ACTIVE)
             )
             if ids is not None:
                 q = q.filter(Article.id.in_(ids))
