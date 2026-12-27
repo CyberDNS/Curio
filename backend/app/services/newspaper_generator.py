@@ -8,6 +8,7 @@ from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User, UserState
+from app.services.subscriptions import ranking_score
 
 logger = logging.getLogger(__name__)
 
@@ -275,19 +276,16 @@ class NewspaperGenerator:
             """Opened or dismissed: it goes to its section, not the front page."""
             return bool(a.is_read or a.is_dismissed)
 
-        # Sort articles within each category by score (descending)
+        # Sort articles within each category by score (descending); a
+        # paywalled article the reader does not subscribe to is demoted
         for cat_id in articles_by_category:
             articles_by_category[cat_id] = sorted(
-                articles_by_category[cat_id],
-                key=lambda a: a.adjusted_relevance_score or a.relevance_score or 0.0,
-                reverse=True,
+                articles_by_category[cat_id], key=ranking_score, reverse=True
             )
 
         # Sort uncategorized articles by score
         articles_uncategorized = sorted(
-            articles_uncategorized,
-            key=lambda a: a.adjusted_relevance_score or a.relevance_score or 0.0,
-            reverse=True,
+            articles_uncategorized, key=ranking_score, reverse=True
         )
 
         # STEP 4: Select articles for Today section based on quality tiers
@@ -345,13 +343,12 @@ class NewspaperGenerator:
             )
 
         # Sort Today articles: not yet shown first, then by score
+        # (paywalled articles the reader does not subscribe to demoted)
         today_articles = sorted(
             today_articles,
             key=lambda a: (
                 bool(a.is_shown),  # False (not shown yet) sorts before True
-                -(
-                    a.adjusted_relevance_score or a.relevance_score or 0.0
-                ),  # Descending score
+                -ranking_score(a),  # Descending score, paywalled demoted
             ),
         )
 
@@ -381,7 +378,7 @@ class NewspaperGenerator:
                 key=lambda a: (
                     left_front_page(a),
                     bool(a.is_shown),
-                    -(a.adjusted_relevance_score or a.relevance_score or 0.0),
+                    -ranking_score(a),
                 ),
             )
 

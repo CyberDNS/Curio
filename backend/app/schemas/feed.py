@@ -29,6 +29,7 @@ class FeedUpdate(BaseModel):
     description: str | None = None
     is_active: bool | None = None
     fetch_interval: int | None = None
+    is_subscribed: bool | None = None
 
 
 class Feed(FeedBase):
@@ -42,6 +43,8 @@ class Feed(FeedBase):
     suggested_url: str | None = None
     suggested_source_type: SourceType | None = None
     rediscovered_at: UTCDateTime | None = None
+    # The reader pays for this source
+    is_subscribed: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -76,3 +79,12 @@ class DiscoverResponse(BaseModel):
     status: str
     message: str
     offers: list[SourceOffer]
+
+
+class WorthSubscribing(BaseModel):
+    """The paid source the reader ran into most often lately"""
+
+    feed_id: int
+    source: str
+    article_count: int
+    days: int

@@ -61,6 +61,8 @@ class Article(ArticleBase):
 
     # Feed source information
     feed_source_title: str | None = None  # From feed.source_title
+    # Behind a paywall the reader does not subscribe to
+    is_paywalled: bool = False
 
     # Duplicate detection
     is_duplicate: bool = False
@@ -112,6 +114,8 @@ class ArticleList(BaseModel):
 
     # Feed source information
     feed_source_title: str | None = None
+    # Behind a paywall the reader does not subscribe to
+    is_paywalled: bool = False
 
     # Duplicate detection (without embedding)
     is_duplicate: bool = False
