@@ -14,6 +14,9 @@ import type {
   FetchFeedsResult,
   AppStatus,
   DiscoverResult,
+  AdminUser,
+  AdminActionResult,
+  SignupMode,
 } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
@@ -47,11 +50,38 @@ const processQueue = (error: unknown = null) => {
   failedQueue = [];
 };
 
+export type AccessRefusal = "deactivated" | "pending";
+
+/** Why the server refused the account, from a 403 answer, or null */
+export function accessRefusal(status?: number, detail?: unknown): AccessRefusal | null {
+  if (status !== 403) return null;
+  if (detail === "account_deactivated") return "deactivated";
+  if (detail === "account_pending") return "pending";
+  return null;
+}
+
+function refusalOf(error: unknown): AccessRefusal | null {
+  const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })
+    ?.response;
+  return accessRefusal(response?.status, response?.data?.detail);
+}
+
+/** The account was deactivated or waits for approval: leave the app at once */
+function announceRefusal(reason: AccessRefusal) {
+  window.dispatchEvent(new CustomEvent("authRefused", { detail: reason }));
+}
+
 // Response interceptor to handle token refresh on 401 errors
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
+    const refusal = refusalOf(error);
+    if (refusal) {
+      announceRefusal(refusal);
+      return Promise.reject(error);
+    }
 
     // If error is 401 and we haven't already tried to refresh
     if (error.response?.status === 401 && !originalRequest._retry) {
@@ -95,7 +125,12 @@ api.interceptors.response.use(
         processQueue(refreshError);
 
         // Dispatch event to trigger logout/redirect to login
-        window.dispatchEvent(new Event("authExpired"));
+        const refusal = refusalOf(refreshError);
+        if (refusal) {
+          announceRefusal(refusal);
+        } else {
+          window.dispatchEvent(new Event("authExpired"));
+        }
 
         return Promise.reject(refreshError);
       } finally {
@@ -461,6 +496,42 @@ export const checkArticleSaved = async (
 // Tags
 export const getTags = async (params?: { search?: string }): Promise<Tag[]> => {
   const { data } = await api.get("/tags/", { params });
+  return data;
+};
+
+// Administration (administrators only)
+export const getAdminUsers = async (): Promise<AdminUser[]> => {
+  const { data } = await api.get("/admin/users");
+  return data;
+};
+
+export const setUserState = async (
+  id: number,
+  action: "deactivate" | "reactivate" | "approve"
+): Promise<AdminUser> => {
+  const { data } = await api.post(`/admin/users/${id}/${action}`);
+  return data;
+};
+
+export const deleteUser = async (id: number): Promise<AdminActionResult> => {
+  const { data } = await api.delete(`/admin/users/${id}`);
+  return data;
+};
+
+export const getSignupMode = async (): Promise<SignupMode> => {
+  const { data } = await api.get("/admin/signup");
+  return data.mode;
+};
+
+export const setSignupMode = async (mode: SignupMode): Promise<SignupMode> => {
+  const { data } = await api.put("/admin/signup", { mode });
+  return data.mode;
+};
+
+export const runInstanceAction = async (
+  action: "cleanup" | "fetch-all"
+): Promise<AdminActionResult> => {
+  const { data } = await api.post(`/admin/actions/${action}`);
   return data;
 };
 

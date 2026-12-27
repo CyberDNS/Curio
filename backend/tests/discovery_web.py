@@ -15,6 +15,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "discovery"
 PUBLIC_IP = "93.184.216.34"
 
 
+def requested_url(request) -> str:
+    """The URL a pinned request was made for (it goes to the resolved address)."""
+    host = request.headers.get("host", request.url.netloc.decode())
+    return f"{request.url.scheme}://{host}{request.url.raw_path.decode()}"
+
+
 def fixture(name: str) -> bytes:
     return (FIXTURES / name).read_bytes()
 

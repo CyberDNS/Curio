@@ -76,9 +76,10 @@ class Settings(BaseSettings):
     RSS_FETCH_INTERVAL: int = 60  # minutes
     FEED_FETCH_CONCURRENCY: int = 5  # Feeds fetched at the same time
 
-    # Hosts that may resolve to internal addresses when Curio searches a site
-    # or reads a news sitemap (comma-separated host names, e.g. feeds that run
-    # inside the operator's own network). All other internal addresses are refused.
+    # Hosts that may resolve to internal addresses when Curio fetches a feed or
+    # news sitemap or searches a site (comma-separated host names, e.g. feeds
+    # that run inside the operator's own network). All other internal
+    # addresses are refused.
     ALLOWED_INTERNAL_HOSTS: str = ""
 
     @property

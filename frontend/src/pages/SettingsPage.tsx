@@ -3,12 +3,16 @@ import FeedSettings from '../components/Settings/FeedSettings'
 import CategorySettings from '../components/Settings/CategorySettings'
 import LLMSettings from '../components/Settings/LLMSettings'
 import AppSettings from '../components/Settings/AppSettings'
+import UserSettings from '../components/Settings/UserSettings'
 import PageHeader from '../components/Layout/PageHeader'
+import { useAuth } from '../contexts/AuthContext'
 
-type Tab = 'feeds' | 'categories' | 'llm' | 'app'
+type Tab = 'feeds' | 'categories' | 'llm' | 'app' | 'users'
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('feeds')
+  const { user } = useAuth()
+  const isAdmin = Boolean(user?.is_admin)
 
   return (
     <div>
@@ -60,6 +64,18 @@ export default function SettingsPage() {
           >
             Appearance
           </button>
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('users')}
+              className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
+                activeTab === 'users'
+                  ? 'border-newspaper-900 text-newspaper-900'
+                  : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
+              }`}
+            >
+              Users
+            </button>
+          )}
         </div>
       </div>
 
@@ -69,6 +85,7 @@ export default function SettingsPage() {
         {activeTab === 'categories' && <CategorySettings />}
         {activeTab === 'llm' && <LLMSettings />}
         {activeTab === 'app' && <AppSettings />}
+        {activeTab === 'users' && isAdmin && <UserSettings />}
       </div>
     </div>
   )

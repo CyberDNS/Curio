@@ -215,10 +215,36 @@ Go to **Settings → Categories** to organize your feeds:
 | `SECRET_KEY`             | Yes      | -                        | Random string for JWT tokens (min 32 chars)                                      |
 | `POSTGRES_PASSWORD`      | Yes      | -                        | Database password                                                                |
 | `DEV_MODE`               | No       | `false`                  | Set to `true` for single-user mode                                               |
+| `OPERATOR_EMAILS`        | No       | -                        | Emails of the administrators; without it, the user who signed up first           |
 | `RSS_FETCH_INTERVAL`     | No       | `60`                     | Minutes between automatic feed updates                                           |
 | `FEED_FETCH_CONCURRENCY` | No       | `5`                      | Feeds fetched at the same time                                                   |
+| `ALLOWED_INTERNAL_HOSTS` | No       | -                        | Hosts on your own network that feeds may use, e.g. a self-hosted RSSHub          |
 | `MAX_TOTAL_STORAGE`      | No       | `1073741824` (1 GB)      | Image folder limit in bytes; old images that saved articles don't need make room |
 | `MAX_IMAGE_SIZE`         | No       | `10485760` (10 MB)       | Largest image downloaded, in bytes                                               |
+
+### Administrators and Users
+
+Administrators manage the users of an instance in **Settings → Users**: they see
+everyone with their last sign-in, approve, deactivate, reactivate or delete users
+(deleting removes all of a user's data), choose who may sign up (everyone the
+login provider accepts, or only users they approve), and start cleanup and feed
+updates for the whole instance. A deactivated user loses access at once.
+
+The administrators are the users listed in `OPERATOR_EMAILS`. Without that list,
+the user who signed up first (the oldest account that is still active) is the
+administrator, so an existing single-user instance keeps working without changes.
+
+### Feeds on Your Own Network
+
+Curio refuses feed addresses on internal networks (private or loopback
+addresses), also when a feed redirects there, unless the host is listed in
+`ALLOWED_INTERNAL_HOSTS`. This keeps users from making the server read its own
+network.
+
+**Upgrading:** feeds on internal addresses (for example a self-hosted RSSHub)
+used to work for every user. After the update they show as failing, with an
+error naming `ALLOWED_INTERNAL_HOSTS`, until you add their host there, e.g.
+`ALLOWED_INTERNAL_HOSTS=rsshub.home.arpa`.
 
 ### Using Another LLM Provider
 

@@ -7,7 +7,7 @@ from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
-from app.models.user import User
+from app.models.user import User, UserState
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class NewspaperGenerator:
 
     async def generate_newspapers_for_all_users(self) -> dict[str, int]:
         """Generate newspapers for all active users."""
-        users = self.db.query(User).filter(User.is_active.is_(True)).all()
+        users = self.db.query(User).filter(User.state == UserState.ACTIVE).all()
 
         results = {"total_users": len(users), "successful": 0, "failed": 0}
 

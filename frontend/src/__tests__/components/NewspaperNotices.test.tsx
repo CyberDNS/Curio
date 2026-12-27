@@ -29,7 +29,7 @@ vi.mock("../../components/Articles/index", () => ({
 
 const auth = vi.hoisted(() => ({ isOperator: false }));
 vi.mock("../../contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: 1, is_operator: auth.isOperator } }),
+  useAuth: () => ({ user: { id: 1, is_admin: auth.isOperator } }),
 }));
 
 const since = new Date(Date.now() - 2 * 86400000)

@@ -102,7 +102,10 @@ MESSAGES = {
     "robots": (
         "The site's robots.txt does not allow Curio to read it, so it was not searched."
     ),
-    "blocked": "This address points to an internal network, which Curio does not search.",
+    "blocked": (
+        "This address is on an internal network, and the operator of this Curio "
+        "has not allowed it. They can add its host to ALLOWED_INTERNAL_HOSTS."
+    ),
     "invalid": "This is not a valid web address.",
 }
 REFUSED_STATUSES = frozenset({401, 403, 429, 451})
@@ -433,7 +436,13 @@ async def discover_sources(address: str, *, typed: bool = True) -> DiscoveryResu
         return DiscoveryResult(status="invalid")
 
     async with http_client() as client:
-        fetcher = PoliteFetcher(client, max_requests=MAX_REQUESTS, max_bytes=MAX_BYTES)
+        # Hosts the operator lists in ALLOWED_INTERNAL_HOSTS, nothing else
+        fetcher = PoliteFetcher(
+            client,
+            max_requests=MAX_REQUESTS,
+            max_bytes=MAX_BYTES,
+            allow_internal=True,
+        )
         search = _Search(fetcher)
         try:
             async with asyncio.timeout(SEARCH_TIMEOUT):

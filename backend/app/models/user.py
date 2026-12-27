@@ -5,6 +5,16 @@ from app.core.clock import utcnow
 from app.core.database import Base
 
 
+class UserState:
+    """Whether a user may use Curio."""
+
+    ACTIVE = "active"
+    PENDING = "pending"  # Signed up, waits for an administrator's approval
+    DEACTIVATED = "deactivated"
+
+    ALL = (ACTIVE, PENDING, DEACTIVATED)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -22,12 +32,18 @@ class User(Base):
     preferred_username = Column(String)
 
     # Metadata
-    is_active = Column(Boolean, default=True)
-    # Operators see problems only the deployment can fix (AI provider, storage).
-    # Set from OPERATOR_EMAILS at every sign-in.
-    is_operator = Column(Boolean, default=False, nullable=False, server_default=false())
+    state = Column(
+        String(20),
+        default=UserState.ACTIVE,
+        nullable=False,
+        server_default=UserState.ACTIVE,
+        index=True,
+    )
+    # Listed as administrator by the deployment (OPERATOR_EMAILS), set at every
+    # sign-in. Whether a user is an administrator: app.services.users.is_admin.
+    is_admin = Column(Boolean, default=False, nullable=False, server_default=false())
     created_at = Column(DateTime, default=utcnow, index=True)
-    last_login = Column(DateTime, default=utcnow)
+    last_login = Column(DateTime)  # Last sign-in that got a session
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
@@ -38,3 +54,11 @@ class User(Base):
     newspapers = relationship("Newspaper", back_populates="user")
     saved_articles = relationship("SavedArticle", back_populates="user")
     tags = relationship("Tag", back_populates="user")
+
+    @property
+    def is_active(self) -> bool:
+        return self.state == UserState.ACTIVE
+
+    @is_active.setter
+    def is_active(self, value: bool) -> None:
+        self.state = UserState.ACTIVE if value else UserState.DEACTIVATED

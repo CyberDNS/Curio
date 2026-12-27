@@ -18,6 +18,7 @@ from app.services.article_cleanup import ArticleCleanupService
 from app.services.llm_processor import LLMProcessor
 from app.services.rate_limiter import TokenBucketRateLimiter
 from app.services.rss_fetcher import RSSFetcher
+from tests.discovery_web import requested_url
 from tests.test_per_user_processing import (
     categories_of,
     offered_category_ids,
@@ -55,7 +56,7 @@ class Web:
             return httpx.Response(
                 200, headers={"content-type": "image/jpeg"}, content=JPEG
             )
-        status, body = self.feeds[str(request.url)]
+        status, body = self.feeds[requested_url(request)]
         return httpx.Response(status, text=body)
 
     def count(self, url: str) -> int:
@@ -74,7 +75,8 @@ class Web:
 @pytest.fixture(autouse=True)
 def media(tmp_path, monkeypatch, fake_dns):
     monkeypatch.setattr(settings, "MEDIA_ROOT", str(tmp_path))
-    fake_dns["img.example"] = ["93.184.216.34"]
+    for host in ("img.example", "news.example", "other.example"):
+        fake_dns[host] = ["93.184.216.34"]
     return tmp_path
 
 

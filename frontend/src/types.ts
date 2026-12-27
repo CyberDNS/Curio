@@ -229,3 +229,24 @@ export interface DiscoverResult {
   message: string;
   offers: SourceOffer[];
 }
+
+/** A user of the instance, as administrators see them */
+export interface AdminUser {
+  id: number;
+  name: string | null;
+  email: string;
+  state: "active" | "pending" | "deactivated";
+  is_admin: boolean;
+  /** The signed-in administrator themselves */
+  is_me: boolean;
+  created_at: string | null;
+  last_login: string | null;
+}
+
+/** Who may sign up: everyone the login provider accepts, or approved users only */
+export type SignupMode = "open" | "approval";
+
+export interface AdminActionResult {
+  message: string;
+  details: Record<string, number>;
+}

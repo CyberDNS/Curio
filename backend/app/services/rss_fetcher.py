@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import to_naive_utc, utcnow
 from app.models.article import Article
 from app.models.feed import Feed
+from app.models.user import User, UserState
 from app.services import system_status
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 from app.services.news_sitemap import SitemapParseError
@@ -22,7 +23,11 @@ from app.services.safe_fetch import (
     BlockedAddressError,
     FetchError,
     ResponseTooLargeError,
+    TooManyRedirectsError,
     UpstreamStatusError,
+    internal_address_refusal,
+    open_url,
+    read_limited,
 )
 from app.services.safe_image_fetch import ImageFetchError, fetch_image
 from app.services.sitemap_source import (
@@ -34,7 +39,8 @@ from app.services.sitemap_source import (
 logger = logging.getLogger(__name__)
 
 
-MAX_FEED_REDIRECTS = 5
+# Largest feed document read, in bytes
+MAX_FEED_SIZE = 20 * 1024 * 1024
 PERMANENT_REDIRECT_CODES = {301, 308}
 
 
@@ -46,7 +52,9 @@ class FeedFetchError(Exception):
 class FeedDownload:
     """A downloaded and parsed feed address, before it is applied to feeds."""
 
-    response: httpx.Response | None  # None for a news sitemap
+    # Where the feed was read, after redirects (None for a news sitemap)
+    final_url: str | None
+    redirects: list[int]  # Status of each redirect followed
     title: str | None
     description: str | None
     articles: list[dict]
@@ -65,7 +73,9 @@ def describe_fetch_error(error: BaseException) -> str:
     if isinstance(error, RobotsDisallowedError):
         return "not allowed by the site's robots.txt"
     if isinstance(error, BlockedAddressError):
-        return "internal address refused"
+        return internal_address_refusal(error.host)
+    if isinstance(error, TooManyRedirectsError):
+        return "too many redirects"
     if isinstance(error, UpstreamStatusError):
         return f"HTTP {error.upstream_status}"
     if isinstance(error, ResponseTooLargeError):
@@ -136,13 +146,34 @@ class RSSFetcher:
 
     def _apply_download(self, feed: Feed, download: FeedDownload) -> None:
         """Record a successful download on a feed: new address, metadata, health."""
-        if download.response is not None:
-            self._update_moved_feed_url(feed, download.response)
+        if download.final_url is not None:
+            self._update_moved_feed_url(feed, download.final_url, download.redirects)
         if download.title:
             feed.title = download.title
         if download.description:
             feed.description = download.description
         self._record_feed_success(feed)
+
+    @staticmethod
+    async def _get_feed(
+        url: str, client: httpx.AsyncClient
+    ) -> tuple[bytes, str, list[int]]:
+        """The body of a feed address, where it was found, and the redirects.
+
+        Every hop gets the address check of the image proxy: internal
+        addresses only for hosts the operator lists in ALLOWED_INTERNAL_HOSTS.
+        """
+        redirects: list[int] = []
+        async with open_url(url, client, allow_internal=True, redirects=redirects) as (
+            response,
+            final_url,
+        ):
+            if response.status_code >= 400:
+                raise UpstreamStatusError(response.status_code)
+            if 300 <= response.status_code < 400:
+                raise FeedFetchError(f"redirect (HTTP {response.status_code})")
+            body = await read_limited(response, MAX_FEED_SIZE)
+        return body, str(final_url), redirects
 
     async def _download_feed(
         self,
@@ -156,17 +187,12 @@ class RSSFetcher:
         this address, without an await in between.
         """
         if client is None:
-            async with httpx.AsyncClient(
-                timeout=30.0,
-                follow_redirects=True,
-                max_redirects=MAX_FEED_REDIRECTS,
-            ) as own_client:
-                response = await own_client.get(url)
+            async with httpx.AsyncClient(timeout=30.0) as own_client:
+                body, final_url, redirects = await self._get_feed(url, own_client)
         else:
-            response = await client.get(url)
-        response.raise_for_status()
+            body, final_url, redirects = await self._get_feed(url, client)
 
-        parsed = feedparser.parse(response.text)
+        parsed = feedparser.parse(body)
 
         # A page that is not a feed parses to nothing; an empty feed has a version
         if not parsed.entries and (parsed.bozo or not parsed.version):
@@ -207,7 +233,8 @@ class RSSFetcher:
 
         logger.debug(f"Fetched {len(articles)} articles from {url}")
         return FeedDownload(
-            response=response,
+            final_url=final_url,
+            redirects=redirects,
             title=parsed.feed.get("title"),
             description=parsed.feed.get("description"),
             articles=articles,
@@ -221,7 +248,11 @@ class RSSFetcher:
         title, articles = await reader.read(url, days_back)
         logger.debug(f"Fetched {len(articles)} articles from news sitemap {url}")
         return FeedDownload(
-            response=None, title=title, description=None, articles=articles
+            final_url=None,
+            redirects=[],
+            title=title,
+            description=None,
+            articles=articles,
         )
 
     def _record_feed_success(self, feed: Feed) -> None:
@@ -246,21 +277,21 @@ class RSSFetcher:
             logger.error(f"Error saving the state of feed {feed.url}: {e!r}")
             self.db.rollback()
 
-    def _update_moved_feed_url(self, feed: Feed, response: httpx.Response) -> None:
+    def _update_moved_feed_url(
+        self, feed: Feed, new_url: str, redirects: list[int]
+    ) -> None:
         """Store the new address of a feed that moved permanently.
 
         Only when every redirect hop was permanent. The change is committed by
         the caller together with the other feed updates.
         """
         try:
-            history = list(response.history)
-            if not history:
+            if not redirects:
                 return
-            if not all(r.status_code in PERMANENT_REDIRECT_CODES for r in history):
+            if not all(code in PERMANENT_REDIRECT_CODES for code in redirects):
                 return
 
             old_url = feed.url
-            new_url = str(response.url)
             if new_url == old_url:
                 return
 
@@ -312,14 +343,26 @@ class RSSFetcher:
 
         Feeds are fetched FEED_FETCH_CONCURRENCY at a time.
         """
-        query = self.db.query(Feed).filter(Feed.is_active.is_(True))
-        if user_id is not None:
-            query = query.filter(Feed.user_id == user_id)
-        feeds = query.all()
-        results = await self._fetch_feeds(feeds, days_back)
+        results = await self.fetch_feeds_of_active_users(days_back, user_id)
         total_articles = sum(result.new_articles for result in results)
         logger.info(f"Fetched total of {total_articles} new articles")
         return total_articles
+
+    async def fetch_feeds_of_active_users(
+        self, days_back: int | None = None, user_id: int | None = None
+    ) -> list[FeedFetchResult]:
+        """Fetch the active feeds of active users (of one user, if given).
+
+        Feeds of users who are deactivated or wait for approval are skipped.
+        """
+        query = (
+            self.db.query(Feed)
+            .join(User, User.id == Feed.user_id)
+            .filter(Feed.is_active.is_(True), User.state == UserState.ACTIVE)
+        )
+        if user_id is not None:
+            query = query.filter(Feed.user_id == user_id)
+        return await self._fetch_feeds(query.all(), days_back)
 
     async def _fetch_feeds(
         self, feeds: list[Feed], days_back: int | None
@@ -342,11 +385,8 @@ class RSSFetcher:
             groups.setdefault((feed.url, feed.source_type or "rss"), []).append(feed)
         semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
 
-        async with httpx.AsyncClient(
-            timeout=30.0,
-            follow_redirects=True,
-            max_redirects=MAX_FEED_REDIRECTS,
-        ) as client:
+        # Redirects are followed by hand, each hop checked (safe_fetch)
+        async with httpx.AsyncClient(timeout=30.0) as client:
 
             async def fetch_one(key: tuple[str, str], group: list[Feed]):
                 url, source_type = key

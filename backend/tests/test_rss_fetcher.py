@@ -1,7 +1,7 @@
 """Tests for RSS fetcher service."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 import pytest
@@ -9,6 +9,7 @@ import pytest
 from app.core.config import settings
 from app.models.article import Article
 from app.services.rss_fetcher import RSSFetcher
+from tests.discovery_web import requested_url
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
@@ -27,11 +28,8 @@ class TestRSSFetcher:
         """Test successful feed fetching."""
         fetcher = RSSFetcher(db_session)
 
-        with patch("httpx.AsyncClient.get") as mock_get:
-            mock_response = Mock()
-            mock_response.text = mock_rss_feed_data
-            mock_response.raise_for_status = Mock()
-            mock_get.return_value = mock_response
+        with patch("httpx.AsyncClient.send") as mock_get:
+            mock_get.return_value = feed_response(mock_rss_feed_data)
 
             articles = await fetcher.fetch_feed(test_feed)
 
@@ -47,11 +45,8 @@ class TestRSSFetcher:
         """Test feed fetching with date filtering."""
         fetcher = RSSFetcher(db_session)
 
-        with patch("httpx.AsyncClient.get") as mock_get:
-            mock_response = Mock()
-            mock_response.text = mock_rss_feed_data
-            mock_response.raise_for_status = Mock()
-            mock_get.return_value = mock_response
+        with patch("httpx.AsyncClient.send") as mock_get:
+            mock_get.return_value = feed_response(mock_rss_feed_data)
 
             # Fetch only articles from last 1 day (should filter out old articles)
             articles = await fetcher.fetch_feed(test_feed, days_back=1)
@@ -64,7 +59,7 @@ class TestRSSFetcher:
         """Test feed fetching with HTTP error."""
         fetcher = RSSFetcher(db_session)
 
-        with patch("httpx.AsyncClient.get") as mock_get:
+        with patch("httpx.AsyncClient.send") as mock_get:
             mock_get.side_effect = Exception("HTTP Error")
 
             articles = await fetcher.fetch_feed(test_feed)
@@ -76,15 +71,8 @@ class TestRSSFetcher:
         """Test fetching and storing articles from a single feed."""
         fetcher = RSSFetcher(db_session)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
-            mock_client = AsyncMock()
-            mock_client_class.return_value.__aenter__.return_value = mock_client
-
-            # Mock feed fetch
-            mock_response = Mock()
-            mock_response.text = mock_rss_feed_data
-            mock_response.raise_for_status = Mock()
-            mock_client.get.return_value = mock_response
+        with patch("httpx.AsyncClient.send") as send:
+            send.return_value = feed_response(mock_rss_feed_data)
 
             count = await fetcher.fetch_single_feed(test_feed)
 
@@ -268,6 +256,12 @@ class TestRSSFetcher:
         assert [r.url.host for r in requests] == ["93.184.216.34", "93.184.216.35"]
 
 
+def feed_response(text: str) -> httpx.Response:
+    return httpx.Response(
+        200, text=text, request=httpx.Request("GET", "https://example.com/feed.xml")
+    )
+
+
 FEED_OLD = "https://example.com/feed.xml"
 FEED_NEW = "https://example.org/new-feed.xml"
 
@@ -277,7 +271,7 @@ def _serve(routes, calls=None):
     real_client = httpx.AsyncClient
 
     def handler(request):
-        url = str(request.url)
+        url = requested_url(request)
         if calls is not None:
             calls.append(url)
         status, headers, body = routes[url]

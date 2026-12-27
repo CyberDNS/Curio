@@ -12,6 +12,7 @@ from app.models.system_status import SystemStatus
 from app.models.user import User
 from app.schemas.status import AIStatus, OperatorStatus, Status, StorageStatus
 from app.services.system_status import STATUS_ID
+from app.services.users import is_admin
 
 router = APIRouter()
 
@@ -42,7 +43,7 @@ def get_status(
     ai_failing = bool(system and system.ai_failing_since)
 
     operator = None
-    if current_user.is_operator:
+    if is_admin(db, current_user):
         operator = OperatorStatus(
             ai=AIStatus(
                 failing=ai_failing,

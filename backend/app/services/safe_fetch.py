@@ -47,6 +47,19 @@ class InvalidURLError(FetchError):
 class BlockedAddressError(FetchError):
     status_code = 403
 
+    def __init__(self, message: str = "", host: str | None = None):
+        super().__init__(message)
+        self.host = host
+
+
+def internal_address_refusal(host: str | None) -> str:
+    """Why a feed on an internal address is refused, with the one-line fix."""
+    address = host or "this internal address"
+    return (
+        f"{address} is on an internal network, and the operator of this Curio "
+        "has not allowed it (add the host to ALLOWED_INTERNAL_HOSTS)"
+    )
+
 
 class TooManyRedirectsError(FetchError):
     status_code = 400
@@ -116,7 +129,9 @@ async def checked_address(url: httpx.URL, *, allow_internal: bool = False) -> IP
         return addresses[0]
     blocked = [a for a in addresses if not is_public_address(a)]
     if blocked:
-        raise BlockedAddressError(f"{host} resolves to non-public address {blocked[0]}")
+        raise BlockedAddressError(
+            f"{host} resolves to non-public address {blocked[0]}", host=host
+        )
     return addresses[0]
 
 
@@ -158,6 +173,7 @@ async def open_url(
     headers: dict[str, str] | None = None,
     allow_internal: bool = False,
     before_hop: Callable[[httpx.URL], Awaitable[None]] | None = None,
+    redirects: list[int] | None = None,
 ) -> AsyncIterator[tuple[httpx.Response, httpx.URL]]:
     """Open an untrusted URL with the checks described above.
 
@@ -165,7 +181,8 @@ async def open_url(
     before_hop is awaited before every request, also for redirect targets;
     it may raise to refuse the hop (a page budget, robots.txt). Raises
     FetchError subclasses for refused fetches; network errors from httpx
-    (httpx.RequestError) pass through.
+    (httpx.RequestError) pass through. The status of every redirect followed
+    is appended to redirects, if given.
     """
     current = parse_url(url)
 
@@ -182,6 +199,8 @@ async def open_url(
                     current = current.join(location)
                 except httpx.InvalidURL as e:
                     raise InvalidURLError("Invalid redirect target") from e
+                if redirects is not None:
+                    redirects.append(response.status_code)
                 continue
             yield response, current
             return

@@ -18,6 +18,7 @@ from app.models.saved_article import SavedArticle
 from app.services import image_storage
 from app.services.article_cleanup import ArticleCleanupService
 from app.services.rss_fetcher import RSSFetcher
+from tests.discovery_web import requested_url
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
 IMAGE_SIZE = 1000
@@ -75,7 +76,7 @@ def web(monkeypatch, fake_dns):
     state = {"delay": 0.0, "in_flight": 0, "max_in_flight": 0}
 
     async def respond(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
+        url = requested_url(request)
         if url in feeds:
             state["in_flight"] += 1
             state["max_in_flight"] = max(state["max_in_flight"], state["in_flight"])
@@ -100,7 +101,11 @@ def web(monkeypatch, fake_dns):
 
     monkeypatch.setattr(httpx, "AsyncClient", client)
     # Image hosts of the tests resolve to a public address
-    for host in ("img.example.com", "old.example.com"):
+    for host in (
+        "img.example.com",
+        "old.example.com",
+        *(f"{name}.example.com" for name in ("a", "b", "c", "d", "e", "news")),
+    ):
         fake_dns[host] = ["93.184.216.34"]
     return feeds, images, state
 

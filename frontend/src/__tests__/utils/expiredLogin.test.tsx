@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import axios, {
   AxiosError,
   type AxiosAdapter,
@@ -205,3 +205,63 @@ describe("Expired login", () => {
     expect(urls.slice(0, 2)).toEqual(["/api/auth/me", "/api/auth/refresh"]);
   });
 });
+
+describe("Account refused by an administrator", () => {
+  function renderWithLogin() {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <MemoryRouter initialEntries={["/"]}>
+          <AuthProvider>
+            <Routes>
+              <Route path="/" element={<CategoryList />} />
+              <Route path="/login" element={<LoginProbe />} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  it("leaves an open page for the login page when deactivated", async () => {
+    replies = {
+      "GET /categories/": [{ status: 403, data: { detail: "account_deactivated" } }],
+    };
+
+    renderWithLogin();
+
+    expect(await screen.findByText("Login: deactivated")).toBeInTheDocument();
+    // No refresh: the account itself is refused
+    expect(requests()).toEqual(["GET /categories/"]);
+  });
+
+  it("is refused when the refresh says so", async () => {
+    replies = {
+      "GET /categories/": [{ status: 401 }],
+      "POST /api/auth/refresh": [{ status: 403, data: { detail: "account_deactivated" } }],
+    };
+
+    renderWithLogin();
+
+    expect(await screen.findByText("Login: deactivated")).toBeInTheDocument();
+  });
+
+  it("checks the account on start", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ detail: "account_pending" }), { status: 403 })
+      )
+    );
+    replies = { "GET /categories/": [{ status: 200, data: [] }] };
+
+    renderWithLogin();
+
+    expect(await screen.findByText("Login: pending")).toBeInTheDocument();
+  });
+});
+
+function LoginProbe() {
+  const [params] = useSearchParams();
+  return <p>Login: {params.get("error")}</p>;
+}
