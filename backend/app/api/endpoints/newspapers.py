@@ -17,16 +17,23 @@ router = APIRouter()
 
 @router.get("/today", response_model=NewspaperSchema)
 async def get_today_newspaper(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+    fresh: bool = Query(
+        False,
+        description="Put the edition together again first, e.g. when the reader comes back",
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """Get today's newspaper for the current user. Generates if not exists."""
     today = datetime.now().date()
 
-    newspaper = (
-        db.query(Newspaper)
-        .filter(Newspaper.user_id == current_user.id, Newspaper.date == today)
-        .first()
-    )
+    newspaper = None
+    if not fresh:
+        newspaper = (
+            db.query(Newspaper)
+            .filter(Newspaper.user_id == current_user.id, Newspaper.date == today)
+            .first()
+        )
 
     if not newspaper:
         # Generate newspaper for today

@@ -17,8 +17,8 @@ from app.core.database import get_db
 from app.models.article import Article
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
+from app.schemas.article import ArticleIds, ArticleUpdate
 from app.schemas.article import ArticleList as ArticleListSchema
-from app.schemas.article import ArticleUpdate
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -266,7 +266,9 @@ def update_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Update article status (read) for the current user."""
+    """Update article status (read, dismissed) for the current user.
+
+    Dismissing takes an article off the next front page; it is no vote."""
     # Validate article_id
     validate_positive_int(article_id, "article_id")
 
@@ -375,6 +377,29 @@ def mark_all_read(
     count = query.update({"is_read": True})
     db.commit()
     return {"message": f"Marked {count} articles as read"}
+
+
+@router.post("/mark-shown")
+def mark_shown(
+    shown: ArticleIds,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record that articles were on screen. They stay unread, but move down
+    the next time the front page is put together."""
+    if not shown.article_ids:
+        return {"updated": 0}
+    count = (
+        db.query(Article)
+        .filter(
+            Article.user_id == current_user.id,
+            Article.id.in_(shown.article_ids),
+            Article.is_shown.is_(False),
+        )
+        .update({"is_shown": True}, synchronize_session=False)
+    )
+    db.commit()
+    return {"updated": count}
 
 
 @router.post("/{article_id}/downvote")

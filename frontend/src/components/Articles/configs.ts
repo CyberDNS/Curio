@@ -22,6 +22,7 @@ export const READER_CONFIG: ArticleDisplayConfig = {
     save: true,
     share: true,
     downvote: true,
+    dismiss: true,
     reprocess: true,
     related: true,
   },
@@ -38,6 +39,11 @@ export const SAVED_CONFIG: ArticleDisplayConfig = {
     ...READER_CONFIG.showMeta,
     category: true,
     unreadBadge: false,
+  },
+  // Dismissing takes an article off the front page; it means nothing here
+  showActions: {
+    ...READER_CONFIG.showActions,
+    dismiss: false,
   },
 };
 

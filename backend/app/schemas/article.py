@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.types import UTCDateTime
 
@@ -21,6 +21,13 @@ class ArticleCreate(ArticleBase):
 
 class ArticleUpdate(BaseModel):
     is_read: bool | None = None
+    is_dismissed: bool | None = None
+
+
+class ArticleIds(BaseModel):
+    """A batch of article ids, e.g. the articles that were on screen"""
+
+    article_ids: list[int] = Field(max_length=500)
 
 
 class Article(ArticleBase):
@@ -61,7 +68,9 @@ class Article(ArticleBase):
     title_embedding: str | None = None  # JSON string of embedding vector
 
     # Metadata
-    is_read: bool = False  # False = "NEW" article, True = read
+    is_read: bool = False  # False = "NEW" article, True = opened
+    is_dismissed: bool = False
+    is_shown: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -110,6 +119,8 @@ class ArticleList(BaseModel):
 
     # Metadata
     is_read: bool = False
+    is_dismissed: bool = False
+    is_shown: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
 

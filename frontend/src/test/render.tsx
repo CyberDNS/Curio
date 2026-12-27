@@ -16,6 +16,8 @@ interface RenderPageOptions {
   path?: string;
   /** Extra routes, e.g. a login page to land on */
   extraRoutes?: ReactElement;
+  /** The client of an earlier render, to keep its cache (navigating back) */
+  queryClient?: QueryClient;
 }
 
 export function createTestQueryClient() {
@@ -29,9 +31,13 @@ export function createTestQueryClient() {
 
 export function renderPage(
   ui: ReactElement,
-  { route = "/", path = "*", extraRoutes }: RenderPageOptions = {}
+  {
+    route = "/",
+    path = "*",
+    extraRoutes,
+    queryClient = createTestQueryClient(),
+  }: RenderPageOptions = {}
 ) {
-  const queryClient = createTestQueryClient();
   const user = userEvent.setup();
   const result = render(
     <QueryClientProvider client={queryClient}>

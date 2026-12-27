@@ -59,68 +59,15 @@
   @apply bg-newspaper-500;
 }
 
-/* Harry Potter-style newspaper image animation */
-@keyframes harryPotterFloat {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-  }
-  25% {
-    transform: translateY(-8px) scale(1.01);
-  }
-  50% {
-    transform: translateY(0) scale(1);
-  }
-  75% {
-    transform: translateY(-4px) scale(1.005);
-  }
+/* Newspaper pictures: still, except for a quiet crossfade during their turn */
+.picture-layer {
+  transition-property: opacity;
+  transition-timing-function: ease-in-out;
 }
 
-@keyframes harryPotterPulse {
-  0%,
-  100% {
-    opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+  .picture-layer {
+    transition: none !important;
+    animation: none !important;
   }
-  50% {
-    opacity: 0.85;
-  }
-}
-
-@keyframes subtleShift {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1) rotate(0deg);
-  }
-  25% {
-    transform: translate(3px, -3px) scale(1.008) rotate(0.5deg);
-  }
-  50% {
-    transform: translate(0, 0) scale(1) rotate(0deg);
-  }
-  75% {
-    transform: translate(-3px, 3px) scale(1.006) rotate(-0.5deg);
-  }
-}
-
-@keyframes magicalSway {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(5px);
-  }
-}
-
-.harry-potter-image {
-  animation: harryPotterFloat 5s ease-in-out infinite,
-    harryPotterPulse 4s ease-in-out infinite,
-    subtleShift 7s ease-in-out infinite, magicalSway 6s ease-in-out infinite;
-  transition: transform 0.3s ease;
-  transform-origin: center center;
-}
-
-.harry-potter-image:hover {
-  animation-play-state: paused;
-  transform: scale(1.08);
 }
