@@ -24,6 +24,9 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Page tests click through whole pages; with many test files running in
+    // parallel they can take longer than the default 5 s
+    testTimeout: 20000,
     // Dates in snapshots and tests do not depend on the machine's time zone
     env: { TZ: "UTC" },
     coverage: {
