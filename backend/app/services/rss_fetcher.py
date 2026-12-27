@@ -16,7 +16,20 @@ from app.models.article import Article
 from app.models.feed import Feed
 from app.services import system_status
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
+from app.services.news_sitemap import SitemapParseError
+from app.services.polite_fetch import RobotsDisallowedError
+from app.services.safe_fetch import (
+    BlockedAddressError,
+    FetchError,
+    ResponseTooLargeError,
+    UpstreamStatusError,
+)
 from app.services.safe_image_fetch import ImageFetchError, fetch_image
+from app.services.sitemap_source import (
+    MAX_ARTICLE_PAGES_PER_RUN,
+    NewsSitemapReader,
+    NotANewsSitemapError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +46,7 @@ class FeedFetchError(Exception):
 class FeedDownload:
     """A downloaded and parsed feed address, before it is applied to feeds."""
 
-    response: httpx.Response
+    response: httpx.Response | None  # None for a news sitemap
     title: str | None
     description: str | None
     articles: list[dict]
@@ -49,6 +62,18 @@ def describe_fetch_error(error: BaseException) -> str:
     """A short reason for a failed fetch, without URLs or response bodies."""
     if isinstance(error, FeedFetchError):
         return str(error)
+    if isinstance(error, RobotsDisallowedError):
+        return "not allowed by the site's robots.txt"
+    if isinstance(error, BlockedAddressError):
+        return "internal address refused"
+    if isinstance(error, UpstreamStatusError):
+        return f"HTTP {error.upstream_status}"
+    if isinstance(error, ResponseTooLargeError):
+        return "too large"
+    if isinstance(error, NotANewsSitemapError | SitemapParseError):
+        return "not a news sitemap"
+    if isinstance(error, FetchError):
+        return "could not fetch"
     if isinstance(error, httpx.HTTPStatusError):
         code = error.response.status_code
         if 300 <= code < 400:
@@ -92,9 +117,15 @@ class RSSFetcher:
         days_back: int = None,
         client: httpx.AsyncClient | None = None,
     ) -> list[dict]:
-        """Fetch and parse a single RSS feed; records the feed's health."""
+        """Fetch and parse a single feed; records the feed's health."""
         try:
-            download = await self._download_feed(feed.url, days_back, client)
+            if feed.source_type == "news_sitemap":
+                async with NewsSitemapReader() as reader:
+                    download = await self._download_news_sitemap(
+                        reader, feed.url, days_back
+                    )
+            else:
+                download = await self._download_feed(feed.url, days_back, client)
         except Exception as e:
             self._record_feed_failure(feed, e)
             self._commit(feed)
@@ -105,7 +136,8 @@ class RSSFetcher:
 
     def _apply_download(self, feed: Feed, download: FeedDownload) -> None:
         """Record a successful download on a feed: new address, metadata, health."""
-        self._update_moved_feed_url(feed, download.response)
+        if download.response is not None:
+            self._update_moved_feed_url(feed, download.response)
         if download.title:
             feed.title = download.title
         if download.description:
@@ -179,6 +211,17 @@ class RSSFetcher:
             title=parsed.feed.get("title"),
             description=parsed.feed.get("description"),
             articles=articles,
+        )
+
+    async def _download_news_sitemap(
+        self, reader: NewsSitemapReader, url: str, days_back: int | None
+    ) -> FeedDownload:
+        """Read a news sitemap; its articles get their page metadata later,
+        once it is known which of them are new."""
+        title, articles = await reader.read(url, days_back)
+        logger.debug(f"Fetched {len(articles)} articles from news sitemap {url}")
+        return FeedDownload(
+            response=None, title=title, description=None, articles=articles
         )
 
     def _record_feed_success(self, feed: Feed) -> None:
@@ -294,9 +337,9 @@ class RSSFetcher:
         await self._storage.load()
         self._claimed_links = set()
 
-        groups: dict[str, list[Feed]] = {}
+        groups: dict[tuple[str, str], list[Feed]] = {}
         for feed in feeds:
-            groups.setdefault(feed.url, []).append(feed)
+            groups.setdefault((feed.url, feed.source_type or "rss"), []).append(feed)
         semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
 
         async with httpx.AsyncClient(
@@ -305,17 +348,23 @@ class RSSFetcher:
             max_redirects=MAX_FEED_REDIRECTS,
         ) as client:
 
-            async def fetch_one(url: str, group: list[Feed]):
+            async def fetch_one(key: tuple[str, str], group: list[Feed]):
+                url, source_type = key
                 async with semaphore:
+                    if source_type == "news_sitemap":
+                        async with NewsSitemapReader() as reader:
+                            return await self._fetch_and_store(
+                                url, group, client, days_back, reader
+                            )
                     return await self._fetch_and_store(url, group, client, days_back)
 
             results = await asyncio.gather(
-                *(fetch_one(url, group) for url, group in groups.items()),
+                *(fetch_one(key, group) for key, group in groups.items()),
                 return_exceptions=True,
             )
 
         by_feed: dict[int, FeedFetchResult] = {}
-        for (url, group), result in zip(groups.items(), results, strict=True):
+        for ((url, _), group), result in zip(groups.items(), results, strict=True):
             if isinstance(result, BaseException):
                 logger.error(f"Error fetching feed {url}: {result!r}")
                 error = FeedFetchResult(error=describe_fetch_error(result))
@@ -330,12 +379,22 @@ class RSSFetcher:
         feeds: list[Feed],
         client: httpx.AsyncClient,
         days_back: int | None,
+        sitemap_reader: NewsSitemapReader | None = None,
     ) -> list[FeedFetchResult]:
         """Download one address for all its feeds, record each feed's health,
         download the images of the new articles once and store a copy of
-        each article for every feed's user."""
+        each article for every feed's user.
+
+        With a sitemap_reader the address is a news sitemap: its new articles
+        get their description and image from their pages, a limited number
+        per run (the others stay new for the next run)."""
         try:
-            download = await self._download_feed(url, days_back, client)
+            if sitemap_reader is not None:
+                download = await self._download_news_sitemap(
+                    sitemap_reader, url, days_back
+                )
+            else:
+                download = await self._download_feed(url, days_back, client)
         except Exception as e:
             for feed in feeds:
                 self._record_feed_failure(feed, e)
@@ -351,6 +410,10 @@ class RSSFetcher:
         new_by_feed = [
             self._claim_new_articles(feed.user_id, download.articles) for feed in feeds
         ]
+        if sitemap_reader is not None:
+            new_by_feed = await self._add_page_metadata(
+                sitemap_reader, feeds, new_by_feed
+            )
 
         # Images are downloaded once per entry, whichever users get it
         image_urls: dict[int, list[str]] = {}
@@ -378,6 +441,36 @@ class RSSFetcher:
                 FeedFetchResult(new_articles=self._store_articles(feed, rows))
             )
         return results
+
+    async def _add_page_metadata(
+        self,
+        reader: NewsSitemapReader,
+        feeds: list[Feed],
+        new_by_feed: list[list[dict]],
+    ) -> list[list[dict]]:
+        """Read the pages of the newest new articles, up to the run's limit.
+
+        The other new articles are given back (unclaimed), so the next run
+        takes them with their metadata."""
+        chosen: dict[int, dict] = {}
+        for new_articles in new_by_feed:
+            for data in new_articles:
+                chosen.setdefault(id(data), data)
+        newest = sorted(
+            chosen.values(),
+            key=lambda a: a["published_date"] or datetime.min,
+            reverse=True,
+        )[:MAX_ARTICLE_PAGES_PER_RUN]
+        keep = {id(data) for data in newest}
+        await reader.add_page_metadata(newest)
+
+        result = []
+        for feed, new_articles in zip(feeds, new_by_feed, strict=True):
+            for data in new_articles:
+                if id(data) not in keep:
+                    self._claimed_links.discard((feed.user_id, data["link"]))
+            result.append([data for data in new_articles if id(data) in keep])
+        return result
 
     def _claim_new_articles(
         self, user_id: int, articles_data: list[dict]

@@ -1,14 +1,56 @@
-from fastapi import APIRouter, Depends, HTTPException
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.feed import Feed
 from app.models.user import User
+from app.schemas.feed import DiscoverRequest, DiscoverResponse, FeedCreate, FeedUpdate
 from app.schemas.feed import Feed as FeedSchema
-from app.schemas.feed import FeedCreate, FeedUpdate
+from app.services import feed_repair, source_discovery
 
 router = APIRouter()
+# A search makes many requests to another site: keep searches rare
+limiter = Limiter(key_func=get_remote_address)
+
+
+def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
+    feed = db.query(Feed).filter(Feed.id == feed_id, Feed.user_id == user.id).first()
+    if not feed:
+        raise HTTPException(status_code=404, detail="Feed not found")
+    return feed
+
+
+@router.post("/discover", response_model=DiscoverResponse)
+@limiter.limit("10/minute")
+async def discover_feeds(
+    request: Request,
+    body: DiscoverRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Find the feeds and news sitemaps of a site, or check one address.
+
+    Returns one offer per source found, with a preview of its latest
+    articles; offers the user already has are marked.
+    """
+    result = await source_discovery.discover_sources(body.url)
+    existing = {
+        url
+        for (url,) in db.query(Feed.url).filter(Feed.user_id == current_user.id).all()
+    }
+    return DiscoverResponse(
+        status=result.status,
+        message=result.message,
+        offers=[
+            {**asdict(offer), "already_added": offer.url in existing}
+            for offer in result.offers
+        ],
+    )
 
 
 @router.get("/", response_model=list[FeedSchema])
@@ -119,3 +161,45 @@ def delete_feed(
     db.delete(feed)
     db.commit()
     return {"message": "Feed deleted successfully"}
+
+
+@router.post("/{feed_id}/rediscover", response_model=FeedSchema)
+@limiter.limit("10/minute")
+async def rediscover_feed(
+    request: Request,
+    feed_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Search the feed's site again for a new address (stored as a suggestion)."""
+    feed = _user_feed(db, current_user, feed_id)
+    await feed_repair.rediscover_feed(db, feed)
+    db.refresh(feed)
+    return feed
+
+
+@router.post("/{feed_id}/accept-suggestion", response_model=FeedSchema)
+def accept_suggestion(
+    feed_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Switch a feed to the address Curio suggested; its settings and articles stay."""
+    feed = _user_feed(db, current_user, feed_id)
+    if not feed.suggested_url:
+        raise HTTPException(status_code=400, detail="No new address to accept")
+    duplicate = (
+        db.query(Feed)
+        .filter(
+            Feed.user_id == current_user.id,
+            Feed.url == feed.suggested_url,
+            Feed.id != feed.id,
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Feed already exists")
+    feed_repair.accept_suggestion(feed)
+    db.commit()
+    db.refresh(feed)
+    return feed

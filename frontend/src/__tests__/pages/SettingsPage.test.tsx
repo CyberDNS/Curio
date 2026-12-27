@@ -52,6 +52,20 @@ describe("Feeds", () => {
   });
 
   it("adds a feed", async () => {
+    vi.mocked(api.discoverSources).mockResolvedValue({
+      status: "found",
+      message: "",
+      offers: [
+        {
+          kind: "rss",
+          url: "https://world.example/rss",
+          title: "World News",
+          article_count: 12,
+          latest: [],
+          already_added: false,
+        },
+      ],
+    });
     vi.mocked(api.createFeed).mockImplementation(async (feed) => {
       const created = buildFeed({ id: 3, title: "World News", url: feed.url });
       feeds = [...feeds, created];
@@ -61,20 +75,19 @@ describe("Feeds", () => {
     await screen.findByText("Tech Feed");
 
     await user.click(screen.getByRole("button", { name: "Add Feed" }));
-    await user.type(
-      screen.getByPlaceholderText("https://example.com/feed.xml"),
-      "https://world.example/rss"
-    );
-    await user.type(screen.getByPlaceholderText("New York Times"), "World Times");
-    await user.click(screen.getAllByRole("button", { name: "Add Feed" })[1]);
+    await user.type(screen.getByLabelText("Site or feed address *"), "https://world.example/rss");
+    await user.click(screen.getByRole("button", { name: "Find sources" }));
+    await user.type(await screen.findByPlaceholderText("New York Times"), "World Times");
+    await user.click(screen.getByRole("button", { name: "Add source" }));
 
     await waitFor(() => expect(api.createFeed).toHaveBeenCalled());
     expect(firstArg(api.createFeed)).toEqual({
       url: "https://world.example/rss",
+      source_type: "rss",
       source_title: "World Times",
     });
-    expect(await screen.findByText("World News")).toBeInTheDocument();
-    expect(screen.queryByText("Add New RSS Feed")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "World News" })).toBeInTheDocument();
+    expect(screen.queryByText("Add a Source")).not.toBeInTheDocument();
   });
 
   it("edits a feed and turns it off", async () => {

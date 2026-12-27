@@ -13,6 +13,7 @@ import type {
   Tag,
   FetchFeedsResult,
   AppStatus,
+  DiscoverResult,
 } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
@@ -235,6 +236,24 @@ export const updateFeed = async (
 
 export const deleteFeed = async (id: number): Promise<void> => {
   await api.delete(`/feeds/${id}`);
+};
+
+/** Find the feeds and news sitemaps of a site (or check one address) */
+export const discoverSources = async (url: string): Promise<DiscoverResult> => {
+  const { data } = await api.post("/feeds/discover", { url });
+  return data;
+};
+
+/** Search a failing feed's site again for a new address */
+export const rediscoverFeed = async (id: number): Promise<Feed> => {
+  const { data } = await api.post(`/feeds/${id}/rediscover`);
+  return data;
+};
+
+/** Switch a feed to the address Curio found for it */
+export const acceptFeedSuggestion = async (id: number): Promise<Feed> => {
+  const { data } = await api.post(`/feeds/${id}/accept-suggestion`);
+  return data;
 };
 
 // Settings
