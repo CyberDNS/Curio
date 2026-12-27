@@ -300,7 +300,7 @@ export default function SavedArticlesPage() {
                     article={savedArticle.article}
                     size="medium"
                     config={SAVED_CONFIG}
-                    autoMarkRead={false}
+                    recordShown={false}
                   />
                 </div>
                 {renderTagsSection(savedArticle)}
@@ -320,6 +320,7 @@ export default function SavedArticlesPage() {
                 <ArticleListItem
                   article={savedArticle.article}
                   config={SAVED_CONFIG}
+                  recordShown={false}
                 />
                 {renderTagsSection(savedArticle)}
               </div>

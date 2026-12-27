@@ -29,6 +29,7 @@ export function mockApiDefaults() {
   vi.mocked(api.getRelatedArticles).mockResolvedValue([]);
   vi.mocked(api.getArticles).mockResolvedValue([]);
   vi.mocked(api.getCategories).mockResolvedValue([]);
+  vi.mocked(api.markArticlesShown).mockResolvedValue();
   vi.mocked(api.updateArticle).mockImplementation(async (id, update) => ({
     id,
     ...update,

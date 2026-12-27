@@ -25,7 +25,8 @@ class NewspaperGenerator:
     - Exclude duplicates (is_duplicate=True)
     - "Today" section: Best articles across all categories (score-based with diversity)
     - Category sections: Remaining articles by category
-    - New articles appear before existing articles (both sorted by score DESC)
+    - Opened or dismissed articles leave the front page and stay in their section
+    - Articles already shown on screen sort after the ones not shown yet
     """
 
     def __init__(self, db: Session):
@@ -74,7 +75,8 @@ class NewspaperGenerator:
             .first()
         )
 
-        # Get articles already in today's edition (they must be preserved)
+        # Get articles already in today's edition (they stay in it for the day,
+        # in their section if they leave the front page)
         # Check both the newspaper structure AND newspaper_appearances field
         existing_article_ids = set()
         if existing_newspaper:
@@ -140,24 +142,27 @@ class NewspaperGenerator:
         Rule-based curation algorithm.
 
         Process:
-        1. Preserve all articles already in today's edition
+        1. Keep all articles already in today's edition
         2. Fetch eligible articles from last 24 hours
         3. Apply base filters: score threshold, not read if previously appeared
         4. Distribute articles between Today and category sections based on quality
 
         "Today" Section Rules:
         - Best articles from each category (score-based selection)
+        - Never an article that was opened or dismissed
+        - Articles already shown on screen after the ones not shown yet
         - Quality-based scaling: 3-9 articles per category depending on scores
         - Higher quality categories get more articles on Today page
-        - Unread articles first, then sorted by score
+        - Not yet shown articles first, then sorted by score
 
         Category Sections:
         - All remaining eligible articles (not in Today)
-        - Sorted by unread first, then score DESC
+        - Sorted: still open before opened or dismissed, not yet shown before
+          shown, then score DESC
         - No article appears in both "Today" and category section
 
-        Important: Articles already in today's edition are NEVER removed,
-        they can only move between "today" and category sections.
+        Important: Articles already in today's edition stay in it for the
+        day; they can only move between "today" and category sections.
         """
 
         structure = {"today": [], "categories": {}}
@@ -266,6 +271,10 @@ class NewspaperGenerator:
             else:
                 articles_uncategorized.append(article)
 
+        def left_front_page(a: Article) -> bool:
+            """Opened or dismissed: it goes to its section, not the front page."""
+            return bool(a.is_read or a.is_dismissed)
+
         # Sort articles within each category by score (descending)
         for cat_id in articles_by_category:
             articles_by_category[cat_id] = sorted(
@@ -288,7 +297,9 @@ class NewspaperGenerator:
             if cat.id not in articles_by_category:
                 continue
 
-            cat_articles = articles_by_category[cat.id]
+            cat_articles = [
+                a for a in articles_by_category[cat.id] if not left_front_page(a)
+            ]
             if not cat_articles:
                 continue
 
@@ -322,6 +333,9 @@ class NewspaperGenerator:
             )
 
         # Add top uncategorized articles to Today (up to 5)
+        articles_uncategorized = [
+            a for a in articles_uncategorized if not left_front_page(a)
+        ]
         if articles_uncategorized:
             num_uncategorized_today = min(5, len(articles_uncategorized))
             today_articles.extend(articles_uncategorized[:num_uncategorized_today])
@@ -330,11 +344,11 @@ class NewspaperGenerator:
                 f"taking {num_uncategorized_today} for Today"
             )
 
-        # Sort Today articles: unread first, then by score
+        # Sort Today articles: not yet shown first, then by score
         today_articles = sorted(
             today_articles,
             key=lambda a: (
-                a.is_read,  # False (unread) sorts before True (read)
+                bool(a.is_shown),  # False (not shown yet) sorts before True
                 -(
                     a.adjusted_relevance_score or a.relevance_score or 0.0
                 ),  # Descending score
@@ -361,11 +375,12 @@ class NewspaperGenerator:
                 if a.id not in today_article_ids
             ]
 
-            # Sort: unread first, then by score
+            # Sort: still open first, not yet shown first, then by score
             cat_remaining = sorted(
                 cat_remaining,
                 key=lambda a: (
-                    a.is_read,
+                    left_front_page(a),
+                    bool(a.is_shown),
                     -(a.adjusted_relevance_score or a.relevance_score or 0.0),
                 ),
             )

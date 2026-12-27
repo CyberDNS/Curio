@@ -21,6 +21,7 @@ export interface ArticleDisplayConfig {
     save?: boolean;
     share?: boolean;
     downvote?: boolean;
+    dismiss?: boolean;
     reprocess?: boolean;
     related?: boolean;
   };

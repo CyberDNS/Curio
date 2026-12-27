@@ -62,7 +62,9 @@ export interface Article {
   // Newspaper tracking
   newspaper_appearances?: Record<string, string> | null; // { "2025-11-22": "today" | "technology" | ... } - only in full article view
   // Metadata
-  is_read: boolean; // false = "NEW" article, true = read
+  is_read: boolean; // false = "NEW" article, true = opened
+  is_dismissed: boolean; // taken off the front page by the reader, no vote
+  is_shown: boolean; // was on screen; moves down on the next front page
   created_at: string;
   updated_at: string;
 }

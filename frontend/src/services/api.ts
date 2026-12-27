@@ -141,6 +141,11 @@ export const updateArticle = async (
   return data;
 };
 
+/** Records that articles were on screen; they stay unread */
+export const markArticlesShown = async (articleIds: number[]): Promise<void> => {
+  await api.post("/articles/mark-shown", { article_ids: articleIds });
+};
+
 export const markAllRead = async (category_id?: number): Promise<void> => {
   await api.post("/articles/mark-all-read", null, { params: { category_id } });
 };
@@ -308,8 +313,16 @@ export const runFullUpdate = async (): Promise<{
 };
 
 // Newspapers
-export const getTodayNewspaper = async (): Promise<Newspaper> => {
-  const { data } = await api.get("/newspapers/today");
+/**
+ * Today's edition. With `fresh` the server puts it together again first,
+ * which the front page asks for when the reader comes back.
+ */
+export const getTodayNewspaper = async (
+  fresh: boolean = false
+): Promise<Newspaper> => {
+  const { data } = await api.get("/newspapers/today", {
+    params: fresh ? { fresh: true } : undefined,
+  });
   return data;
 };
 
