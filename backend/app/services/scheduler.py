@@ -34,6 +34,16 @@ class FeedScheduler:
             article_count = await fetcher.fetch_all_feeds(days_back=7)
             logger.info(f"Scheduled fetch completed: {article_count} new articles")
 
+            # Search the sites of feeds that have been failing for a day
+            # for a new address (a suggestion the user accepts or not)
+            from app.services.feed_repair import repair_failing_feeds
+
+            try:
+                await repair_failing_feeds(db)
+            except Exception as e:
+                logger.error(f"Searching for new addresses of failing feeds: {e!r}")
+                db.rollback()
+
             # Clean up old articles (>8 days) and their images
             from app.services.article_cleanup import cleanup_old_articles
 

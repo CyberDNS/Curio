@@ -280,7 +280,7 @@ def setup_test_environment(monkeypatch):
 
 @pytest.fixture
 def fake_dns(monkeypatch):
-    """Replace DNS for the safe image fetch: map host -> list of IP strings.
+    """Replace DNS for the safe fetch (images, site search, news sitemaps): map host -> list of IP strings.
 
     IP literals resolve to themselves. A value may also be a list of such lists: each lookup then takes the next
     answer (to simulate DNS that changes between lookups). Unknown hosts fail.
@@ -288,7 +288,7 @@ def fake_dns(monkeypatch):
     import ipaddress
     import socket
 
-    from app.services import safe_image_fetch
+    from app.services import safe_fetch
 
     records: dict[str, list] = {}
 
@@ -305,5 +305,5 @@ def fake_dns(monkeypatch):
             answer = answer.pop(0) if len(answer) > 1 else answer[0]
         return [ipaddress.ip_address(a) for a in answer]
 
-    monkeypatch.setattr(safe_image_fetch, "resolve_host", resolve)
+    monkeypatch.setattr(safe_fetch, "resolve_host", resolve)
     return records

@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getFeeds,
-  createFeed,
   updateFeed,
   deleteFeed,
   fetchFeeds,
+  rediscoverFeed,
+  acceptFeedSuggestion,
 } from "../../services/api";
+import AddSourceForm, { SourceKind } from "./AddSourceForm";
 import {
   Plus,
   Trash2,
@@ -14,9 +16,79 @@ import {
   RefreshCw,
   Pencil,
   AlertTriangle,
+  Search,
 } from "lucide-react";
-import type { FeedCreate, Feed, FetchFeedsResult } from "../../types";
+import type { Feed, FetchFeedsResult } from "../../types";
 import { durationSince, parseServerDate } from "../../utils/serverTime";
+
+function FeedRepair({ feed }: { feed: Feed }) {
+  const queryClient = useQueryClient();
+  const onSuccess = () =>
+    queryClient.invalidateQueries({ queryKey: ["feeds"] });
+  const search = useMutation({
+    mutationFn: () => rediscoverFeed(feed.id),
+    onSuccess,
+  });
+  const accept = useMutation({
+    mutationFn: () => acceptFeedSuggestion(feed.id),
+    onSuccess,
+  });
+
+  if (feed.suggested_url) {
+    return (
+      <div className="mt-2 pt-2 border-t border-red-200">
+        <p className="font-semibold">
+          New address found
+          {feed.suggested_source_type === "news_sitemap" && " (news sitemap)"}:
+        </p>
+        <p className="text-xs break-all">{feed.suggested_url}</p>
+        <button
+          type="button"
+          onClick={() => accept.mutate()}
+          disabled={accept.isPending}
+          className="mt-2 px-3 py-1 bg-newspaper-900 text-white text-xs hover:bg-newspaper-700 transition-colors disabled:opacity-50"
+        >
+          {accept.isPending ? "Switching..." : "Use this address"}
+        </button>
+        {accept.isError && (
+          <p className="text-xs mt-1">
+            Could not switch: {accept.error.message}
+          </p>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2">
+      {feed.rediscovered_at && !search.isPending && (
+        <p className="text-xs">
+          Curio searched the site {durationSince(feed.rediscovered_at)} ago and
+          found no new address.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => search.mutate()}
+        disabled={search.isPending}
+        className="mt-1 inline-flex items-center gap-1 px-3 py-1 border border-red-300 text-xs hover:bg-red-100 transition-colors disabled:opacity-50"
+      >
+        {search.isPending ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : (
+          <Search className="w-3 h-3" />
+        )}
+        {search.isPending
+          ? "Searching..."
+          : "Search the site for a new address"}
+      </button>
+      {search.isError && (
+        <p className="text-xs mt-1">
+          The search failed: {search.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function FeedHealth({ feed }: { feed: Feed }) {
   if (feed.failing_since) {
@@ -38,6 +110,7 @@ function FeedHealth({ feed }: { feed: Feed }) {
             Check the feed URL, or delete the feed if the site no longer offers
             it.
           </p>
+          <FeedRepair feed={feed} />
         </div>
       </div>
     );
@@ -87,7 +160,6 @@ export default function FeedSettings() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingFeed, setEditingFeed] = useState<Feed | null>(null);
-  const [newFeed, setNewFeed] = useState<FeedCreate>({ url: "" });
   const [showFetchDialog, setShowFetchDialog] = useState(false);
   const [fetchingFeedId, setFetchingFeedId] = useState<number | null>(null);
   const [daysBack, setDaysBack] = useState<number>(7);
@@ -97,15 +169,6 @@ export default function FeedSettings() {
   const { data: feeds = [], isLoading } = useQuery({
     queryKey: ["feeds"],
     queryFn: getFeeds,
-  });
-
-  const createMutation = useMutation({
-    mutationFn: createFeed,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["feeds"] });
-      setNewFeed({ url: "" });
-      setShowForm(false);
-    },
   });
 
   const updateMutation = useMutation({
@@ -160,13 +223,6 @@ export default function FeedSettings() {
       });
     },
   });
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newFeed.url) {
-      createMutation.mutate(newFeed);
-    }
-  };
 
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,64 +285,7 @@ export default function FeedSettings() {
         </button>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="border border-newspaper-300 p-4 bg-newspaper-50"
-        >
-          <h3 className="font-semibold mb-4">Add New RSS Feed</h3>
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Feed URL *
-              </label>
-              <input
-                type="url"
-                value={newFeed.url}
-                onChange={(e) =>
-                  setNewFeed({ ...newFeed, url: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
-                placeholder="https://example.com/feed.xml"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Source Title
-              </label>
-              <input
-                type="text"
-                value={newFeed.source_title || ""}
-                onChange={(e) =>
-                  setNewFeed({ ...newFeed, source_title: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
-                placeholder="New York Times"
-              />
-              <p className="text-xs text-newspaper-600 mt-1">
-                Display name for this source (shown in newspaper)
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="px-4 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors disabled:opacity-50"
-              >
-                {createMutation.isPending ? "Adding..." : "Add Feed"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
+      {showForm && <AddSourceForm onClose={() => setShowForm(false)} />}
 
       {/* Fetch Dialog */}
       {showFetchDialog && (
@@ -445,6 +444,9 @@ export default function FeedSettings() {
                   <h4 className="font-semibold">
                     {feed.title || "Untitled Feed"}
                   </h4>
+                  {feed.source_type === "news_sitemap" && (
+                    <SourceKind kind={feed.source_type} />
+                  )}
                   {feed.source_title && (
                     <p className="text-sm text-newspaper-700 italic">
                       Source: {feed.source_title}

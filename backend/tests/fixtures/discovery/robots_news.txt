@@ -1,0 +1,21 @@
+# Updated Aug 2026
+
+User-Agent: *
+Disallow: /cmd/
+Disallow: /*.json
+Disallow: /*search$
+Disallow: /*comment/
+
+User-agent: GPTBot
+Disallow: /*story*
+Allow: /
+
+User-agent: SEMrushBot
+Disallow: /
+
+Sitemap: https://gazette.example/sitemaps/fr/news.xml
+Sitemap: https://gazette.example/sitemaps/fr/articles.xml
+Sitemap: https://gazette.example/sitemaps/fr/navigation.xml
+Sitemap: https://gazette.example/sitemaps/de/news.xml
+Sitemap: https://gazette.example/sitemaps/de/articles.xml
+Sitemap: https://gazette.example/sitemaps/de/navigation.xml

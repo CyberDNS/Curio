@@ -1,6 +1,10 @@
+/** "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap */
+export type SourceType = "rss" | "news_sitemap";
+
 export interface Feed {
   id: number;
   url: string;
+  source_type?: SourceType;
   title: string | null;
   source_title: string | null;
   description: string | null;
@@ -12,6 +16,11 @@ export interface Feed {
   last_error_at?: string | null;
   /** Since when the feed has been failing without a success */
   failing_since?: string | null;
+  /** A working address Curio found on the site while the feed was failing */
+  suggested_url?: string | null;
+  suggested_source_type?: SourceType | null;
+  /** When Curio last searched the site for a new address */
+  rediscovered_at?: string | null;
   fetch_interval: number;
   created_at: string;
   updated_at: string;
@@ -88,6 +97,7 @@ export interface UserSettings {
 
 export interface FeedCreate {
   url: string;
+  source_type?: SourceType;
   title?: string;
   source_title?: string;
   description?: string;
@@ -186,4 +196,34 @@ export interface AppStatus {
   operator: OperatorStatus | null;
   /** Version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012 */
   version: string;
+}
+
+export interface PreviewArticle {
+  title: string;
+  link: string;
+  published_date: string | null;
+}
+
+/** A source Curio found on a site, offered for adding */
+export interface SourceOffer {
+  kind: SourceType;
+  url: string;
+  title: string;
+  article_count: number;
+  latest: PreviewArticle[];
+  already_added: boolean;
+}
+
+export interface DiscoverResult {
+  status:
+    | "found"
+    | "nothing_found"
+    | "unreachable"
+    | "timeout"
+    | "refused"
+    | "robots"
+    | "blocked"
+    | "invalid";
+  message: string;
+  offers: SourceOffer[];
 }

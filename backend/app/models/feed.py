@@ -11,6 +11,8 @@ class Feed(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     url = Column(String, nullable=False, index=True)
+    # What the address is: "rss" (RSS/Atom feed) or "news_sitemap"
+    source_type = Column(String, nullable=False, default="rss", server_default="rss")
     title = Column(String)
     source_title = Column(String)  # User-friendly source name for display
     description = Column(String)
@@ -21,6 +23,11 @@ class Feed(Base):
     last_error = Column(String, nullable=True)
     last_error_at = Column(DateTime, nullable=True)
     failing_since = Column(DateTime, nullable=True)
+    # A working address Curio found on the feed's site while it was failing;
+    # the user decides whether to switch to it. rediscovered_at: last search.
+    suggested_url = Column(String, nullable=True)
+    suggested_source_type = Column(String, nullable=True)
+    rediscovered_at = Column(DateTime, nullable=True)
     fetch_interval = Column(Integer, default=60)  # minutes
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
