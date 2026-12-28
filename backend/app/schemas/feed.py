@@ -4,15 +4,21 @@ from pydantic import BaseModel, ConfigDict
 
 from app.schemas.types import UTCDateTime
 
-# "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap
-SourceType = Literal["rss", "news_sitemap"]
+# "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap;
+# "topic": a news search (words, language, region, site)
+SourceType = Literal["rss", "news_sitemap", "topic"]
 # Every source a reader has: also newsletters, which only arrive by email
-AnySourceType = Literal["rss", "news_sitemap", "newsletter"]
+AnySourceType = Literal["rss", "news_sitemap", "topic", "newsletter"]
 
 
 class FeedBase(BaseModel):
-    url: str
+    # For a topic: a key made of its fields, set by the server
+    url: str = ""
     source_type: SourceType = "rss"
+    topic_words: str | None = None
+    topic_language: str | None = None
+    topic_region: str | None = None
+    topic_site: str | None = None
     title: str | None = None
     source_title: str | None = None
     description: str | None = None
@@ -35,6 +41,11 @@ class FeedUpdate(BaseModel):
     fetch_interval: int | None = None
     is_subscribed: bool | None = None
     load_full_text: bool | None = None
+    # Only for a topic
+    topic_words: str | None = None
+    topic_language: str | None = None
+    topic_region: str | None = None
+    topic_site: str | None = None
 
 
 class Feed(FeedBase):
@@ -94,3 +105,48 @@ class WorthSubscribing(BaseModel):
     source: str
     article_count: int
     days: int
+
+
+class TopicRequest(BaseModel):
+    words: str
+    language: str | None = None
+    region: str | None = None
+    site: str | None = None
+
+
+class TopicPreviewArticle(BaseModel):
+    title: str
+    link: str
+    publisher: str | None = None
+    published_date: UTCDateTime | None = None
+
+
+class TopicPreviewResponse(BaseModel):
+    # found, nothing_found, failed
+    status: str
+    message: str
+    articles: list[TopicPreviewArticle]
+    # The reader already follows this topic
+    already_added: bool = False
+
+
+class Choice(BaseModel):
+    code: str
+    name: str
+
+
+class SearchServiceInfo(BaseModel):
+    name: str
+    url: str
+
+
+class TopicOptions(BaseModel):
+    """What the add form needs: who receives the search words, and choices"""
+
+    # None: topics are switched off on this server
+    service: SearchServiceInfo | None
+    languages: list[Choice]
+    regions: list[Choice]
+    # The reader's story language, the form's default
+    default_language: str | None = None
+    daily_articles: int

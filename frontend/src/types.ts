@@ -1,5 +1,6 @@
-/** "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap */
-export type SourceType = "rss" | "news_sitemap";
+/** "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap;
+ * "topic": a news search for words, in a language, region and site */
+export type SourceType = "rss" | "news_sitemap" | "topic";
 
 export interface Feed {
   id: number;
@@ -7,6 +8,11 @@ export interface Feed {
   source_type?: SourceType;
   title: string | null;
   source_title: string | null;
+  /** Only for a topic: what it searches for */
+  topic_words?: string | null;
+  topic_language?: string | null;
+  topic_region?: string | null;
+  topic_site?: string | null;
   description: string | null;
   is_active: boolean;
   /** Last successful fetch */
@@ -151,8 +157,12 @@ export interface UserSettings {
 }
 
 export interface FeedCreate {
-  url: string;
+  url?: string;
   source_type?: SourceType;
+  topic_words?: string;
+  topic_language?: string | null;
+  topic_region?: string | null;
+  topic_site?: string | null;
   title?: string;
   source_title?: string;
   description?: string;
@@ -313,6 +323,43 @@ export interface DiscoverResult {
     | "invalid";
   message: string;
   offers: SourceOffer[];
+}
+
+/** What a topic searches for */
+export interface TopicRequest {
+  words: string;
+  language?: string | null;
+  region?: string | null;
+  site?: string | null;
+}
+
+export interface TopicPreviewArticle {
+  title: string;
+  link: string;
+  publisher: string | null;
+  published_date: string | null;
+}
+
+export interface TopicPreview {
+  status: "found" | "nothing_found" | "failed";
+  message: string;
+  articles: TopicPreviewArticle[];
+  already_added: boolean;
+}
+
+export interface Choice {
+  code: string;
+  name: string;
+}
+
+/** The search service that receives a topic's words, and the form's choices */
+export interface TopicOptions {
+  /** null: topics are switched off on this server */
+  service: { name: string; url: string } | null;
+  languages: Choice[];
+  regions: Choice[];
+  default_language: string | null;
+  daily_articles: number;
 }
 
 /** A user of the instance, as administrators see them */

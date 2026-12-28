@@ -6,7 +6,7 @@
  */
 import { vi } from "vitest";
 import * as api from "../services/api";
-import type { AppStatus } from "../types";
+import type { AppStatus, TopicOptions } from "../types";
 
 export const quietStatus: AppStatus = {
   waiting_articles: 0,
@@ -16,7 +16,19 @@ export const quietStatus: AppStatus = {
   version: "1.0.0",
 };
 
+export const topicOptions: TopicOptions = {
+  service: { name: "GDELT", url: "https://www.gdeltproject.org/" },
+  languages: [
+    { code: "en", name: "English" },
+    { code: "de", name: "German" },
+  ],
+  regions: [{ code: "lu", name: "Luxembourg" }],
+  default_language: "de",
+  daily_articles: 20,
+};
+
 export function mockApiDefaults() {
+  vi.mocked(api.getTopicOptions).mockResolvedValue(topicOptions);
   vi.mocked(api.getProxiedImageUrl).mockImplementation((url) => url ?? null);
   vi.mocked(api.getStatus).mockResolvedValue(quietStatus);
   vi.mocked(api.getSetting).mockRejectedValue(new Error("not set"));

@@ -12,6 +12,12 @@ import {
 import AddSourceForm, { SourceKind } from "./AddSourceForm";
 import NewsletterSettings from "./NewsletterSettings";
 import {
+  SearchServiceNote,
+  TopicFields,
+  topicSummary,
+  useTopicOptions,
+} from "./TopicForm";
+import {
   Plus,
   Trash2,
   Loader2,
@@ -93,6 +99,7 @@ function FeedRepair({ feed }: { feed: Feed }) {
 }
 
 function FeedHealth({ feed }: { feed: Feed }) {
+  const topic = feed.source_type === "topic";
   if (feed.failing_since) {
     return (
       <div
@@ -109,10 +116,11 @@ function FeedHealth({ feed }: { feed: Feed }) {
             {feed.last_fetched
               ? `Last successful fetch ${durationSince(feed.last_fetched)} ago. `
               : "Never fetched successfully. "}
-            Check the feed URL, or delete the feed if the site no longer offers
-            it.
+            {topic
+              ? "Curio tries again at the next update. Check the search words, or delete the topic."
+              : "Check the feed URL, or delete the feed if the site no longer offers it."}
           </p>
-          <FeedRepair feed={feed} />
+          {!topic && <FeedRepair feed={feed} />}
         </div>
       </div>
     );
@@ -178,6 +186,7 @@ export default function FeedSettings() {
     queryKey: ["feeds"],
     queryFn: getFeeds,
   });
+  const { data: topicOptions } = useTopicOptions();
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Partial<Feed> }) =>
@@ -235,10 +244,19 @@ export default function FeedSettings() {
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     if (editingFeed) {
+      const where =
+        editingFeed.source_type === "topic"
+          ? {
+              topic_words: editingFeed.topic_words,
+              topic_language: editingFeed.topic_language ?? null,
+              topic_region: editingFeed.topic_region ?? null,
+              topic_site: editingFeed.topic_site ?? null,
+            }
+          : { url: editingFeed.url };
       updateMutation.mutate({
         id: editingFeed.id,
         data: {
-          url: editingFeed.url,
+          ...where,
           title: editingFeed.title,
           source_title: editingFeed.source_title,
           description: editingFeed.description,
@@ -290,7 +308,7 @@ export default function FeedSettings() {
           className="flex items-center gap-2 px-4 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors"
         >
           <Plus className="w-4 h-4" />
-          Add Feed
+          Add Source
         </button>
       </div>
 
@@ -372,22 +390,53 @@ export default function FeedSettings() {
                 onSubmit={handleUpdate}
                 className="border border-newspaper-300 p-4 bg-newspaper-50"
               >
-                <h3 className="font-semibold mb-4">Edit Feed</h3>
+                <h3 className="font-semibold mb-4">
+                  {editingFeed.source_type === "topic"
+                    ? "Edit Topic"
+                    : "Edit Feed"}
+                </h3>
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium mb-1">
-                      Feed URL *
-                    </label>
-                    <input
-                      type="url"
-                      value={editingFeed.url}
-                      onChange={(e) =>
-                        setEditingFeed({ ...editingFeed, url: e.target.value })
-                      }
-                      className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
-                      required
-                    />
-                  </div>
+                  {editingFeed.source_type === "topic" ? (
+                    <>
+                      <TopicFields
+                        value={{
+                          words: editingFeed.topic_words ?? "",
+                          language: editingFeed.topic_language,
+                          region: editingFeed.topic_region,
+                          site: editingFeed.topic_site,
+                        }}
+                        onChange={(topic) =>
+                          setEditingFeed({
+                            ...editingFeed,
+                            topic_words: topic.words,
+                            topic_language: topic.language,
+                            topic_region: topic.region,
+                            topic_site: topic.site,
+                          })
+                        }
+                        options={topicOptions}
+                      />
+                      <SearchServiceNote options={topicOptions} />
+                    </>
+                  ) : (
+                    <div>
+                      <label className="block text-sm font-medium mb-1">
+                        Feed URL *
+                      </label>
+                      <input
+                        type="url"
+                        value={editingFeed.url}
+                        onChange={(e) =>
+                          setEditingFeed({
+                            ...editingFeed,
+                            url: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
+                        required
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm font-medium mb-1">
                       Source Title
@@ -405,7 +454,9 @@ export default function FeedSettings() {
                       placeholder="New York Times"
                     />
                     <p className="text-xs text-newspaper-600 mt-1">
-                      Display name for this source (shown in newspaper)
+                      {editingFeed.source_type === "topic"
+                        ? "Its articles show their publisher's name instead"
+                        : "Display name for this source (shown in newspaper)"}
                     </p>
                   </div>
                   <div>
@@ -475,7 +526,8 @@ export default function FeedSettings() {
                   <h4 className="font-semibold">
                     {feed.title || "Untitled Feed"}
                   </h4>
-                  {feed.source_type === "news_sitemap" && (
+                  {(feed.source_type === "news_sitemap" ||
+                    feed.source_type === "topic") && (
                     <SourceKind kind={feed.source_type} />
                   )}
                   {feed.source_title && (
@@ -483,12 +535,18 @@ export default function FeedSettings() {
                       Source: {feed.source_title}
                     </p>
                   )}
-                  <p
-                    className="text-sm text-newspaper-600 truncate"
-                    title={feed.url}
-                  >
-                    {feed.url}
-                  </p>
+                  {feed.source_type === "topic" ? (
+                    <p className="text-sm text-newspaper-600 break-words">
+                      {topicSummary(feed, topicOptions)}
+                    </p>
+                  ) : (
+                    <p
+                      className="text-sm text-newspaper-600 truncate"
+                      title={feed.url}
+                    >
+                      {feed.url}
+                    </p>
+                  )}
                   <FeedHealth feed={feed} />
                   {!feed.is_active && (
                     <span className="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded-sm mt-1">

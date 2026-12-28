@@ -14,6 +14,7 @@ from app.core.clock import utcnow
 from app.core.database import Base
 
 NEWSLETTER = "newsletter"
+TOPIC = "topic"
 
 
 class Feed(Base):
@@ -22,11 +23,18 @@ class Feed(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     url = Column(String, nullable=False, index=True)
-    # What the address is: "rss" (RSS/Atom feed), "news_sitemap", or
+    # What the address is: "rss" (RSS/Atom feed), "news_sitemap", "topic" (a
+    # news search; url is then a key made of the topic's fields below), or
     # "newsletter": emails from one sender, approved by this reader, with the
     # address "mailto:<sender>". Newsletters are never fetched over the web.
     source_type = Column(String, nullable=False, default="rss", server_default="rss")
     title = Column(String)
+    # A topic's search: words, language (ISO 639-1), region (ISO 3166-1
+    # alpha-2) and site. Only these are kept, whichever service searches.
+    topic_words = Column(String, nullable=True)
+    topic_language = Column(String, nullable=True)
+    topic_region = Column(String, nullable=True)
+    topic_site = Column(String, nullable=True)
     source_title = Column(String)  # User-friendly source name for display
     description = Column(String)
     is_active = Column(Boolean, default=True)

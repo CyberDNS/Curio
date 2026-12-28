@@ -11,13 +11,14 @@ from datetime import datetime, timedelta
 import feedparser
 import httpx
 from bs4 import BeautifulSoup
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.clock import to_naive_utc, utcnow
 from app.models.article import Article
-from app.models.feed import NEWSLETTER, Feed
+from app.models.feed import NEWSLETTER, TOPIC, Feed
 from app.models.user import User, UserState
-from app.services import system_status
+from app.services import system_status, topic_search
 from app.services.article_page import (
     MAX_ARTICLE_PAGES_PER_RUN,
     MAX_PAGE_CHECK_ATTEMPTS,
@@ -52,6 +53,13 @@ from app.services.sitemap_source import (
     NotANewsSitemapError,
     apply_page_metadata,
 )
+from app.services.topic_search import (
+    HeadlineIndex,
+    TopicSearchError,
+    clean_link,
+    site_name,
+    topic_of,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +67,14 @@ logger = logging.getLogger(__name__)
 # Largest feed document read, in bytes
 MAX_FEED_SIZE = 20 * 1024 * 1024
 PERMANENT_REDIRECT_CODES = {301, 308}
+# A topic's item is dropped when the reader has an article with the same
+# address (without tracking parameters) from this many days back...
+TOPIC_SAME_LINK_DAYS = 14
+# ...or an almost identical headline from this many days back
+TOPIC_SAME_HEADLINE_DAYS = 3
+# Requests for a topic's article pages in one run: every page is on another
+# site, whose robots.txt is read first
+TOPIC_PAGE_REQUESTS = 2 * MAX_ARTICLE_PAGES_PER_RUN + 10
 
 
 class FeedFetchError(Exception):
@@ -130,6 +146,11 @@ class RSSFetcher:
         self._claimed_links: set[tuple[int, str]] = set()
         # Image storage state as last written in this run (None: not yet known)
         self._storage_full: bool | None = None
+        # Per user: the headlines and cleaned addresses taken in this run
+        self._run_headlines: dict[int, HeadlineIndex] = {}
+        self._run_clean_links: dict[int, set[str]] = {}
+        # Per user: their recent topic articles by cleaned address (id)
+        self._topic_links: dict[int, dict[str, int]] = {}
 
     async def _get_storage(self) -> ImageStorage:
         """The image folder of the current run; listed once per run."""
@@ -151,6 +172,8 @@ class RSSFetcher:
                     download = await self._download_news_sitemap(
                         reader, feed.url, days_back
                     )
+            elif feed.source_type == TOPIC:
+                download = await self._download_topic(feed, days_back)
             else:
                 download = await self._download_feed(feed.url, days_back, client)
         except Exception as e:
@@ -268,6 +291,28 @@ class RSSFetcher:
             final_url=None,
             redirects=[],
             title=title,
+            description=None,
+            articles=articles,
+        )
+
+    @staticmethod
+    async def _download_topic(feed: Feed, days_back: int | None) -> FeedDownload:
+        """Search the news for a topic; the items carry their publisher."""
+        try:
+            items = await topic_search.search(topic_of(feed))
+        except TopicSearchError as e:
+            raise FeedFetchError(str(e)) from e
+        cutoff = utcnow() - timedelta(days=days_back) if days_back is not None else None
+        articles = [
+            item.as_article()
+            for item in items
+            if not (cutoff and item.published_date and item.published_date < cutoff)
+        ]
+        logger.debug(f"Found {len(articles)} articles for topic {feed.id}")
+        return FeedDownload(
+            final_url=None,
+            redirects=[],
+            title=None,
             description=None,
             articles=articles,
         )
@@ -400,6 +445,9 @@ class RSSFetcher:
         self._storage = ImageStorage(self.db)
         await self._storage.load()
         self._claimed_links = set()
+        self._run_headlines = {}
+        self._run_clean_links = {}
+        self._topic_links = {}
 
         groups: dict[tuple[str, str], list[Feed]] = {}
         # Newsletters come by email; they are never fetched, nor grouped
@@ -415,6 +463,10 @@ class RSSFetcher:
             async def fetch_one(key: tuple[str, str], group: list[Feed]):
                 url, source_type = key
                 async with semaphore:
+                    if source_type == TOPIC:
+                        return await self._fetch_and_store_topic(
+                            group, client, days_back
+                        )
                     if source_type == "news_sitemap":
                         async with NewsSitemapReader() as reader:
                             return await self._fetch_and_store(
@@ -483,7 +535,8 @@ class RSSFetcher:
             self._commit(feed)
 
         new_by_feed = [
-            self._claim_new_articles(feed.user_id, download.articles) for feed in feeds
+            self._claim_new_articles(feed.user_id, download.articles, feed)
+            for feed in feeds
         ]
         whole = self._wanting_full_text(feeds, new_by_feed)
         async with self._article_pages(sitemap_reader) as pages:
@@ -496,6 +549,168 @@ class RSSFetcher:
             results = await self._store_new_articles(feeds, new_by_feed, client)
             await self._check_older_pages(pages, feeds)
         return results
+
+    async def _fetch_and_store_topic(
+        self,
+        feeds: list[Feed],
+        client: httpx.AsyncClient,
+        days_back: int | None,
+    ) -> list[FeedFetchResult]:
+        """Search the news once for all readers who follow the same topic,
+        record each topic's health, and store each reader's new articles.
+
+        Items the reader already has (same address, or an almost identical
+        headline) are dropped, and each topic takes at most
+        TOPIC_DAILY_ARTICLES a day, newest first. Their pages are read like a
+        news sitemap's: for the description, picture, paywall, main text and
+        the publisher's name; those over the run's page limit wait."""
+        try:
+            download = await self._download_topic(feeds[0], days_back)
+        except Exception as e:
+            for feed in feeds:
+                self._record_feed_failure(feed, e)
+                self._commit(feed)
+            return [FeedFetchResult(error=describe_fetch_error(e)) for _ in feeds]
+
+        for feed in feeds:
+            self._apply_download(feed, download)
+            self._commit(feed)
+
+        new_by_feed = [
+            self._claim_topic_articles(feed, download.articles) for feed in feeds
+        ]
+        whole = self._wanting_full_text(feeds, new_by_feed)
+        async with article_pages(TOPIC_PAGE_REQUESTS) as pages:
+            pages.max_pages = MAX_ARTICLE_PAGES_PER_RUN
+            new_by_feed = await self._add_page_metadata(
+                pages, feeds, new_by_feed, whole
+            )
+            results = await self._store_new_articles(feeds, new_by_feed, client)
+            await self._check_older_pages(pages, feeds)
+        return results
+
+    def _claim_topic_articles(self, feed: Feed, articles: list[dict]) -> list[dict]:
+        """The items of a topic its reader gets in this run, newest first:
+        not one the reader already has by address or almost identical
+        headline, and no more than what is left of the topic's daily number."""
+        from app.core.config import settings
+
+        user_id = feed.user_id
+        now = utcnow()
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        taken_today = (
+            self.db.query(func.count(Article.id))
+            .filter(Article.feed_id == feed.id, Article.created_at >= day_start)
+            .scalar()
+            if feed.id is not None
+            else 0
+        )
+        left = settings.TOPIC_DAILY_ARTICLES - (taken_today or 0)
+        if left <= 0:
+            return []
+
+        recent = self.db.query(Article.link, Article.title, Article.created_at).filter(
+            Article.user_id == user_id,
+            Article.created_at >= now - timedelta(days=TOPIC_SAME_LINK_DAYS),
+        )
+        known_links: set[str] = set()
+        headline_since = now - timedelta(days=TOPIC_SAME_HEADLINE_DAYS)
+        known_headlines = HeadlineIndex()
+        for link, title, created in recent:
+            if link:
+                known_links.add(clean_link(link))
+            if title and created and created >= headline_since:
+                known_headlines.add(title)
+        links = list({a["link"] for a in articles})
+        for i in range(0, len(links), 500):
+            known_links.update(
+                link
+                for (link,) in self.db.query(Article.link).filter(
+                    Article.user_id == user_id, Article.link.in_(links[i : i + 500])
+                )
+            )
+        run_links = self._run_clean_links.setdefault(user_id, set())
+        run_headlines = self._run_headlines.setdefault(user_id, HeadlineIndex())
+
+        chosen = []
+        for data in sorted(
+            articles,
+            key=lambda a: a["published_date"] or datetime.min,
+            reverse=True,
+        ):
+            if len(chosen) >= left:
+                break
+            link = data["link"]
+            if (
+                link in known_links
+                or link in run_links
+                or (user_id, link) in self._claimed_links
+                or known_headlines.contains_similar(data["title"])
+                or run_headlines.contains_similar(data["title"])
+            ):
+                continue
+            self._claimed_links.add((user_id, link))
+            run_links.add(link)
+            run_headlines.add(data["title"])
+            chosen.append(data)
+        return chosen
+
+    def _move_from_topics(self, feed: Feed, articles: list[dict]) -> set[str]:
+        """Articles the reader has from a topic that this feed brings too
+        count as this feed's from now on, keeping their rating. Returns the
+        links of the feed's entries that were such articles."""
+        if feed.id is None:
+            return set()
+        by_link = self._topic_links.get(feed.user_id)
+        if by_link is None:
+            rows = (
+                self.db.query(Article.id, Article.link)
+                .join(Feed, Feed.id == Article.feed_id)
+                .filter(
+                    Article.user_id == feed.user_id,
+                    Feed.source_type == TOPIC,
+                    Article.created_at
+                    >= utcnow() - timedelta(days=TOPIC_SAME_LINK_DAYS),
+                )
+                .all()
+            )
+            by_link = {clean_link(link): id_ for id_, link in rows if link}
+            self._topic_links[feed.user_id] = by_link
+        if not by_link:
+            return set()
+        moved: set[str] = set()
+        for data in articles:
+            article_id = by_link.pop(clean_link(data["link"]), None)
+            article = self.db.get(Article, article_id) if article_id else None
+            if article is None:
+                continue
+            article.feed_id = feed.id
+            article.publisher = None
+            # The feed's own address, so that its next runs know the article
+            taken = (
+                self.db.query(Article.id)
+                .filter(
+                    Article.user_id == feed.user_id,
+                    Article.link == data["link"],
+                    Article.id != article.id,
+                )
+                .first()
+            )
+            if taken is None:
+                article.link = data["link"]
+            moved.add(data["link"])
+        if moved:
+            try:
+                self.db.commit()
+                logger.info(
+                    f"{len(moved)} articles of user {feed.user_id} came from a "
+                    f"topic and now count as feed {feed.id}'s"
+                )
+            except Exception as e:
+                self.db.rollback()
+                logger.error(f"Could not move articles from topics: {e!r}")
+                return set()
+        return moved
 
     @staticmethod
     @asynccontextmanager
@@ -715,6 +930,10 @@ class RSSFetcher:
             if page is not None:
                 await apply_page_metadata(data, page)
                 await self._add_full_text(data, page)
+                if "publisher" in data:
+                    name = await asyncio.to_thread(site_name, page.head)
+                    if name:
+                        data["publisher"] = name
 
         result = []
         for feed, new_articles in zip(feeds, new_by_feed, strict=True):
@@ -725,10 +944,13 @@ class RSSFetcher:
         return result
 
     def _claim_new_articles(
-        self, user_id: int, articles_data: list[dict]
+        self, user_id: int, articles_data: list[dict], feed: Feed | None = None
     ) -> list[dict]:
         """A user's articles not in the database yet and not taken by another
-        feed of this user in this run. Other users' copies do not count."""
+        feed of this user in this run. Other users' copies do not count.
+
+        An article the user has from a topic that this feed brings as well
+        moves to the feed (see _move_from_topics)."""
         links = list({a["link"] for a in articles_data})
         existing = set()
         for i in range(0, len(links), 500):
@@ -740,13 +962,24 @@ class RSSFetcher:
                 .all()
             )
 
-        new_articles = []
-        for article_data in articles_data:
-            key = (user_id, article_data["link"])
-            if article_data["link"] in existing or key in self._claimed_links:
-                continue
-            self._claimed_links.add(key)
-            new_articles.append(article_data)
+        candidates = [
+            a for a in articles_data if (user_id, a["link"]) not in self._claimed_links
+        ]
+        moved: set[str] = set()
+        if feed is not None and feed.source_type != TOPIC and candidates:
+            moved = self._move_from_topics(feed, candidates)
+        new_articles = [
+            a
+            for a in candidates
+            if a["link"] not in existing and a["link"] not in moved
+        ]
+
+        run_links = self._run_clean_links.setdefault(user_id, set())
+        run_headlines = self._run_headlines.setdefault(user_id, HeadlineIndex())
+        for article_data in new_articles:
+            self._claimed_links.add((user_id, article_data["link"]))
+            run_links.add(clean_link(article_data["link"]))
+            run_headlines.add(article_data.get("title") or "")
         return new_articles
 
     def _store_articles(self, feed: Feed, articles_data: list[dict]) -> int:

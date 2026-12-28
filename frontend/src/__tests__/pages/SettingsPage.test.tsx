@@ -80,7 +80,7 @@ describe("Feeds", () => {
     const { user } = await openSettings();
     await screen.findByText("Tech Feed");
 
-    await user.click(screen.getByRole("button", { name: "Add Feed" }));
+    await user.click(screen.getByRole("button", { name: "Add Source" }));
     await user.type(screen.getByLabelText("Site or feed address *"), "https://world.example/rss");
     await user.click(screen.getByRole("button", { name: "Find sources" }));
     await user.type(await screen.findByPlaceholderText("New York Times"), "World Times");
