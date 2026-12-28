@@ -16,6 +16,11 @@ export function levelWords(level: number): string {
   return level > 0 ? `${strongly}preferred` : `${strongly}put lower`;
 }
 
+function raisesWords(count: number): string {
+  if (count === 0) return "raises no current articles";
+  return count === 1 ? "raises 1 article" : `raises ${count} articles`;
+}
+
 function openedWords(count: number): string {
   return count === 1 ? "1 article opened" : `${count} articles opened`;
 }
@@ -233,6 +238,7 @@ export default function LearnedSettings() {
                         {[
                           subject.sources.join(", "),
                           openedWords(subject.opens),
+                          raisesWords(subject.raises),
                           `last opened ${timeAgo(subject.last_opened_at)}`,
                         ]
                           .filter(Boolean)

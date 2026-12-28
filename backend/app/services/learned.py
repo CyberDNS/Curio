@@ -117,11 +117,46 @@ def rescore_boosted(db: Session, user_id: int) -> int:
     return changed
 
 
+def _raised_embeddings(db: Session, user_id: int) -> list[np.ndarray]:
+    """The unit embeddings of the reader's articles that are scored higher.
+
+    Down-voted articles and articles held back by a down-vote are not raised.
+    """
+    articles = (
+        db.query(Article)
+        .filter(
+            Article.user_id == user_id,
+            Article.user_vote != -1,
+            Article.score_adjustment_reason.isnot(None),
+            Article.adjusted_relevance_score > Article.relevance_score,
+        )
+        .all()
+    )
+    return [v for v in (_embedding(a) for a in articles) if v is not None]
+
+
 def opened_subjects(db: Session, user_id: int) -> list[dict]:
-    """The subjects the reader opens often enough to raise similar articles."""
-    return subject_learning.learned_subjects(
+    """The subjects the reader opens often enough to raise similar articles.
+
+    Each has ``raises``: how many of the reader's articles with a raised score
+    are about it. An article about two subjects counts for both.
+    """
+    subjects = subject_learning.learned_subjects(
         db, user_id, min_opens=settings.OPEN_MIN_OPENS
     )
+    raised = _raised_embeddings(db, user_id)
+    threshold = settings.OPEN_SIMILARITY_THRESHOLD
+    for subject in subjects:
+        units = subject.pop("units")
+        count = 0
+        for vector in raised:
+            if any(
+                unit.shape == vector.shape and float(unit @ vector) >= threshold
+                for unit in units
+            ):
+                count += 1
+        subject["raises"] = count
+    return subjects
 
 
 def remove_opened_subject(db: Session, user_id: int, open_ids: list[int]) -> bool:
