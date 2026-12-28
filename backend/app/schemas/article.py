@@ -154,3 +154,12 @@ class ArticleList(BaseModel):
     updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LearnedSubject(BaseModel):
+    """A subject learned from the articles the reader opened"""
+
+    opens: int  # Opened stories on this subject
+    last_opened_at: UTCDateTime
+    example_titles: list[str]  # Newest first
+    sources: list[str]

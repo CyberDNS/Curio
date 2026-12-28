@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.article import Article
+from app.models.article_open import ArticleOpen
 from app.models.category import Category
 from app.models.feed import Feed
 from app.models.instance_setting import InstanceSetting
@@ -140,6 +141,7 @@ def delete_user(db: Session, user_id: int) -> dict:
         .where(Article.duplicate_of_id.in_(own_articles))
         .values(duplicate_of_id=None)
     )
+    db.execute(delete(ArticleOpen).where(ArticleOpen.user_id == user_id))
     db.execute(delete(Article).where(Article.user_id == user_id))
     for model in (Newspaper, UserSettings, SourcePreferenceReset, Feed, Category):
         db.execute(delete(model).where(model.user_id == user_id))
