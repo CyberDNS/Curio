@@ -12,17 +12,21 @@ prefer than a quiet one. A single open does not change which article leads a
 story; two or three do. Every doubling of the count is one level more, so a
 source the reader opens much more often than another leads over it, while
 sources opened about as often stay equal and the AI score decides.
+
+A reader can reset a source: from then on only the opens and down-votes after
+the reset count for it, so it starts neutral and can be learned again.
 """
 
 import math
 from collections.abc import Mapping
 from datetime import timedelta
 
-from sqlalchemy import case, func
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.clock import utcnow
 from app.models.article import Article
+from app.models.source_preference_reset import SourcePreferenceReset
 
 # Only the articles of this many recent days count
 PREFERENCE_DAYS = 60
@@ -43,11 +47,28 @@ def preference_level(opened: int, downvoted: int) -> int:
 def source_preferences(db: Session, user_id: int) -> dict[int, int]:
     """The reader's preference level per feed id; neutral sources are left out."""
     since = utcnow() - timedelta(days=PREFERENCE_DAYS)
+    reset_at = SourcePreferenceReset.reset_at
+    not_reset = reset_at.is_(None)
+    opened = and_(
+        Article.opened_at.isnot(None),
+        or_(not_reset, Article.opened_at > reset_at),
+    )
+    downvoted = and_(
+        Article.user_vote == -1,
+        or_(not_reset, Article.vote_updated_at > reset_at),
+    )
     rows = (
         db.query(
             Article.feed_id,
-            func.sum(case((Article.opened_at.isnot(None), 1), else_=0)),
-            func.sum(case((Article.user_vote == -1, 1), else_=0)),
+            func.sum(case((opened, 1), else_=0)),
+            func.sum(case((downvoted, 1), else_=0)),
+        )
+        .outerjoin(
+            SourcePreferenceReset,
+            and_(
+                SourcePreferenceReset.user_id == user_id,
+                SourcePreferenceReset.feed_id == Article.feed_id,
+            ),
         )
         .filter(
             Article.user_id == user_id,

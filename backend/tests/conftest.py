@@ -65,6 +65,7 @@ def test_app(db_session):
         auth,
         categories,
         feeds,
+        learned,
         newspapers,
         status,
     )
@@ -84,6 +85,7 @@ def test_app(db_session):
     )
     test_app.include_router(status.router, prefix="/api/status", tags=["status"])
     test_app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
+    test_app.include_router(learned.router, prefix="/api/learned", tags=["learned"])
 
     # Add health endpoint for testing
     @test_app.get("/health")

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.feed import Feed
+from app.models.source_preference_reset import SourcePreferenceReset
 from app.models.user import User
 from app.schemas.feed import (
     DiscoverRequest,
@@ -210,6 +211,9 @@ def delete_feed(
     db.query(Article).filter(Article.feed_id == feed_id).update(
         {"feed_id": None}, synchronize_session=False
     )
+    db.query(SourcePreferenceReset).filter(
+        SourcePreferenceReset.feed_id == feed_id
+    ).delete(synchronize_session=False)
 
     db.delete(feed)
     db.commit()

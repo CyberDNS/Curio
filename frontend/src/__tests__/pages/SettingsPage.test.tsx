@@ -5,7 +5,7 @@ import * as api from "../../services/api";
 import { renderPage } from "../../test/render";
 import { mockApiDefaults } from "../../test/apiMock";
 import { buildCategory, buildFeed } from "../../test/mockData";
-import type { Category, Feed, UserSettings } from "../../types";
+import type { Category, Feed, Learned, UserSettings } from "../../types";
 
 vi.mock("../../services/api");
 
@@ -370,5 +370,111 @@ describe("Users tab", () => {
     await openSettings("Users");
     expect(await screen.findByRole("heading", { name: "Who may sign up" })).toBeInTheDocument();
     expect(api.getAdminUsers).toHaveBeenCalled();
+  });
+});
+
+describe("What Curio learned", () => {
+  let learned: Learned;
+
+  beforeEach(() => {
+    learned = {
+      subjects: [
+        {
+          article_id: 11,
+          title: "Celebrity wedding",
+          source: "Gossip Daily",
+          downvoted_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+          held_back: 3,
+        },
+        {
+          article_id: 12,
+          title: "Transfer rumours",
+          source: "Sports Now",
+          downvoted_at: null,
+          held_back: 0,
+        },
+      ],
+      sources: [
+        { feed_id: 1, name: "Tech Source", level: 2 },
+        { feed_id: 2, name: "Gossip Daily", level: -1 },
+      ],
+    };
+    vi.mocked(api.getLearned).mockImplementation(async () => learned);
+  });
+
+  const row = (list: string, name: string) =>
+    within(within(screen.getByRole("list", { name: list })).getByRole("listitem", { name }));
+
+  it("is a tab of the settings and can be linked to", async () => {
+    const { user } = await openSettings();
+    await user.click(screen.getByRole("button", { name: "What Curio learned" }));
+    expect(await screen.findByText("Celebrity wedding")).toBeInTheDocument();
+  });
+
+  it("opens directly from its link", async () => {
+    renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    expect(await screen.findByText("Celebrity wedding")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "What Curio learned" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+  });
+
+  it("lists the subjects and sources with their levels in words", async () => {
+    renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    await screen.findByText("Celebrity wedding");
+
+    expect(
+      row("Subjects held back", "Celebrity wedding").getByText(
+        "Gossip Daily · voted down 2 days ago · holds back 3 articles"
+      )
+    ).toBeInTheDocument();
+    expect(row("Preferred", "Tech Source").getByText("strongly preferred")).toBeInTheDocument();
+    expect(row("Put lower", "Gossip Daily").getByText("put lower")).toBeInTheDocument();
+  });
+
+  it("removes a subject", async () => {
+    vi.mocked(api.removeLearnedSubject).mockImplementation(async (id) => {
+      learned = { ...learned, subjects: learned.subjects.filter((s) => s.article_id !== id) };
+    });
+    const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    await screen.findByText("Celebrity wedding");
+
+    await user.click(
+      row("Subjects held back", "Celebrity wedding").getByRole("button", { name: "Remove" })
+    );
+
+    expect(firstArg(api.removeLearnedSubject)).toBe(11);
+    await waitFor(() => expect(screen.queryByText("Celebrity wedding")).not.toBeInTheDocument());
+    expect(screen.getByText("Transfer rumours")).toBeInTheDocument();
+  });
+
+  it("resets a source", async () => {
+    vi.mocked(api.resetLearnedSource).mockImplementation(async (id) => {
+      learned = { ...learned, sources: learned.sources.filter((s) => s.feed_id !== id) };
+    });
+    const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    await screen.findByText("Tech Source");
+
+    await user.click(row("Preferred", "Tech Source").getByRole("button", { name: "Reset" }));
+
+    expect(firstArg(api.resetLearnedSource)).toBe(1);
+    await waitFor(() => expect(screen.queryByText("Tech Source")).not.toBeInTheDocument());
+    expect(screen.queryByRole("list", { name: "Preferred" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Put lower" })).toBeInTheDocument();
+  });
+
+  it("says how Curio learns when nothing is learned yet", async () => {
+    learned = { subjects: [], sources: [] };
+    renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+
+    expect(
+      await screen.findByText(/When you vote an article down, Curio scores similar articles lower/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Curio learns which sources you prefer from the articles you open and vote down/)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 });
