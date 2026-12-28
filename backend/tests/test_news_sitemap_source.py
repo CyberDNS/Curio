@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+import httpx
 import pytest
 
 from app.core.auth import create_access_token
@@ -9,6 +10,7 @@ from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.feed import Feed
 from app.services import feed_repair, rss_fetcher, sitemap_source
+from app.services.article_page import MAX_PAGE_SIZE
 from app.services.rss_fetcher import RSSFetcher
 from tests.discovery_web import web_fixture  # noqa: F401
 
@@ -77,6 +79,70 @@ async def test_sitemap_source_produces_articles_with_page_metadata(
     assert not any("deuxieme" in url for url in web.fetched)
     assert sitemap_feed.title == "Example Gazette (fr)"
     assert sitemap_feed.last_error is None
+
+
+async def test_sitemap_articles_get_their_paywall_from_the_page(
+    db_session, web, sitemap_feed, no_image_downloads, at_now
+):
+    gazette(web, robots="")
+    web.serve(
+        "gazette.example",
+        "/fr/story/premier-article-103692116",
+        '<html><head><meta property="og:description" content="Payant">'
+        '<script type="application/ld+json">{"@type": "NewsArticle", '
+        '"isAccessibleForFree": "False"}</script></head><body></body></html>',
+    )
+    web.serve_fixture(
+        "gazette.example", "/fr/story/deuxieme-article-103692115", "article.html"
+    )
+
+    await RSSFetcher(db_session).fetch_single_feed(sitemap_feed, days_back=7)
+
+    articles = stored(db_session, sitemap_feed)
+    first = articles["premier-article-103692116"]
+    second = articles["deuxieme-article-103692115"]
+    assert (first.paywalled, first.paywall_checked) == (True, True)
+    assert first.description == "Payant"
+    # The page says nothing about a paywall: free
+    assert (second.paywalled, second.paywall_checked) == (False, True)
+
+
+async def test_sitemap_page_forbidden_by_robots_is_free_and_unchecked(
+    db_session, web, sitemap_feed, no_image_downloads, at_now
+):
+    gazette(web)
+
+    await RSSFetcher(db_session).fetch_single_feed(sitemap_feed, days_back=7)
+
+    second = stored(db_session, sitemap_feed)["deuxieme-article-103692115"]
+    assert (second.paywalled, second.paywall_checked) == (False, False)
+    assert second.paywall_check_attempts == 1
+
+
+async def test_page_larger_than_the_cap_counts_with_its_head(
+    db_session, web, sitemap_feed, no_image_downloads, at_now
+):
+    """Reading stops at the size cap; the head read before it still counts."""
+    gazette(web, robots="")
+    head = (
+        b'<html><head><meta property="og:description" content="Long page"></head><body>'
+    )
+    filler = b"<p>" + b"x" * (64 * 1024) + b"</p>"
+
+    async def chunks():
+        yield head
+        for _ in range(MAX_PAGE_SIZE // len(filler) + 2):
+            yield filler
+
+    web.pages[("gazette.example", "/fr/story/premier-article-103692116")] = (
+        httpx.Response(200, headers={"content-type": "text/html"}, content=chunks())
+    )
+
+    await RSSFetcher(db_session).fetch_single_feed(sitemap_feed, days_back=7)
+
+    first = stored(db_session, sitemap_feed)["premier-article-103692116"]
+    assert first.description == "Long page"
+    assert (first.paywalled, first.paywall_checked) == (False, True)
 
 
 async def test_page_metadata_gives_the_image_when_the_sitemap_has_none(
