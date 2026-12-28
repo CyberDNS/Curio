@@ -221,9 +221,11 @@ def learned_subjects(db: Session, user_id: int, min_opens: int = 1) -> list[dict
                 None,
             )
         if group is None:
-            group = {"seed": unit, "opens": []}
+            group = {"seed": unit, "opens": [], "units": []}
             groups.append(group)
         group["opens"].append(signal)
+        if unit is not None:
+            group["units"].append(unit)
 
     subjects = []
     for group in groups:
@@ -241,6 +243,7 @@ def learned_subjects(db: Session, user_id: int, min_opens: int = 1) -> list[dict
                 "example_titles": [s.title for s in opens[:EXAMPLE_TITLES]],
                 "sources": sources,
                 "open_ids": [s.id for s in opens],
+                "units": group["units"],
             }
         )
     subjects.sort(key=lambda s: (s["opens"], s["last_opened_at"]), reverse=True)

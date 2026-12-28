@@ -434,3 +434,67 @@ class TestOpenedSubjects:
             penalised.score_adjustment_reason,
         ) == before
         assert vote.user_vote == -1
+
+
+class TestRaisedCount:
+    def subject(self, client, reader):
+        return learned(client, reader)["opened"]
+
+    def test_counts_the_articles_a_subject_raises(self, client, anna):
+        opened(anna, ROCKETS)
+        opened(anna, ROCKETS_AGAIN)
+        opened(anna, GARDENS, "Garden news")
+        opened(anna, GARDENS, "Garden news")
+        raised(anna, ROCKETS)
+        raised(anna, ROCKETS_AGAIN)
+        raised(anna, GARDENS)
+        # An article on no learned subject is not raised, so counts nowhere
+        raised(anna, [0.0, 0.0, 1.0])
+
+        counts = {
+            s["example_titles"][0]: s["raises"] for s in self.subject(client, anna)
+        }
+
+        assert sorted(counts.values()) == [1, 2]
+
+    def test_down_voted_and_held_back_articles_are_not_counted(self, client, anna):
+        opened(anna, ROCKETS)
+        opened(anna, ROCKETS_AGAIN)
+        article = raised(anna, ROCKETS)
+        voted = raised(anna, ROCKETS)
+        voted.user_vote = -1
+        penalised = raised(anna, ROCKETS)
+        penalised.adjusted_relevance_score = 0.2
+        anna.db.commit()
+
+        assert article.adjusted_relevance_score > article.relevance_score
+        assert self.subject(client, anna)[0]["raises"] == 1
+
+    def test_removing_drops_the_count_and_the_scores_without_the_ai(
+        self, client, anna, no_ai
+    ):
+        signals = [opened(anna, ROCKETS), opened(anna, ROCKETS_AGAIN)]
+        opened(anna, GARDENS)
+        opened(anna, GARDENS)
+        article = raised(anna, ROCKETS)
+        raised(anna, GARDENS)
+        assert {s["raises"] for s in self.subject(client, anna)} == {1}
+
+        remove_opened(client, anna, [s.id for s in signals])
+
+        anna.db.refresh(article)
+        assert article.adjusted_relevance_score == pytest.approx(0.6)
+        left = self.subject(client, anna)
+        assert len(left) == 1 and left[0]["raises"] == 1
+        no_ai.assert_not_called()
+
+    def test_another_readers_articles_are_never_counted(self, client, anna, ben):
+        opened(anna, ROCKETS)
+        opened(anna, ROCKETS_AGAIN)
+        opened(ben, ROCKETS)
+        opened(ben, ROCKETS_AGAIN)
+        raised(ben, ROCKETS)
+        raised(ben, ROCKETS)
+
+        assert self.subject(client, anna)[0]["raises"] == 0
+        assert self.subject(client, ben)[0]["raises"] == 2
