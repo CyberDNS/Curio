@@ -36,6 +36,7 @@ class OpenedSubject(BaseModel):
     last_opened_at: datetime
     example_titles: list[str]
     sources: list[str]
+    raises: int
 
 
 class RemoveOpened(BaseModel):

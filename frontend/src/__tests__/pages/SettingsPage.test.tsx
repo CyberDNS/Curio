@@ -430,6 +430,7 @@ describe("What Curio learned", () => {
           last_opened_at: new Date(Date.now() - 3600000).toISOString(),
           example_titles: ["Battery breakthrough", "New battery plant"],
           sources: ["Tech Source", "Gossip Daily"],
+          raises: 4,
         },
       ],
       sources: [
@@ -512,6 +513,7 @@ describe("What Curio learned", () => {
     expect(within(list).getByText("Battery breakthrough")).toBeInTheDocument();
     expect(within(list).getByText("New battery plant")).toBeInTheDocument();
     expect(within(list).getByText(/2 articles opened/)).toBeInTheDocument();
+    expect(within(list).getByText(/raises 4 articles/)).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(firstArg(api.removeOpenedSubject)).toEqual([5, 6]));

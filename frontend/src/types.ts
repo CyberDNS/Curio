@@ -331,6 +331,8 @@ export interface OpenedSubject {
   last_opened_at: string;
   example_titles: string[];
   sources: string[];
+  /** How many of the reader's current articles it raises */
+  raises: number;
 }
 
 export interface Learned {
