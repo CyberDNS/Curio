@@ -26,7 +26,11 @@ WORTH_SUBSCRIBING_DAYS = 30
 
 
 def score(article: Article) -> float:
-    return article.adjusted_relevance_score or article.relevance_score or 0.0
+    """The article's rating for its reader: the adjusted rating when there is
+    one (also when a down-vote brought it to 0), else the AI's rating."""
+    if article.adjusted_relevance_score is not None:
+        return article.adjusted_relevance_score
+    return article.relevance_score or 0.0
 
 
 def ranking_score(article: Article) -> float:

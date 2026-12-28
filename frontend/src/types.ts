@@ -93,6 +93,8 @@ export interface Article {
   language?: string | null;
   /** The story's other articles; only on the newspaper, under the lead */
   story_sources?: StorySource[];
+  /** How many distinct sources cover the story; only on the newspaper */
+  source_count?: number;
   // Duplicate detection
   is_duplicate: boolean;
   duplicate_of_id: number | null;
