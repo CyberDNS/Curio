@@ -21,11 +21,24 @@ class OperatorStatus(BaseModel):
     storage: StorageStatus
 
 
+class OwnAIUsage(BaseModel):
+    """The signed-in user's AI use today (UTC)."""
+
+    articles_today: int
+    tokens_today: int
+    # Articles per day; None for no limit
+    daily_limit: int | None = None
+    limit_reached: bool = False
+    # When the next day begins and rating continues
+    resets_at: UTCDateTime
+
+
 class Status(BaseModel):
     waiting_articles: int
     failing_feeds: int
     # True while the AI provider keeps failing; the details only go to operators
     ratings_delayed: bool
     operator: OperatorStatus | None = None
+    ai_usage: OwnAIUsage | None = None
     # The version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012
     version: str

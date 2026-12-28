@@ -1,6 +1,7 @@
 # Tests, images and release drafts (see RELEASE.md).
 #
-#   pull request   → version check, tests, the three images built without pushing
+#   pull request   → version check, tests, the compose install started, the three
+#                    images built without pushing
 #   push to main   → version check, tests, then :dev and :<dev version> of all three
 #                    images (e.g. 1.10.1-dev.20261226153012, scripts/release.py)
 #   tag vX.Y.Z     → the tag must equal VERSION and frontend/package.json, else the
@@ -164,6 +165,64 @@ jobs:
 
       - name: Type check and build
         run: npm run build
+
+  # The compose file of the README, started as published: only the image (the one
+  # built here) and dummy secrets differ. No real AI or login provider is called.
+  compose:
+    name: Compose install
+    runs-on: ubuntu-latest
+    needs: version
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the all-in-one image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile.unraid
+          platforms: linux/amd64
+          load: true
+          tags: curio-ci:latest
+          cache-from: type=gha,scope=cyberdns/curio
+          provenance: false
+
+      # The discovery URL points nowhere: an unreachable provider only makes the
+      # backend retry in the background, and must not start with https://your-
+      - name: Write .env with dummy secrets
+        run: |
+          cat > .env <<ENV
+          CURIO_IMAGE=curio-ci:latest
+          POSTGRES_PASSWORD=ci-database-password
+          SECRET_KEY=$(openssl rand -hex 32)
+          OPENAI_API_KEY=sk-dummy
+          OAUTH_CLIENT_ID=dummy
+          OAUTH_CLIENT_SECRET=dummy
+          OAUTH_SERVER_METADATA_URL=https://login.invalid/.well-known/openid-configuration
+          OAUTH_REDIRECT_URI=https://curio.invalid/api/auth/callback
+          CORS_ORIGINS=https://curio.invalid
+          OPERATOR_EMAILS=admin@example.com
+          ENV
+
+      - name: Start compose.yaml
+        run: docker compose up -d --wait --wait-timeout 240
+
+      - name: Check migrations, health and the sign-in page
+        run: |
+          docker compose logs curio > curio.log
+          if grep -q "Database migration failed" curio.log; then cat curio.log; exit 1; fi
+          if grep -q "OAuth is not configured" curio.log; then cat curio.log; exit 1; fi
+          # The backend only starts after the migrations; the database must say so too
+          revision=$(docker compose exec -T db psql -U curio -d curio -tAc "select version_num from alembic_version")
+          test -n "$revision" || { echo "no migration revision in the database"; exit 1; }
+          echo "database at revision $revision"
+          curl -fsS http://localhost:8080/login | grep -q '<div id="root">'
+
+      - name: Show the logs on failure
+        if: failure()
+        run: docker compose logs --no-color
 
   # Pull requests only build the images; main publishes dev, a version tag edge
   images:

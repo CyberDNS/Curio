@@ -244,6 +244,17 @@ export interface OperatorStatus {
   };
 }
 
+/** The signed-in user's AI use today (UTC) */
+export interface OwnAIUsage {
+  articles_today: number;
+  tokens_today: number;
+  /** Articles per day; null for no limit */
+  daily_limit: number | null;
+  limit_reached: boolean;
+  /** When the next day begins and rating continues */
+  resets_at: string;
+}
+
 /** Why articles may be missing, for the signed-in user */
 export interface AppStatus {
   waiting_articles: number;
@@ -251,6 +262,7 @@ export interface AppStatus {
   ratings_delayed: boolean;
   /** Only sent to operators */
   operator: OperatorStatus | null;
+  ai_usage?: OwnAIUsage | null;
   /** Version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012 */
   version: string;
 }
@@ -296,6 +308,23 @@ export interface AdminUser {
   is_me: boolean;
   created_at: string | null;
   last_login: string | null;
+  /** Rated articles and reported tokens, today (UTC) and over 30 days */
+  ai_usage: {
+    articles_today: number;
+    tokens_today: number;
+    articles_30_days: number;
+    tokens_30_days: number;
+  };
+  ai_limit: UserAILimit & {
+    /** The limit that applies; null for no limit */
+    effective: number | null;
+  };
+}
+
+/** A user's daily AI limit: the instance's default, none, or their own number */
+export interface UserAILimit {
+  mode: "default" | "none" | "own";
+  value: number | null;
 }
 
 /** Who may sign up: everyone the login provider accepts, or approved users only */

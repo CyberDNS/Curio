@@ -1,4 +1,5 @@
-"""Administration of the instance: users, who may sign up, instance-wide actions.
+"""Administration of the instance: users, who may sign up, AI limits and
+instance-wide actions.
 
 Every route requires an administrator.
 """
@@ -12,7 +13,16 @@ from app.core.auth import require_admin
 from app.core.database import SessionLocal, get_db
 from app.core.logging_config import log_security_event
 from app.models.user import User, UserState
-from app.schemas.admin import ActionResult, AdminUser, SignupMode
+from app.schemas.admin import (
+    ActionResult,
+    AdminUser,
+    AIUsageOut,
+    DefaultAILimit,
+    SignupMode,
+    UserAILimit,
+    UserAILimitOut,
+)
+from app.services import ai_usage
 from app.services import users as user_service
 
 logger = logging.getLogger(__name__)
@@ -27,7 +37,19 @@ def _count(number: int, word: str) -> str:
     return f"{number} {word}" if number == 1 else f"{number} {word}s"
 
 
-def _user_out(db: Session, user: User, me: User, admins: set[int]) -> AdminUser:
+def _user_out(
+    db: Session,
+    user: User,
+    me: User,
+    admins: set[int],
+    usage: dict[int, ai_usage.Usage] | None = None,
+    default_limit: int | None = None,
+) -> AdminUser:
+    if usage is None:
+        usage = ai_usage.usage_by_user(db, [user.id])
+        default_limit = ai_usage.get_default_limit(db)
+    own = usage.get(user.id, ai_usage.Usage())
+    mode = ai_usage.limit_mode(user)
     return AdminUser(
         id=user.id,
         name=user.name,
@@ -37,6 +59,12 @@ def _user_out(db: Session, user: User, me: User, admins: set[int]) -> AdminUser:
         is_me=user.id == me.id,
         created_at=user.created_at,
         last_login=user.last_login,
+        ai_usage=AIUsageOut(**vars(own)),
+        ai_limit=UserAILimitOut(
+            mode=mode,
+            value=user.ai_daily_limit if mode == ai_usage.LIMIT_OWN else None,
+            effective=ai_usage.effective_limit(user, default_limit),
+        ),
     )
 
 
@@ -86,7 +114,42 @@ def _set_state(db: Session, user: User, state: str, me: User) -> AdminUser:
 def list_users(db: Session = Depends(get_db), me: User = Depends(require_admin)):
     admins = user_service.admin_ids(db)
     users = db.query(User).order_by(User.created_at.asc(), User.id.asc()).all()
-    return [_user_out(db, user, me, admins) for user in users]
+    usage = ai_usage.usage_by_user(db)
+    default_limit = ai_usage.get_default_limit(db)
+    return [_user_out(db, user, me, admins, usage, default_limit) for user in users]
+
+
+@router.put("/users/{user_id}/ai-limit", response_model=AdminUser)
+def set_user_ai_limit(
+    user_id: int,
+    body: UserAILimit,
+    db: Session = Depends(get_db),
+    me: User = Depends(require_admin),
+):
+    """Set a user's daily AI limit: the default, no limit, or their own number."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if body.mode == ai_usage.LIMIT_OWN and body.value is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Give the number of articles per day",
+        )
+    ai_usage.set_user_limit(db, user, body.mode, body.value)
+    db.refresh(user)
+    return _user_out(db, user, me, user_service.admin_ids(db))
+
+
+@router.get("/ai-limit", response_model=DefaultAILimit)
+def get_default_ai_limit(db: Session = Depends(get_db)):
+    return DefaultAILimit(limit=ai_usage.get_default_limit(db))
+
+
+@router.put("/ai-limit", response_model=DefaultAILimit)
+def set_default_ai_limit(body: DefaultAILimit, db: Session = Depends(get_db)):
+    """The daily AI limit of every user without an exception; null for no limit."""
+    ai_usage.set_default_limit(db, body.limit)
+    return DefaultAILimit(limit=ai_usage.get_default_limit(db))
 
 
 @router.post("/users/{user_id}/deactivate", response_model=AdminUser)

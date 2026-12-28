@@ -1,16 +1,27 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { BrushCleaning, RefreshCw, ShieldCheck, UserPlus, Users } from "lucide-react";
+import {
+  BrushCleaning,
+  Gauge,
+  RefreshCw,
+  ShieldCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import {
   deleteUser,
   getAdminUsers,
+  getDefaultAILimit,
   getSignupMode,
   runInstanceAction,
+  setDefaultAILimit,
   setSignupMode,
+  setUserAILimit,
   setUserState,
 } from "../../services/api";
-import type { AdminUser, SignupMode } from "../../types";
+import type { AdminUser, SignupMode, UserAILimit } from "../../types";
+import { articleCount, formatTokens } from "../../utils/aiUsage";
 import { parseServerDate, timeAgo } from "../../utils/serverTime";
 
 const STATE_LABELS: Record<AdminUser["state"], string> = {
@@ -48,14 +59,212 @@ function errorText(error: unknown): string {
 
 const displayName = (user: AdminUser) => user.name || user.email;
 
+/** A positive whole number typed into a field, or null */
+function parseLimit(text: string): number | null {
+  const n = Number(text);
+  return text.trim() !== "" && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function limitLabel(limit: AdminUser["ai_limit"]): string {
+  if (limit.mode === "none") return "No limit";
+  if (limit.mode === "own") return `${articleCount(limit.value ?? 0)} a day`;
+  return limit.effective === null
+    ? "Default (no limit)"
+    : `Default (${articleCount(limit.effective)} a day)`;
+}
+
+/** The default daily AI limit of every user */
+function DefaultLimitForm({
+  limit,
+  saving,
+  onSave,
+}: {
+  limit: number | null;
+  saving: boolean;
+  onSave: (limit: number | null) => void;
+}) {
+  const [limited, setLimited] = useState(limit !== null);
+  const [text, setText] = useState(limit === null ? "" : String(limit));
+  const value = limited ? parseLimit(text) : null;
+  const valid = !limited || value !== null;
+  const changed = value !== limit;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && changed) onSave(value);
+      }}
+      className="space-y-3"
+    >
+      <fieldset className="space-y-3">
+        <legend className="sr-only">Default daily AI limit</legend>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="radio"
+            name="default-ai-limit"
+            className="mt-1"
+            checked={!limited}
+            onChange={() => setLimited(false)}
+          />
+          <span className="font-medium">No limit</span>
+        </label>
+        <div className="flex items-center flex-wrap gap-x-3 gap-y-1">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="radio"
+              name="default-ai-limit"
+              checked={limited}
+              onChange={() => setLimited(true)}
+            />
+            <span className="font-medium">At most</span>
+          </label>
+          <input
+            type="number"
+            min={1}
+            inputMode="numeric"
+            aria-label="Articles per user and day"
+            value={text}
+            onFocus={() => setLimited(true)}
+            onChange={(e) => {
+              setLimited(true);
+              setText(e.target.value);
+            }}
+            className="w-24 px-2 py-1 border border-newspaper-300 focus:outline-hidden focus:border-newspaper-900"
+          />
+          <span className="font-medium" aria-hidden="true">
+            articles per user and day
+          </span>
+        </div>
+      </fieldset>
+      <button
+        type="submit"
+        disabled={!valid || !changed || saving}
+        className="px-3 py-1.5 text-sm font-semibold border border-newspaper-900 text-newspaper-900 hover:bg-newspaper-900 hover:text-white transition-colors disabled:opacity-50"
+      >
+        Save limit
+      </button>
+    </form>
+  );
+}
+
+/** Usage of one user, and their limit with a small row to change it */
+function AIUsageLine({
+  user,
+  saving,
+  onSave,
+}: {
+  user: AdminUser;
+  saving: boolean;
+  onSave: (user: AdminUser, limit: UserAILimit) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<UserAILimit["mode"]>(user.ai_limit.mode);
+  const [text, setText] = useState(
+    user.ai_limit.value === null ? "" : String(user.ai_limit.value)
+  );
+  const usage = user.ai_usage;
+  const value = mode === "own" ? parseLimit(text) : null;
+  const valid = mode !== "own" || value !== null;
+
+  const open = () => {
+    setMode(user.ai_limit.mode);
+    setText(user.ai_limit.value === null ? "" : String(user.ai_limit.value));
+    setEditing(true);
+  };
+
+  return (
+    <>
+      <dt className="text-newspaper-500">AI today</dt>
+      <dd>
+        {articleCount(usage.articles_today)} · {formatTokens(usage.tokens_today)} tokens
+      </dd>
+      <dt className="text-newspaper-500">AI 30 days</dt>
+      <dd>
+        {articleCount(usage.articles_30_days)} ·{" "}
+        {formatTokens(usage.tokens_30_days)} tokens
+      </dd>
+      <dt className="text-newspaper-500">Daily limit</dt>
+      <dd className="flex flex-wrap items-baseline gap-x-2">
+        <span>{limitLabel(user.ai_limit)}</span>
+        {!editing && (
+          <button
+            type="button"
+            onClick={open}
+            aria-label={`Change the daily AI limit of ${displayName(user)}`}
+            className="text-sm underline text-newspaper-700 hover:text-newspaper-900"
+          >
+            Change
+          </button>
+        )}
+      </dd>
+      {editing && (
+        <dd className="col-span-2 mt-2">
+          <form
+            className="flex flex-wrap items-center gap-2 border border-newspaper-200 bg-newspaper-50 p-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!valid) return;
+              onSave(user, { mode, value }).then((saved) => saved && setEditing(false));
+            }}
+          >
+            <select
+              aria-label={`Daily AI limit of ${displayName(user)}`}
+              value={mode}
+              onChange={(e) => setMode(e.target.value as UserAILimit["mode"])}
+              className="px-2 py-1 border border-newspaper-300 bg-white"
+            >
+              <option value="default">Use the default</option>
+              <option value="none">No limit</option>
+              <option value="own">Own number</option>
+            </select>
+            {mode === "own" && (
+              <label className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  inputMode="numeric"
+                  aria-label="Articles per day"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  className="w-20 px-2 py-1 border border-newspaper-300 bg-white"
+                />
+                <span>a day</span>
+              </label>
+            )}
+            <button
+              type="submit"
+              disabled={!valid || saving}
+              className="px-3 py-1 text-sm font-semibold border border-newspaper-900 bg-newspaper-900 text-white disabled:opacity-50"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="px-3 py-1 text-sm border border-newspaper-300 bg-white"
+            >
+              Cancel
+            </button>
+          </form>
+        </dd>
+      )}
+    </>
+  );
+}
+
 function UserCard({
   user,
   busy,
   onAction,
+  savingLimit,
+  onSaveLimit,
 }: {
   user: AdminUser;
   busy: boolean;
   onAction: (user: AdminUser, action: Action) => void;
+  savingLimit: boolean;
+  onSaveLimit: (user: AdminUser, limit: UserAILimit) => Promise<boolean>;
 }) {
   const actions: { action: Action; label: string; danger?: boolean }[] = [];
   if (!user.is_admin && !user.is_me) {
@@ -107,6 +316,7 @@ function UserCard({
         </dd>
         <dt className="text-newspaper-500">Last sign-in</dt>
         <dd>{user.last_login ? timeAgo(user.last_login) : "Never"}</dd>
+        <AIUsageLine user={user} saving={savingLimit} onSave={onSaveLimit} />
       </dl>
 
       {actions.length > 0 && (
@@ -161,6 +371,10 @@ export default function UserSettings() {
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(
     null
   );
+  const [limitMessage, setLimitMessage] = useState<{
+    text: string;
+    error?: boolean;
+  } | null>(null);
   const [actionResult, setActionResult] = useState<{
     text: string;
     error?: boolean;
@@ -173,6 +387,10 @@ export default function UserSettings() {
   const { data: signupMode } = useQuery({
     queryKey: ["admin", "signup"],
     queryFn: getSignupMode,
+  });
+  const { data: defaultLimit } = useQuery({
+    queryKey: ["admin", "ai-limit"],
+    queryFn: getDefaultAILimit,
   });
 
   const userAction = useMutation({
@@ -202,6 +420,39 @@ export default function UserSettings() {
     onError: (error) => setMessage({ text: errorText(error), error: true }),
   });
 
+  const defaultLimitChange = useMutation({
+    mutationFn: setDefaultAILimit,
+    onSuccess: (limit) => {
+      queryClient.setQueryData(["admin", "ai-limit"], limit);
+      setLimitMessage({
+        text:
+          limit === null
+            ? "Saved: no daily AI limit."
+            : `Saved: at most ${articleCount(limit)} per user and day.`,
+      });
+    },
+    onError: (error) => setLimitMessage({ text: errorText(error), error: true }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      // The administrator's own limit may have changed
+      queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
+
+  const userLimit = useMutation({
+    mutationFn: ({ user, limit }: { user: AdminUser; limit: UserAILimit }) =>
+      setUserAILimit(user.id, limit),
+    onSuccess: (user) =>
+      setMessage({
+        text: `Daily AI limit of ${displayName(user)}: ${limitLabel(user.ai_limit).toLowerCase()}.`,
+      }),
+    onError: (error) => setMessage({ text: errorText(error), error: true }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
+
   const instanceAction = useMutation({
     mutationFn: runInstanceAction,
     onMutate: () => setActionResult(null),
@@ -223,7 +474,8 @@ export default function UserSettings() {
       <div>
         <h2 className="newspaper-heading text-2xl mb-2">Users</h2>
         <p className="text-sm text-newspaper-600">
-          Who uses this Curio, who may sign up, and actions for the whole instance
+          Who uses this Curio, who may sign up, how much AI each user may use,
+          and actions for the whole instance
         </p>
       </div>
 
@@ -251,6 +503,40 @@ export default function UserSettings() {
             </label>
           ))}
         </fieldset>
+      </section>
+
+      <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
+        <div className="flex items-center gap-2 mb-1">
+          <Gauge className="w-5 h-5" aria-hidden="true" />
+          <h3 className="font-semibold text-lg">Daily AI limit</h3>
+        </div>
+        <p className="text-sm text-newspaper-600 mb-3">
+          How many articles the AI rates per user and day (UTC). Articles over
+          the limit wait for the next day. Below, a user can get an exception.
+        </p>
+        {defaultLimit !== undefined && (
+          <DefaultLimitForm
+            key={String(defaultLimit)}
+            limit={defaultLimit}
+            saving={defaultLimitChange.isPending}
+            onSave={(limit) => {
+              setLimitMessage(null);
+              defaultLimitChange.mutate(limit);
+            }}
+          />
+        )}
+        {limitMessage && (
+          <p
+            role={limitMessage.error ? "alert" : "status"}
+            className={`mt-3 px-4 py-2 text-sm border ${
+              limitMessage.error
+                ? "border-red-300 bg-red-50 text-red-800"
+                : "border-newspaper-300 bg-newspaper-50 text-newspaper-800"
+            }`}
+          >
+            {limitMessage.text}
+          </p>
+        )}
       </section>
 
       <section>
@@ -287,6 +573,14 @@ export default function UserSettings() {
                 user={user}
                 busy={userAction.isPending}
                 onAction={handleAction}
+                savingLimit={userLimit.isPending}
+                onSaveLimit={(user, limit) => {
+                  setMessage(null);
+                  return userLimit.mutateAsync({ user, limit }).then(
+                    () => true,
+                    () => false
+                  );
+                }}
               />
             ))}
           </ul>
