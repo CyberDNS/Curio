@@ -1,14 +1,23 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Newspaper, ThumbsDown } from "lucide-react";
-import { getLearned, removeLearnedSubject, resetLearnedSource } from "../../services/api";
-import type { LearnedSource, LearnedSubject } from "../../types";
+import { BookOpen, Newspaper, ThumbsDown } from "lucide-react";
+import {
+  getLearned,
+  removeLearnedSubject,
+  removeOpenedSubject,
+  resetLearnedSource,
+} from "../../services/api";
+import type { LearnedSource, LearnedSubject, OpenedSubject } from "../../types";
 import { timeAgo } from "../../utils/serverTime";
 
 /** A source's learned level in plain words */
 export function levelWords(level: number): string {
   const strongly = Math.abs(level) >= 2 ? "strongly " : "";
   return level > 0 ? `${strongly}preferred` : `${strongly}put lower`;
+}
+
+function openedWords(count: number): string {
+  return count === 1 ? "1 article opened" : `${count} articles opened`;
 }
 
 function heldBackWords(count: number): string {
@@ -103,13 +112,18 @@ export default function LearnedSettings() {
     mutationFn: (subject: LearnedSubject) => removeLearnedSubject(subject.article_id),
     ...afterChange,
   });
+  const removeOpened = useMutation({
+    mutationFn: (subject: OpenedSubject) => removeOpenedSubject(subject.open_ids),
+    ...afterChange,
+  });
   const resetSource = useMutation({
     mutationFn: (source: LearnedSource) => resetLearnedSource(source.feed_id),
     ...afterChange,
   });
-  const busy = removeSubject.isPending || resetSource.isPending;
+  const busy = removeSubject.isPending || removeOpened.isPending || resetSource.isPending;
 
   const subjects = data?.subjects ?? [];
+  const opened = data?.opened ?? [];
   const sources = data?.sources ?? [];
   const preferred = sources.filter((s) => s.level > 0);
   const putLower = sources.filter((s) => s.level < 0);
@@ -172,6 +186,54 @@ export default function LearnedSettings() {
                           subject.downvoted_at &&
                             `voted down ${timeAgo(subject.downvoted_at)}`,
                           heldBackWords(subject.held_back),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </Row>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
+          <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
+            <div className="flex items-center gap-2 mb-1">
+              <BookOpen className="w-5 h-5" aria-hidden="true" />
+              <h3 className="font-semibold text-lg">Subjects you read more of</h3>
+            </div>
+            {opened.length === 0 ? (
+              <p className="text-sm text-newspaper-600">
+                Nothing learned here yet. Curio learns this from articles on a subject
+                you opened more than once. Such articles then rate a little higher.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-newspaper-600">
+                  Subjects you opened more than once. Curio rates new articles on them
+                  a little higher. Remove forgets those opens.
+                </p>
+                <ul aria-label="Subjects you read more of">
+                  {opened.map((subject) => (
+                    <Row
+                      key={subject.open_ids.join("-")}
+                      label={subject.example_titles[0] ?? "Opened subject"}
+                      action="Remove"
+                      busy={busy}
+                      onAction={() => removeOpened.mutate(subject)}
+                    >
+                      <ul className="font-semibold">
+                        {subject.example_titles.map((title) => (
+                          <li key={title} className="break-words">
+                            {title}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-sm text-newspaper-600">
+                        {[
+                          subject.sources.join(", "),
+                          openedWords(subject.opens),
+                          `last opened ${timeAgo(subject.last_opened_at)}`,
                         ]
                           .filter(Boolean)
                           .join(" · ")}

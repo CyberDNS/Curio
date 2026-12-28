@@ -394,6 +394,15 @@ describe("What Curio learned", () => {
           held_back: 0,
         },
       ],
+      opened: [
+        {
+          open_ids: [5, 6],
+          opens: 2,
+          last_opened_at: new Date(Date.now() - 3600000).toISOString(),
+          example_titles: ["Battery breakthrough", "New battery plant"],
+          sources: ["Tech Source", "Gossip Daily"],
+        },
+      ],
       sources: [
         { feed_id: 1, name: "Tech Source", level: 2 },
         { feed_id: 2, name: "Gossip Daily", level: -1 },
@@ -464,8 +473,29 @@ describe("What Curio learned", () => {
     expect(screen.getByRole("list", { name: "Put lower" })).toBeInTheDocument();
   });
 
+  it("lists the subjects the reader reads more of and removes one", async () => {
+    vi.mocked(api.removeOpenedSubject).mockImplementation(async () => {
+      learned = { ...learned, opened: [] };
+    });
+    const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+
+    const list = await screen.findByRole("list", { name: "Subjects you read more of" });
+    expect(within(list).getByText("Battery breakthrough")).toBeInTheDocument();
+    expect(within(list).getByText("New battery plant")).toBeInTheDocument();
+    expect(within(list).getByText(/2 articles opened/)).toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(firstArg(api.removeOpenedSubject)).toEqual([5, 6]));
+    await waitFor(() =>
+      expect(screen.queryByText("Battery breakthrough")).not.toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(/Curio learns this from articles on a subject you opened more than once/)
+    ).toBeInTheDocument();
+  });
+
   it("says how Curio learns when nothing is learned yet", async () => {
-    learned = { subjects: [], sources: [] };
+    learned = { subjects: [], opened: [], sources: [] };
     renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
 
     expect(

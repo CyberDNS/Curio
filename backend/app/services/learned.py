@@ -11,15 +11,19 @@ import logging
 from datetime import datetime
 
 import numpy as np
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.article import Article
+from app.models.article_open import ArticleOpen
 from app.models.feed import Feed
 from app.models.source_preference_reset import SourcePreferenceReset
+from app.services import subject_learning
 from app.services.downvote_handler import DownvoteHandler
 from app.services.source_preference import source_preferences
+from app.services.subject_learning import OpenBoost
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +82,64 @@ def rescore_penalised(db: Session, user_id: int) -> int:
     if changed:
         logger.info(f"User {user_id}: {changed} articles scored again")
     return changed
+
+
+def rescore_boosted(db: Session, user_id: int) -> int:
+    """Score the reader's raised articles again against the opens that remain.
+
+    An article too few opens support any more gets its relevance score back and
+    loses its reason; one that still has some keeps a boost worked out from them.
+    Penalised articles are left alone. Commits. Returns how many changed.
+    """
+    boosted = (
+        db.query(Article)
+        .filter(
+            Article.user_id == user_id,
+            Article.score_adjustment_reason.isnot(None),
+            Article.adjusted_relevance_score > Article.relevance_score,
+        )
+        .all()
+    )
+    boost = OpenBoost(db, user_id)
+    changed = 0
+    for article in boosted:
+        before = (article.adjusted_relevance_score, article.score_adjustment_reason)
+        article.adjusted_relevance_score = article.relevance_score
+        article.score_adjustment_reason = None
+        boost.apply(article)
+        if (article.adjusted_relevance_score, article.score_adjustment_reason) != (
+            before
+        ):
+            changed += 1
+    db.commit()
+    if changed:
+        logger.info(f"User {user_id}: {changed} raised articles scored again")
+    return changed
+
+
+def opened_subjects(db: Session, user_id: int) -> list[dict]:
+    """The subjects the reader opens often enough to raise similar articles."""
+    return subject_learning.learned_subjects(
+        db, user_id, min_opens=settings.OPEN_MIN_OPENS
+    )
+
+
+def remove_opened_subject(db: Session, user_id: int, open_ids: list[int]) -> bool:
+    """Forget the opens of one subject and score the raised articles again.
+
+    False, and nothing changed, if any id is not one of the reader's opens.
+    """
+    ids = set(open_ids)
+    owned = (
+        db.query(func.count(ArticleOpen.id))
+        .filter(ArticleOpen.user_id == user_id, ArticleOpen.id.in_(ids))
+        .scalar()
+    )
+    if not ids or owned != len(ids):
+        return False
+    subject_learning.forget_opens(db, user_id, list(ids))
+    rescore_boosted(db, user_id)
+    return True
 
 
 def learned_subjects(db: Session, user_id: int) -> list[dict]:
