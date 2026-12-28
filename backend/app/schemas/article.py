@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.types import UTCDateTime
 
@@ -42,8 +42,17 @@ class StorySource(BaseModel):
     language: str | None = None
     is_paywalled: bool = False
     is_read: bool = False
+    # The source's main picture, so the lead's picture can show it in turn
+    image_url: str | None = None
+    image_urls: list[str] | None = Field(default=None, exclude=True)
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _main_picture(self):
+        if self.image_url is None:
+            self.image_url = next((url for url in self.image_urls or [] if url), None)
+        return self
 
 
 class Article(ArticleBase):

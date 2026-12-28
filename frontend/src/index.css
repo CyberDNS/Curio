@@ -59,9 +59,10 @@
   @apply bg-newspaper-500;
 }
 
-/* Newspaper pictures: still, except for a quiet crossfade during their turn */
+/* Newspaper pictures: still, except for a quiet crossfade or a slow zoom
+   inside their frame during their turn */
 .picture-layer {
-  transition-property: opacity;
+  transition-property: opacity, transform;
   transition-timing-function: ease-in-out;
 }
 

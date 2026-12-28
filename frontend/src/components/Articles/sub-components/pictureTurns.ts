@@ -1,18 +1,21 @@
 /**
  * Gives the pictures on a page their turn to change, one at a time.
  *
- * Every cycling picture registers here while it is mounted and reports
+ * Every moving picture registers here while it is mounted and reports
  * whether it is on screen. A single timer for the whole page picks the next
- * visible picture, lets it crossfade to its next image, waits until that is
- * done, then rests before the next turn. So however many pictures there are,
- * at most one of them changes at any moment.
+ * visible picture and gives it its turn: it crossfades to its next image, or,
+ * with only one image, moves slowly inside its frame. Once that is done the
+ * page rests before the next turn. So however many pictures there are, at
+ * most one of them moves at any moment.
  *
  * With `prefers-reduced-motion: reduce` no picture gets a turn.
  */
 
 /** How long one crossfade from the old to the new image takes */
 export const PICTURE_FADE_MS = 800;
-/** How long the page rests between two changes */
+/** How long a picture with only one image moves during its turn */
+export const PICTURE_MOTION_MS = 3500;
+/** How long the page rests between two turns */
 export const PICTURE_PAUSE_MS = 5000;
 /** A picture whose next image has not loaded by then loses its turn */
 const TURN_TIMEOUT_MS = 4000;
@@ -99,7 +102,7 @@ function beat() {
   timeout = setTimeout(() => {
     cancel();
     finish();
-  }, TURN_TIMEOUT_MS + PICTURE_FADE_MS);
+  }, TURN_TIMEOUT_MS + Math.max(PICTURE_FADE_MS, PICTURE_MOTION_MS));
 }
 
 function onMotionChange() {

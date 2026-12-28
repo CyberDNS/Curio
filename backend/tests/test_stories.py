@@ -496,6 +496,23 @@ class TestNewspaper:
         assert sources[0]["source_name"] == "Daily Planet"
         assert by_id[budget.id]["story_sources"] == []
 
+    async def test_story_sources_carry_their_picture(
+        self, client, db_session, reader, battery
+    ):
+        lead, other, _ = battery
+        other.image_urls = ["/media/planet.jpg", "/media/planet-2.jpg"]
+        db_session.commit()
+        paper = await generate(db_session, reader)
+
+        today = client.get(
+            f"/api/newspapers/{paper.id}/articles",
+            params={"section": "today"},
+            headers=headers_for(reader),
+        ).json()
+        source = next(a for a in today if a["id"] == lead.id)["story_sources"][0]
+        assert source["image_url"] == "/media/planet.jpg"
+        assert "image_urls" not in source
+
     @pytest.mark.parametrize("opened", ["lead", "other"])
     async def test_opening_any_article_takes_the_story_off_today(
         self, client, db_session, reader, battery, opened

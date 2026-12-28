@@ -57,6 +57,7 @@ export interface StorySource {
   language: string | null; // ISO 639-1, when known
   is_paywalled: boolean;
   is_read: boolean;
+  image_url?: string | null; // the source's main picture
 }
 
 export interface Article {

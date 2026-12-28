@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { getProxiedImageUrl } from "../../../services/api";
 import type { Article } from "../../../types";
+import { sourceName } from "./StorySources";
 import {
   PICTURE_FADE_MS,
+  PICTURE_MOTION_MS,
   onReducedMotionChange,
   prefersReducedMotion,
   registerPicture,
@@ -13,20 +15,39 @@ interface ArticleImageProps {
   className?: string;
   onClick?: () => void;
   /**
-   * Let the picture change to the article's other images. The pictures of a
-   * page take turns, so only one of them changes at a time.
+   * Let the picture move: it changes to the article's other images and those
+   * of its story's other sources, or, with only one image, zooms slowly. The
+   * pictures of a page take turns, so only one of them moves at a time.
    */
   enableCycling?: boolean;
 }
 
-/** All images of an article, the main one first, without repeats */
-function collectImages(article: Article): string[] {
-  const images: string[] = [];
-  if (article.image_url) images.push(article.image_url);
-  article.image_urls?.forEach((url) => {
-    if (url && !images.includes(url)) images.push(url);
-  });
-  return images;
+interface Picture {
+  url: string;
+  /** The other source of the story the picture comes from */
+  credit: string | null;
+}
+
+/** How far a picture with only one image zooms in on every other turn */
+const ZOOM = "scale(1.08)";
+
+/**
+ * All images of an article, the main one first, without repeats. With
+ * `withSources`, the pictures of the story's other sources follow.
+ */
+function collectPictures(article: Article, withSources: boolean): Picture[] {
+  const pictures: Picture[] = [];
+  const add = (url: string | null | undefined, credit: string | null) => {
+    if (url && !pictures.some((picture) => picture.url === url)) {
+      pictures.push({ url, credit });
+    }
+  };
+  add(article.image_url, null);
+  article.image_urls?.forEach((url) => add(url, null));
+  if (withSources) {
+    article.story_sources?.forEach((source) => add(source.image_url, sourceName(source)));
+  }
+  return pictures;
 }
 
 /**
@@ -45,18 +66,27 @@ export default function ArticleImage({
   // Other images of the article that failed to load and are left out
   const [brokenImages, setBrokenImages] = useState<string[]>([]);
 
-  const allImages = useMemo(
-    () => collectImages(article).filter((url) => !brokenImages.includes(url)),
-    [article, brokenImages]
+  const pictures = useMemo(
+    () =>
+      collectPictures(article, enableCycling).filter(
+        ({ url }) => !brokenImages.includes(url)
+      ),
+    [article, enableCycling, brokenImages]
   );
+  const allImages = useMemo(() => pictures.map(({ url }) => url), [pictures]);
 
-  // Start at a random image, so that cards with the same images differ
-  const [currentImageIndex, setCurrentImageIndex] = useState(() =>
-    Math.floor(Math.random() * Math.max(allImages.length, 1))
-  );
+  // Start at a random image of the article's own, so that cards with the
+  // same images differ and other sources' pictures only come later
+  const [currentImageIndex, setCurrentImageIndex] = useState(() => {
+    const own = pictures.filter(({ credit }) => credit === null).length;
+    return Math.floor(Math.random() * Math.max(own, 1));
+  });
   // Whether this picture has its turn and fades in its next image
   const [turning, setTurning] = useState(false);
   const [fading, setFading] = useState(false);
+  // A picture with only one image zooms in on one turn and out on the next,
+  // so that its framing never drifts further than one step
+  const [zoomed, setZoomed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -65,8 +95,15 @@ export default function ArticleImage({
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
 
+  const severalImages = allImages.length > 1;
   const cycles =
-    enableCycling && !imageError && allImages.length > 1 && !reducedMotion;
+    enableCycling && !imageError && allImages.length > 0 && !reducedMotion;
+  // Read when a turn starts, so that the picture need not register again
+  // when one of its images fails and leaves it with fewer
+  const severalImagesRef = useRef(severalImages);
+  useEffect(() => {
+    severalImagesRef.current = severalImages;
+  }, [severalImages]);
 
   useEffect(() => {
     if (!enableCycling) return;
@@ -86,8 +123,21 @@ export default function ArticleImage({
     };
 
     const handle = registerPicture((done) => {
-      turnRef.current = { done, timer: null };
-      setTurning(true);
+      if (severalImagesRef.current) {
+        turnRef.current = { done, timer: null };
+        setTurning(true);
+        return endTurn;
+      }
+      // Only one image: move slowly inside the frame, then hold still
+      setZoomed((value) => !value);
+      const turn = {
+        done,
+        timer: setTimeout(() => {
+          turnRef.current = null;
+          done();
+        }, PICTURE_MOTION_MS),
+      };
+      turnRef.current = turn;
       return endTurn;
     });
 
@@ -126,7 +176,9 @@ export default function ArticleImage({
     return null;
   }
 
-  const showsCounter = enableCycling && allImages.length > 1;
+  const showsCounter = enableCycling && severalImages;
+  const credit = enableCycling ? pictures[shownIndex].credit : null;
+  const transform = cycles && zoomed ? ZOOM : undefined;
   const nextImageIndex = (shownIndex + 1) % allImages.length;
   const nextImage = cycles && turning ? allImages[nextImageIndex] : null;
 
@@ -168,7 +220,7 @@ export default function ArticleImage({
 
   return (
     <div ref={containerRef} className={`overflow-hidden relative group ${className}`}>
-      {showsCounter ? (
+      {enableCycling ? (
         layers.map(({ url, incoming }) => (
           <img
             key={url}
@@ -176,10 +228,15 @@ export default function ArticleImage({
             alt={incoming ? "" : displayTitle}
             aria-hidden={incoming || undefined}
             data-incoming={incoming || undefined}
+            data-zoomed={(!incoming && transform !== undefined) || undefined}
             className={`picture-layer w-full h-full object-cover ${
               incoming ? `absolute inset-0 ${fading ? "opacity-100" : "opacity-0"}` : ""
             } ${onClick ? "cursor-pointer" : ""}`}
-            style={{ transitionDuration: `${PICTURE_FADE_MS}ms` }}
+            style={{
+              transform,
+              // In the order of the transition properties: opacity, transform
+              transitionDuration: `${PICTURE_FADE_MS}ms, ${PICTURE_MOTION_MS}ms`,
+            }}
             onLoad={incoming ? handleNextLoaded : undefined}
             onError={incoming ? handleNextFailed : handleCurrentFailed}
             onClick={onClick}
@@ -195,6 +252,13 @@ export default function ArticleImage({
           onError={handleCurrentFailed}
           onClick={onClick}
         />
+      )}
+
+      {/* The other source the picture comes from */}
+      {credit && (
+        <div className="absolute bottom-2 left-2 bg-black/70 text-white px-2 py-1 rounded-sm text-xs">
+          {credit}
+        </div>
       )}
 
       {/* Image counter indicator */}
