@@ -3,6 +3,8 @@ import hashlib
 import logging
 import os
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -16,6 +18,16 @@ from app.models.article import Article
 from app.models.feed import Feed
 from app.models.user import User, UserState
 from app.services import system_status
+from app.services.article_page import (
+    MAX_ARTICLE_PAGES_PER_RUN,
+    MAX_PAGE_CHECK_ATTEMPTS,
+    PAGE_CHECK_WINDOW,
+    ArticlePage,
+    ArticlePages,
+    PageLimitReachedError,
+    article_pages,
+)
+from app.services.duplicate_detector import repick_leads_for_user
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 from app.services.news_sitemap import SitemapParseError
 from app.services.polite_fetch import RobotsDisallowedError
@@ -31,9 +43,9 @@ from app.services.safe_fetch import (
 )
 from app.services.safe_image_fetch import ImageFetchError, fetch_image
 from app.services.sitemap_source import (
-    MAX_ARTICLE_PAGES_PER_RUN,
     NewsSitemapReader,
     NotANewsSitemapError,
+    apply_page_metadata,
 )
 
 logger = logging.getLogger(__name__)
@@ -425,9 +437,14 @@ class RSSFetcher:
         download the images of the new articles once and store a copy of
         each article for every feed's user.
 
+        The pages of the new articles are read, a limited number per run, to
+        learn whether the source puts them behind a paywall; then the pages
+        of recent articles that could not be checked before (see
+        _check_older_pages).
+
         With a sitemap_reader the address is a news sitemap: its new articles
-        get their description and image from their pages, a limited number
-        per run (the others stay new for the next run)."""
+        also get their description and image from their pages, and only those
+        whose page was read are taken (the others stay new for the next run)."""
         try:
             if sitemap_reader is not None:
                 download = await self._download_news_sitemap(
@@ -450,10 +467,36 @@ class RSSFetcher:
         new_by_feed = [
             self._claim_new_articles(feed.user_id, download.articles) for feed in feeds
         ]
+        async with self._article_pages(sitemap_reader) as pages:
+            if sitemap_reader is not None:
+                new_by_feed = await self._add_page_metadata(pages, feeds, new_by_feed)
+            else:
+                await self._check_new_pages(pages, new_by_feed)
+            results = await self._store_new_articles(feeds, new_by_feed, client)
+            await self._check_older_pages(pages, feeds)
+        return results
+
+    @staticmethod
+    @asynccontextmanager
+    async def _article_pages(
+        sitemap_reader: NewsSitemapReader | None,
+    ) -> AsyncIterator[ArticlePages]:
+        """The page reads of one source in this run: a news sitemap's share
+        its reader's fetcher, a feed's get a fetcher of their own."""
         if sitemap_reader is not None:
-            new_by_feed = await self._add_page_metadata(
-                sitemap_reader, feeds, new_by_feed
-            )
+            yield ArticlePages(sitemap_reader.fetcher, MAX_ARTICLE_PAGES_PER_RUN)
+            return
+        async with article_pages() as pages:
+            pages.max_pages = MAX_ARTICLE_PAGES_PER_RUN
+            yield pages
+
+    async def _store_new_articles(
+        self,
+        feeds: list[Feed],
+        new_by_feed: list[list[dict]],
+        client: httpx.AsyncClient,
+    ) -> list[FeedFetchResult]:
+        """Download the new articles' images once and store each feed's copies."""
 
         # Images are downloaded once per entry, whichever users get it
         image_urls: dict[int, list[str]] = {}
@@ -482,9 +525,113 @@ class RSSFetcher:
             )
         return results
 
+    @staticmethod
+    def _unique(new_by_feed: list[list[dict]]) -> list[dict]:
+        """The new article entries of all feeds, each once, newest first."""
+        chosen: dict[int, dict] = {}
+        for new_articles in new_by_feed:
+            for data in new_articles:
+                chosen.setdefault(id(data), data)
+        return sorted(
+            chosen.values(),
+            key=lambda a: a["published_date"] or datetime.min,
+            reverse=True,
+        )
+
+    async def _check_page(self, pages: ArticlePages, data: dict) -> ArticlePage | None:
+        """Read a new article's page and set its paywall flag on the entry,
+        before the entry is copied for each reader.
+
+        Without the page (unreadable, or the run's limit reached) the article
+        is free and not checked yet; later runs try again."""
+        data["paywalled"] = False
+        data["paywall_checked"] = False
+        data["paywall_check_attempts"] = 0
+        try:
+            page = await pages.read(data["link"])
+        except PageLimitReachedError:
+            return None
+        data["paywall_check_attempts"] = 1
+        if page is not None:
+            data["paywalled"] = bool(page.paywalled)
+            data["paywall_checked"] = True
+        return page
+
+    async def _check_new_pages(
+        self, pages: ArticlePages, new_by_feed: list[list[dict]]
+    ) -> None:
+        """Check the pages of a feed's new articles for a paywall, newest first."""
+        for data in self._unique(new_by_feed):
+            await self._check_page(pages, data)
+
+    async def _check_older_pages(self, pages: ArticlePages, feeds: list[Feed]) -> None:
+        """Check the stored articles of these feeds whose page was not read yet.
+
+        They were stored before Curio checked pages, over a run's limit, or
+        when their page could not be read. Only articles recent enough for
+        the newspaper are checked, newest first, each a limited number of
+        times, within the pages this source has left in the run; the others
+        stay free. One page read sets the flag on every reader's copy.
+        When articles turn out to be paywalled, the stories they belong to
+        may get another lead.
+        """
+        feed_ids = [feed.id for feed in feeds if feed.id is not None]
+        if pages.exhausted or not feed_ids:
+            return
+        unchecked = (
+            Article.feed_id.in_(feed_ids),
+            Article.paywall_checked.is_(False),
+            Article.paywall_check_attempts < MAX_PAGE_CHECK_ATTEMPTS,
+        )
+        rows = (
+            self.db.query(Article.link, Article.published_date, Article.created_at)
+            .filter(*unchecked, Article.created_at >= utcnow() - PAGE_CHECK_WINDOW)
+            .all()
+        )
+        newest: dict[str, datetime] = {}
+        for link, published, created in rows:
+            at = published or created or datetime.min
+            if link and link not in pages.links and at > newest.get(link, datetime.min):
+                newest[link] = at
+        links = sorted(newest, key=newest.__getitem__, reverse=True)
+
+        paywalled_for: set[int] = set()
+        for link in links:
+            try:
+                page = await pages.read(link)
+            except PageLimitReachedError:
+                break
+            copies = self.db.query(Article).filter(Article.link == link, *unchecked)
+            if page is None:
+                values = {
+                    Article.paywall_check_attempts: Article.paywall_check_attempts + 1
+                }
+            else:
+                values = {
+                    Article.paywalled: bool(page.paywalled),
+                    Article.paywall_checked: True,
+                    Article.paywall_check_attempts: Article.paywall_check_attempts + 1,
+                }
+                if page.paywalled:
+                    paywalled_for.update(
+                        user_id for (user_id,) in copies.with_entities(Article.user_id)
+                    )
+            try:
+                copies.update(values, synchronize_session=False)
+                self.db.commit()
+            except Exception as e:
+                self.db.rollback()
+                logger.error(f"Could not record the paywall check of {link}: {e!r}")
+        for user_id in sorted(paywalled_for):
+            try:
+                repick_leads_for_user(self.db, user_id)
+            except Exception as e:
+                self.db.rollback()
+                logger.error(f"Could not choose story leads again: {e!r}")
+
     async def _add_page_metadata(
         self,
-        reader: NewsSitemapReader,
+        pages: ArticlePages,
         feeds: list[Feed],
         new_by_feed: list[list[dict]],
     ) -> list[list[dict]]:
@@ -492,17 +639,12 @@ class RSSFetcher:
 
         The other new articles are given back (unclaimed), so the next run
         takes them with their metadata."""
-        chosen: dict[int, dict] = {}
-        for new_articles in new_by_feed:
-            for data in new_articles:
-                chosen.setdefault(id(data), data)
-        newest = sorted(
-            chosen.values(),
-            key=lambda a: a["published_date"] or datetime.min,
-            reverse=True,
-        )[:MAX_ARTICLE_PAGES_PER_RUN]
+        newest = self._unique(new_by_feed)[:MAX_ARTICLE_PAGES_PER_RUN]
         keep = {id(data) for data in newest}
-        await reader.add_page_metadata(newest)
+        for data in newest:
+            page = await self._check_page(pages, data)
+            if page is not None:
+                await apply_page_metadata(data, page)
 
         result = []
         for feed, new_articles in zip(feeds, new_by_feed, strict=True):

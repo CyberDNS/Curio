@@ -16,6 +16,11 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.core.clock import utcnow
+from app.services.article_page import (
+    MAX_ARTICLE_PAGES_PER_RUN,
+    MAX_PAGE_SIZE,
+    ArticlePage,
+)
 from app.services.news_sitemap import Sitemap, SitemapParser
 from app.services.polite_fetch import PoliteFetcher, http_client
 from app.services.safe_fetch import FetchError, UpstreamStatusError
@@ -24,16 +29,11 @@ logger = logging.getLogger(__name__)
 
 # A news sitemap holds at most 1000 entries; 10 MB is far more than that
 MAX_SITEMAP_SIZE = 10 * 1024 * 1024
-# Article pages read per sitemap and run; the others follow in the next runs
-MAX_ARTICLE_PAGES_PER_RUN = 20
-# The metadata is in the page's <head>; reading stops there
-MAX_PAGE_SIZE = 2 * 1024 * 1024
 # Requests and bytes of one sitemap's run: robots.txt files, the sitemap, the pages
 MAX_REQUESTS_PER_RUN = MAX_ARTICLE_PAGES_PER_RUN + 10
 MAX_BYTES_PER_RUN = MAX_SITEMAP_SIZE + MAX_ARTICLE_PAGES_PER_RUN * MAX_PAGE_SIZE
 
 SITEMAP_ACCEPT = "application/xml, text/xml;q=0.9, */*;q=0.1"
-PAGE_ACCEPT = "text/html, application/xhtml+xml;q=0.9, */*;q=0.1"
 
 
 class NotANewsSitemapError(FetchError):
@@ -84,7 +84,7 @@ def page_metadata(html: bytes) -> tuple[str, str | None]:
 
 
 class NewsSitemapReader:
-    """Reads one news sitemap and the metadata of its new articles' pages."""
+    """Reads one news sitemap; its fetcher also reads the new articles' pages."""
 
     def __init__(self):
         self._client: httpx.AsyncClient | None = None
@@ -130,30 +130,14 @@ class NewsSitemapReader:
         articles.sort(key=lambda a: a["published_date"], reverse=True)
         return sitemap_title(sitemap, final), articles
 
-    async def add_page_metadata(self, articles: list[dict]) -> None:
-        """Fill in description and image from each article's page, in place.
 
-        A page that cannot be read (disallowed, failing, the run's limit
-        reached) leaves its article as the sitemap described it.
-        """
-        for article in articles[:MAX_ARTICLE_PAGES_PER_RUN]:
-            try:
-                page = await self.fetcher.fetch(
-                    article["link"],
-                    max_size=MAX_PAGE_SIZE,
-                    accept=PAGE_ACCEPT,
-                    stop_at=b"</head>",
-                )
-            except (FetchError, httpx.RequestError) as e:
-                logger.info(f"No page metadata for {article['link']}: {e!r}")
-                continue
-            if not page.ok or (page.content_type and "html" not in page.content_type):
-                continue
-            description, image = await asyncio.to_thread(page_metadata, page.body)
-            if description:
-                article["description"] = description
-            if image and not article["extracted_images"]:
-                try:
-                    article["extracted_images"] = [str(httpx.URL(page.url).join(image))]
-                except httpx.InvalidURL:
-                    pass
+async def apply_page_metadata(article: dict, page: ArticlePage) -> None:
+    """Fill in an article's description and image from its page, in place."""
+    description, image = await asyncio.to_thread(page_metadata, page.head)
+    if description:
+        article["description"] = description
+    if image and not article["extracted_images"]:
+        try:
+            article["extracted_images"] = [str(httpx.URL(page.url).join(image))]
+        except httpx.InvalidURL:
+            pass

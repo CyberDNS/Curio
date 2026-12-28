@@ -9,7 +9,7 @@ re-pointed only the old original, which left chains; those are followed to
 their root. Links that point at nothing or at the article itself are dropped.
 
 Revision ID: a8c3e5f1d2b6
-Revises: f7d2b8e4a3c9
+Revises: a8e3c5f1d7b2
 Create Date: 2026-12-28 12:00:00.000000
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "a8c3e5f1d2b6"
-down_revision = "f7d2b8e4a3c9"
+down_revision = "a8e3c5f1d7b2"
 branch_labels = None
 depends_on = None
 

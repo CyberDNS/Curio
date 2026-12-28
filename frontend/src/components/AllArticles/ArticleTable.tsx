@@ -1,3 +1,4 @@
+import PaywallMark from "../Articles/sub-components/PaywallMark";
 import { Info, Newspaper } from "lucide-react";
 import { timeAgo } from "../../utils/serverTime";
 import type { Article } from "../../types";
@@ -125,9 +126,10 @@ export default function ArticleTable({
                   <div className="font-semibold text-sm">
                     {displayTitle(article)}
                   </div>
-                  {article.feed_source_title && (
-                    <div className="text-xs text-newspaper-800 font-semibold mt-1">
+                  {(article.feed_source_title || article.is_paywalled) && (
+                    <div className="text-xs text-newspaper-800 font-semibold mt-1 flex items-center gap-2 flex-wrap">
                       {article.feed_source_title}
+                      <PaywallMark article={article} />
                     </div>
                   )}
                   {article.summary && (

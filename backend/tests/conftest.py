@@ -302,6 +302,30 @@ def public_dns(monkeypatch):
     monkeypatch.setattr(safe_fetch, "resolve_host", resolve)
 
 
+@pytest.fixture(autouse=True)
+def no_real_page_reads(monkeypatch):
+    """Polite page reads (article pages, robots.txt) never reach the network:
+    every address answers 404 unless a test serves a fake web (discovery_web).
+
+    The client class is taken now, so that tests patching httpx.AsyncClient
+    for their feed requests do not answer the page reads as well.
+    """
+    import httpx
+
+    from app.services import polite_fetch
+
+    real_client = httpx.AsyncClient
+
+    def not_found(request):
+        return httpx.Response(404, content=b"Not found")
+
+    monkeypatch.setattr(
+        polite_fetch,
+        "http_client",
+        lambda: real_client(transport=httpx.MockTransport(not_found)),
+    )
+
+
 @pytest.fixture
 def fake_dns(monkeypatch):
     """Replace DNS for the safe fetch (images, site search, news sitemaps): map host -> list of IP strings.

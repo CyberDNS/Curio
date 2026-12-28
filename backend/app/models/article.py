@@ -91,6 +91,14 @@ class Article(Base):
     paywalled = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
     )
+    # Whether the article's page has been read to find that out; until then
+    # it counts as free. Failed reads are counted: after a few it stays free.
+    paywall_checked = Column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
+    paywall_check_attempts = Column(
+        Integer, default=0, nullable=False, server_default=text("0")
+    )
 
     # Newspaper tracking
     # Format: {"2025-01-15": "today", "2025-01-16": "technology"}
