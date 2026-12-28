@@ -1,4 +1,5 @@
 from .article import Article
+from .article_open import ArticleOpen
 from .category import Category
 from .feed import Feed
 from .instance_setting import InstanceSetting
@@ -11,6 +12,7 @@ from .user import User
 __all__ = [
     "Feed",
     "Article",
+    "ArticleOpen",
     "Category",
     "UserSettings",
     "InstanceSetting",

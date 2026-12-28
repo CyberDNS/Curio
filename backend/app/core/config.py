@@ -46,6 +46,19 @@ class Settings(BaseSettings):
     )
     DOWNVOTE_MAX_PENALTY: float = 0.4  # Maximum score reduction (0.0 to 1.0)
 
+    # Learning subjects from opened articles (per reader)
+    # How similar an opened article must be to count for a new one. Below
+    # DUPLICATE_SIMILARITY_THRESHOLD, so separate stories on a subject count
+    OPEN_SIMILARITY_THRESHOLD: float = 0.70
+    # Opens of similar stories needed before a new article gets any boost
+    OPEN_MIN_OPENS: int = 2
+    # Opens of similar stories at which the boost reaches its maximum
+    OPEN_FULL_BOOST_OPENS: int = 6
+    OPEN_MAX_BOOST: float = 0.1  # Maximum score increase (0.0 to 1.0)
+    # How long opens count; down-voted articles are kept as long
+    OPEN_SIGNAL_RETENTION_DAYS: int = 90
+    OPEN_SIGNAL_MAX_PER_USER: int = 1000  # Older opens beyond this are dropped
+
     # Application
     SECRET_KEY: str
     DEBUG: bool = False

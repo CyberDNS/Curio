@@ -2,17 +2,21 @@
 Article cleanup service - removes old articles and associated images.
 
 Runs periodically to clean up articles older than 8 days that are not saved.
-Also removes orphaned image files.
+Articles their reader voted down are kept as long as opened articles count
+(``OPEN_SIGNAL_RETENTION_DAYS``), so a down-vote keeps outweighing them.
+Also removes orphaned image files and opens past their retention.
 """
 
 import logging
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, not_
+from sqlalchemy import and_, exists, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import as_utc, utcnow
+from app.core.config import settings
 from app.models.article import Article
+from app.models.article_open import ArticleOpen
 from app.models.saved_article import SavedArticle
 from app.services.image_storage import (
     META_SUFFIX,
@@ -22,8 +26,29 @@ from app.services.image_storage import (
     list_image_files,
     local_image_name,
 )
+from app.services.subject_learning import prune_opens
 
 logger = logging.getLogger(__name__)
+
+
+def _deletable(cutoff_date):
+    """Unsaved articles older than the cutoff, except recent down-votes."""
+    is_saved = exists(
+        select(SavedArticle.id).where(SavedArticle.article_id == Article.id)
+    )
+    downvote_cutoff = min(
+        cutoff_date,
+        utcnow() - timedelta(days=settings.OPEN_SIGNAL_RETENTION_DAYS),
+    )
+    return and_(
+        Article.published_date < cutoff_date,
+        not_(is_saved),
+        or_(
+            Article.user_vote.is_(None),
+            Article.user_vote != -1,
+            Article.published_date < downvote_cutoff,
+        ),
+    )
 
 
 class ArticleCleanupService:
@@ -48,28 +73,10 @@ class ArticleCleanupService:
 
         cutoff_date = utcnow() - timedelta(days=days_to_keep)
 
-        # Find articles that are:
-        # 1. Older than cutoff date
-        # 2. Not saved by any user
-        # 3. Not duplicates of saved articles (to preserve the original)
-
-        # Subquery to check if article is saved
-        from sqlalchemy import select
-
-        is_saved = exists(
-            select(SavedArticle.id).where(SavedArticle.article_id == Article.id)
-        )
-
-        # Find articles to delete
+        # Articles older than the cutoff that are neither saved nor a recent
+        # down-vote of their reader
         articles_to_delete = (
-            self.db.query(Article)
-            .filter(
-                and_(
-                    Article.published_date < cutoff_date,
-                    not_(is_saved),
-                )
-            )
-            .all()
+            self.db.query(Article).filter(_deletable(cutoff_date)).all()
         )
 
         # Collect image URLs before deletion
@@ -89,6 +96,10 @@ class ArticleCleanupService:
             self.db.query(Article).filter(
                 Article.duplicate_of_id.in_(article_ids_set)
             ).update({"duplicate_of_id": None}, synchronize_session=False)
+            # Opens stay, without their article
+            self.db.query(ArticleOpen).filter(
+                ArticleOpen.article_id.in_(article_ids_set)
+            ).update({"article_id": None}, synchronize_session=False)
             self.db.commit()
 
             # Now delete the articles
@@ -103,11 +114,17 @@ class ArticleCleanupService:
         # Clean up orphaned images
         cleaned_images = self.cleanup_orphaned_images(image_urls_to_clean)
 
+        # Opens outlive their articles, but not their retention
+        pruned_opens = prune_opens(self.db)
+        if pruned_opens:
+            logger.info(f"Dropped {pruned_opens} opened-article signals")
+
         return {
             "deleted_articles": deleted_count,
             "article_ids": article_ids,
             "cutoff_date": as_utc(cutoff_date).isoformat(),
             "cleaned_images": cleaned_images,
+            "pruned_opens": pruned_opens,
         }
 
     def cleanup_orphaned_images(self, candidate_urls: list[str] | None = None) -> int:
@@ -155,8 +172,6 @@ class ArticleCleanupService:
         Returns:
             dict with statistics
         """
-        from sqlalchemy import select
-
         cutoff_date = utcnow() - timedelta(days=days_to_keep)
 
         # Count articles that would be deleted
@@ -164,16 +179,7 @@ class ArticleCleanupService:
             select(SavedArticle.id).where(SavedArticle.article_id == Article.id)
         )
 
-        deletable_count = (
-            self.db.query(Article)
-            .filter(
-                and_(
-                    Article.published_date < cutoff_date,
-                    not_(is_saved),
-                )
-            )
-            .count()
-        )
+        deletable_count = self.db.query(Article).filter(_deletable(cutoff_date)).count()
 
         # Count saved articles (will be kept)
         saved_count = (
