@@ -478,3 +478,73 @@ describe("What Curio learned", () => {
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 });
+
+describe("Tab row on a narrow screen", () => {
+  let scrollLeft: number;
+  const scrollTo = vi.fn();
+  const sizes = { client: 300, scroll: 700 };
+  const prototypeValue = (name: string, get: () => number) =>
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get });
+
+  beforeEach(() => {
+    scrollLeft = 0;
+    scrollTo.mockClear();
+    sizes.client = 300;
+    sizes.scroll = 700;
+    prototypeValue("clientWidth", () => sizes.client);
+    prototypeValue("scrollWidth", () => sizes.scroll);
+    prototypeValue("scrollLeft", () => scrollLeft);
+    prototypeValue("offsetLeft", () => 500);
+    prototypeValue("offsetWidth", () => 160);
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: scrollTo });
+  });
+
+  afterEach(() => {
+    for (const name of ["clientWidth", "scrollWidth", "scrollLeft", "offsetLeft", "offsetWidth", "scrollTo"])
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  });
+
+  it("scrolls the row, not the page, to the active tab of a direct link", async () => {
+    renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    expect(screen.getByRole("button", { name: "What Curio learned" })).toHaveAttribute("aria-current", "page");
+    // centred would be 430; the row ends at 400
+    expect(scrollTo).toHaveBeenCalledWith({ left: 400, behavior: "auto" });
+  });
+
+  it("scrolls to a tab that is tapped", async () => {
+    const { user } = await openSettings();
+    scrollTo.mockClear();
+    await user.click(screen.getByRole("button", { name: "AI Settings" }));
+    expect(scrollTo).toHaveBeenCalledWith({ left: 400, behavior: "smooth" });
+  });
+
+  it("does not animate for a reader who prefers reduced motion", async () => {
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList
+    );
+    const { user } = await openSettings();
+    await user.click(screen.getByRole("button", { name: "AI Settings" }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 400, behavior: "auto" });
+  });
+
+  it("fades the right edge while more tabs follow, the left once scrolled", async () => {
+    const { user } = await openSettings();
+    expect(screen.getByTestId("tabs-fade-right")).toBeInTheDocument();
+    expect(screen.queryByTestId("tabs-fade-left")).toBeNull();
+
+    scrollLeft = 400;
+    fireEvent.scroll(screen.getByRole("button", { name: "RSS Feeds" }).parentElement!);
+    expect(await screen.findByTestId("tabs-fade-left")).toBeInTheDocument();
+    expect(screen.queryByTestId("tabs-fade-right")).toBeNull();
+    // a tab under a fade can still be tapped
+    await user.click(screen.getByRole("button", { name: "Categories" }));
+    expect(screen.getByRole("button", { name: "Categories" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows no fade when every tab fits", async () => {
+    sizes.scroll = 300;
+    await openSettings();
+    expect(screen.queryByTestId("tabs-fade-left")).toBeNull();
+    expect(screen.queryByTestId("tabs-fade-right")).toBeNull();
+  });
+});
