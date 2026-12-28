@@ -324,6 +324,22 @@ describe("User settings", () => {
     expect(alertSpy).toHaveBeenCalledWith("Settings saved successfully!");
   });
 
+  it("saves the story language, with no preference by default", async () => {
+    const { user } = await openSettings("Appearance");
+    const language = screen.getByLabelText("Language that leads a story");
+    expect(language).toHaveValue("");
+
+    await user.selectOptions(language, "French");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() =>
+      expect(api.createOrUpdateSetting).toHaveBeenCalledWith({
+        key: "story_language",
+        value: "fr",
+      })
+    );
+  });
+
   it.each([
     ["AI Settings", "Save Preferences"],
     ["Appearance", "Save Settings"],

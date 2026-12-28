@@ -50,6 +50,11 @@ class Article(Base):
     llm_summary = Column(Text)  # LLM-generated summary
     llm_category_suggestion = Column(String)  # LLM-suggested category name
     image_urls = Column(JSON)  # List of image URLs extracted by LLM
+    # Language of the article (ISO 639-1 code, e.g. "en"), as the LLM saw it
+    language = Column(String, nullable=True)
+    # One neutral English line about the subject, so that articles in
+    # different languages about the same subject can be matched into a story
+    subject_en = Column(Text, nullable=True)
 
     # LLM analysis
     summary = Column(Text)  # Kept for backward compatibility
@@ -65,13 +70,16 @@ class Article(Base):
     )  # Final score after downvote adjustment
     score_adjustment_reason = Column(Text, nullable=True)  # Brief explanation for UI
 
-    # Duplicate detection
+    # Stories: articles about the same subject form one flat group per reader.
+    # The root of a story has is_duplicate False; every other member points
+    # straight at the root (never at another member). Which article leads the
+    # story on the newspaper is chosen when the edition is built.
     is_duplicate = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
-    )  # True if article is a duplicate
+    )  # True if article is a member of another article's story
     duplicate_of_id = Column(
         Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
-    )  # Points to the best/original article
+    )  # Points to the root of the story
     # Store embeddings as JSON text - compatible with all PostgreSQL installations
     # Note: Despite the name, this field stores embeddings generated from title+summary
     # for better duplicate detection accuracy
@@ -120,12 +128,24 @@ class Article(Base):
     )
 
     @property
+    def story_id(self) -> int:
+        """The story this article belongs to: the id of the story's root."""
+        return self.duplicate_of_id or self.id
+
+    @property
     def feed_source_title(self):
         """Dynamic property to get feed source title from relationship."""
         if self.feed:
             return self.feed.source_title
         elif self.feed_id is None:
             return "Nonexistent feed"  # Feed was deleted
+        return None
+
+    @property
+    def source_name(self) -> str | None:
+        """The name of the article's source: its source title, else the feed's."""
+        if self.feed:
+            return self.feed.source_title or self.feed.title
         return None
 
     @property
