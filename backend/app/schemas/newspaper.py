@@ -10,6 +10,9 @@ class NewspaperStructure(BaseModel):
 
     today: list[int]  # List of article IDs for today's section
     categories: dict[str, list[int]]  # category_slug -> list of article IDs
+    # The loosely related stories of "today" (score band 0.4-0.6); editions
+    # from before it have none
+    widening: list[int] = []
 
 
 class NewspaperBase(BaseModel):
