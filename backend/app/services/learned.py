@@ -43,12 +43,17 @@ def _embedding(article: Article) -> np.ndarray | None:
 
 
 def _penalised(db: Session, user_id: int) -> list[Article]:
-    """The reader's articles that are scored lower because of a down-vote."""
+    """The reader's articles that are scored lower because of a down-vote.
+
+    An article raised for subjects the reader opens also has a reason, but a
+    higher score; it is left alone.
+    """
     return (
         db.query(Article)
         .filter(
             Article.user_id == user_id,
             Article.score_adjustment_reason.isnot(None),
+            Article.adjusted_relevance_score < Article.relevance_score,
         )
         .all()
     )

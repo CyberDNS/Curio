@@ -270,3 +270,23 @@ class TestIsolation:
 
         assert source_preferences(anna.db, anna.id) == {}
         assert source_preferences(ben.db, ben.id) == {ben.beta.id: 1}
+
+
+def test_rescoring_leaves_articles_raised_for_opened_subjects_alone(
+    client, anna, no_ai
+):
+    vote = downvote(anna, ROCKETS)
+    raised = anna.article(
+        anna.beta,
+        score=0.6,
+        title_embedding=embedded(GARDENS),
+        adjusted_relevance_score=0.7,
+        score_adjustment_reason="You opened 3 articles on a similar subject",
+    )
+
+    assert learned(client, anna)["subjects"][0]["held_back"] == 0
+    client.delete(f"/api/learned/subjects/{vote.id}", headers=headers_for(anna.user))
+
+    anna.db.refresh(raised)
+    assert raised.adjusted_relevance_score == pytest.approx(0.7)
+    assert raised.score_adjustment_reason.startswith("You opened")

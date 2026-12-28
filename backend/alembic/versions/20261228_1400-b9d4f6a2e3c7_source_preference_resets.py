@@ -4,8 +4,8 @@ A reader can reset what Curio learned about a source; from then on only newer
 opens and down-votes count for it. No reader has reset anything yet.
 
 Revision ID: b9d4f6a2e3c7
-Revises: a8e3c5d7f1b2
-Create Date: 2026-12-28 13:00:00.000000
+Revises: b9d4f6a2c8e3
+Create Date: 2026-12-28 14:00:00.000000
 
 """
 
@@ -15,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "b9d4f6a2e3c7"
-down_revision = "a8e3c5d7f1b2"
+down_revision = "b9d4f6a2c8e3"
 branch_labels = None
 depends_on = None
 
