@@ -6,6 +6,7 @@ import {
   reprocessArticle,
 } from "../services/api";
 import { patchArticleInCaches } from "./articleCache";
+import { limitReachedText } from "../utils/aiUsage";
 
 /**
  * Shared hook for common article actions (mark as read, dismiss, reprocess)
@@ -35,7 +36,10 @@ export function useArticleActions() {
 
   const reprocessMutation = useMutation({
     mutationFn: async (id: number) => {
-      await reprocessArticle(id);
+      const result = await reprocessArticle(id);
+      if (result.limit_reached && result.resets_at) {
+        alert(limitReachedText(result.resets_at));
+      }
       return getArticle(id);
     },
     onSuccess: (article) =>

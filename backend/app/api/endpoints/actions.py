@@ -4,13 +4,30 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.clock import as_utc
 from app.core.database import get_db
 from app.models.user import User
+from app.services import ai_usage
 from app.services.llm_processor import LLMProcessor
 from app.services.rss_fetcher import RSSFetcher
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
+
+LIMIT_REACHED_MESSAGE = (
+    "Your daily AI limit is reached, so no articles were rated. "
+    "Rating continues at 00:00 UTC."
+)
+
+
+def _limit_reached_answer(**fields) -> dict:
+    """The answer of a rating action when the user's daily AI limit is reached."""
+    return {
+        "message": LIMIT_REACHED_MESSAGE,
+        "limit_reached": True,
+        "resets_at": as_utc(ai_usage.next_reset()).isoformat(),
+        **fields,
+    }
 
 
 @router.post("/fetch-feeds")
@@ -90,6 +107,9 @@ async def process_articles(
     from app.core.clock import utcnow
     from app.models.article import Article
 
+    if ai_usage.limit_reached(db, current_user.id):
+        return _limit_reached_answer(processed_count=0)
+
     processor = LLMProcessor(db)
 
     # If days_back is specified, filter articles by date
@@ -115,6 +135,14 @@ async def process_articles(
     processed = await processor.process_articles(
         article_ids=article_ids, user_id=current_user.id
     )
+    if current_user.id in processor.limited_users:
+        return {
+            **_limit_reached_answer(processed_count=processed),
+            "message": (
+                f"Rated {processed} articles; then your daily AI limit was "
+                "reached. The rest wait until 00:00 UTC."
+            ),
+        }
     return {"message": "Articles processed successfully", "processed_count": processed}
 
 
@@ -138,8 +166,20 @@ async def regenerate_summaries(
         if not category:
             raise HTTPException(status_code=404, detail="Category not found")
 
+    # The summaries stay as they are when none could be made again today
+    if ai_usage.limit_reached(db, current_user.id):
+        return _limit_reached_answer(count=0)
+
     processor = LLMProcessor(db)
     count = await processor.regenerate_summaries(category_id, user_id=current_user.id)
+    if current_user.id in processor.limited_users:
+        return {
+            **_limit_reached_answer(count=count),
+            "message": (
+                f"Regenerated {count} summaries; then your daily AI limit was "
+                "reached. The rest wait until 00:00 UTC."
+            ),
+        }
     return {"message": "Summaries regenerated successfully", "count": count}
 
 
@@ -162,6 +202,10 @@ async def reprocess_article(
     )
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
+
+    # The article keeps its rating when it could not be rated again today
+    if ai_usage.limit_reached(db, current_user.id):
+        return _limit_reached_answer(processed=False)
 
     article.summary = None
     article.llm_title = None
@@ -205,6 +249,8 @@ async def run_full_update(
 
     from app.services.newspaper_generator import NewspaperGenerator
 
+    limit_reached = ai_usage.limit_reached(db, current_user.id)
+
     async def run_full_update_task():
         """Background task for full update to prevent timeouts."""
         # Step 1: Fetch articles from all feeds
@@ -222,6 +268,16 @@ async def run_full_update(
     # Run in background to prevent 504 timeout
     background_tasks.add_task(run_full_update_task)
 
+    if limit_reached:
+        return {
+            "message": (
+                "Full update started in background. Your daily AI limit is "
+                "reached: new articles are rated from 00:00 UTC."
+            ),
+            "status": "processing",
+            "limit_reached": True,
+            "resets_at": as_utc(ai_usage.next_reset()).isoformat(),
+        }
     return {
         "message": "Full update started in background. This may take a few minutes.",
         "status": "processing",

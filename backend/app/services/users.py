@@ -6,6 +6,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models.ai_usage import AIUsage
 from app.models.article import Article
 from app.models.article_open import ArticleOpen
 from app.models.category import Category
@@ -148,7 +149,14 @@ def delete_user(db: Session, user_id: int) -> dict:
     )
     db.execute(delete(ArticleOpen).where(ArticleOpen.user_id == user_id))
     db.execute(delete(Article).where(Article.user_id == user_id))
-    for model in (Newspaper, UserSettings, SourcePreferenceReset, Feed, Category):
+    for model in (
+        Newspaper,
+        UserSettings,
+        SourcePreferenceReset,
+        Feed,
+        Category,
+        AIUsage,
+    ):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))
     db.commit()

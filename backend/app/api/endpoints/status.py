@@ -10,7 +10,14 @@ from app.models.article import Article
 from app.models.feed import Feed
 from app.models.system_status import SystemStatus
 from app.models.user import User
-from app.schemas.status import AIStatus, OperatorStatus, Status, StorageStatus
+from app.schemas.status import (
+    AIStatus,
+    OperatorStatus,
+    OwnAIUsage,
+    Status,
+    StorageStatus,
+)
+from app.services import ai_usage
 from app.services.system_status import STATUS_ID
 from app.services.users import is_admin
 
@@ -57,10 +64,21 @@ def get_status(
             ),
         )
 
+    usage = ai_usage.usage_today(db, current_user.id)
+    limit = ai_usage.daily_limit(db, current_user.id)
+    own_usage = OwnAIUsage(
+        articles_today=usage.articles_today,
+        tokens_today=usage.tokens_today,
+        daily_limit=limit,
+        limit_reached=limit is not None and usage.articles_today >= limit,
+        resets_at=ai_usage.next_reset(),
+    )
+
     return Status(
         waiting_articles=waiting_articles,
         failing_feeds=failing_feeds,
         ratings_delayed=ai_failing,
         operator=operator,
+        ai_usage=own_usage,
         version=get_version(),
     )

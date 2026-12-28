@@ -1,7 +1,47 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSetting, createOrUpdateSetting } from "../../services/api";
-import { Save } from "lucide-react";
+import { Gauge, Save } from "lucide-react";
+import { useAppStatus } from "../Articles/StatusNotices";
+import {
+  articleCount,
+  formatTokens,
+  localTimeAhead,
+} from "../../utils/aiUsage";
+
+/** The reader's own AI use today and their daily limit */
+function OwnAIUsage() {
+  const usage = useAppStatus()?.ai_usage;
+  if (!usage) return null;
+  return (
+    <section
+      aria-labelledby="own-ai-usage"
+      className="border border-newspaper-300 bg-white p-4 text-sm space-y-1"
+    >
+      <h3 id="own-ai-usage" className="font-semibold flex items-center gap-2">
+        <Gauge className="w-4 h-4" aria-hidden="true" />
+        Your AI use today
+      </h3>
+      <p>
+        {`The AI rated ${articleCount(usage.articles_today)} for you today ` +
+          `(${formatTokens(usage.tokens_today)} tokens).`}
+      </p>
+      {usage.daily_limit === null ? (
+        <p className="text-newspaper-600">There is no daily limit.</p>
+      ) : usage.limit_reached ? (
+        <p role="status" className="text-amber-900 font-medium">
+          Your daily limit of {articleCount(usage.daily_limit)} is reached. New
+          articles wait; rating continues {localTimeAhead(usage.resets_at)}.
+        </p>
+      ) : (
+        <p className="text-newspaper-600">
+          Your daily limit is {articleCount(usage.daily_limit)}. The count
+          starts again {localTimeAhead(usage.resets_at)}.
+        </p>
+      )}
+    </section>
+  );
+}
 
 export default function LLMSettings() {
   const queryClient = useQueryClient();
@@ -49,6 +89,8 @@ Please select articles that match these interests and provide concise summaries.
           and summarize relevant articles.
         </p>
       </div>
+
+      <OwnAIUsage />
 
       <form onSubmit={handleSave} className="space-y-4">
         <div>
