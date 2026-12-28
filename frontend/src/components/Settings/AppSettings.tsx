@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getSetting, createOrUpdateSetting } from "../../services/api";
-import { Save, Newspaper, Languages } from "lucide-react";
+import {
+  getSetting,
+  createOrUpdateSetting,
+  regenerateTodayNewspaper,
+} from "../../services/api";
+import { Save, Newspaper, Languages, Compass } from "lucide-react";
 
 /** Languages a reader can choose to lead a story that has several versions */
 export const STORY_LANGUAGES: { code: string; name: string }[] = [
@@ -19,6 +23,14 @@ export const STORY_LANGUAGES: { code: string; name: string }[] = [
   { code: "no", name: "Norwegian" },
 ];
 
+/** How many loosely related stories Today carries (``widen_view``) */
+export const WIDEN_VIEW_CHOICES: { value: string; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "few", label: "Few (about 1 in 10 stories, at most 3)" },
+  { value: "more", label: "More (about 2 in 10 stories, at most 5)" },
+];
+const DEFAULT_WIDEN_VIEW = "few";
+
 export default function AppSettings() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null); // null = not edited
@@ -32,6 +44,18 @@ export default function AppSettings() {
   });
   const storyLanguage = languageDraft ?? languageSetting?.value ?? "";
 
+  // No setting yet means the default
+  const [widenDraft, setWidenDraft] = useState<string | null>(null);
+  const { data: widenSetting } = useQuery({
+    queryKey: ["settings", "widen_view"],
+    queryFn: () => getSetting("widen_view"),
+    retry: false,
+  });
+  const savedWiden = WIDEN_VIEW_CHOICES.some((c) => c.value === widenSetting?.value)
+    ? widenSetting!.value
+    : DEFAULT_WIDEN_VIEW;
+  const widenView = widenDraft ?? savedWiden;
+
   const { data: titleSetting } = useQuery({
     queryKey: ["settings", "newspaper_title"],
     queryFn: () => getSetting("newspaper_title"),
@@ -41,9 +65,21 @@ export default function AppSettings() {
   const newspaperTitle = draft ?? titleSetting?.value ?? "";
 
   const saveMutation = useMutation({
-    mutationFn: async ({ title, language }: { title: string; language: string }) => {
+    mutationFn: async ({
+      title,
+      language,
+      widen,
+    }: {
+      title: string;
+      language: string;
+      widen: string;
+    }) => {
       await createOrUpdateSetting({ key: "newspaper_title", value: title });
       await createOrUpdateSetting({ key: "story_language", value: language });
+      await createOrUpdateSetting({ key: "widen_view", value: widen });
+      // A changed share puts today's front page together again, so that
+      // switched-off stories are gone when the reader goes back to it
+      if (widen !== savedWiden) await regenerateTodayNewspaper();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings"] });
@@ -56,7 +92,11 @@ export default function AppSettings() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    saveMutation.mutate({ title: newspaperTitle, language: storyLanguage });
+    saveMutation.mutate({
+      title: newspaperTitle,
+      language: storyLanguage,
+      widen: widenView,
+    });
   };
 
   return (
@@ -179,6 +219,34 @@ export default function AppSettings() {
             the version in this language is shown first and the others are
             listed under it. Takes effect the next time the newspaper is put
             together.
+          </p>
+        </div>
+
+        {/* Loosely related stories */}
+        <div className="border border-newspaper-300 p-6 bg-white">
+          <div className="flex items-center gap-2 mb-4">
+            <Compass className="w-5 h-5" />
+            <h3 className="font-semibold text-lg">Beside Your Interests</h3>
+          </div>
+          <label htmlFor="widen-view" className="block text-sm font-medium mb-2">
+            Loosely related stories on the front page
+          </label>
+          <select
+            id="widen-view"
+            value={widenView}
+            onChange={(e) => setWidenDraft(e.target.value)}
+            className="w-full px-3 py-2 border border-newspaper-300 bg-white focus:outline-hidden focus:border-newspaper-900"
+          >
+            {WIDEN_VIEW_CHOICES.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-newspaper-600 mt-2">
+            Adds stories that are loosely related to your interests to the
+            front page, each marked "Beside your interests". Stories like
+            the ones you downvoted are left out.
           </p>
         </div>
 

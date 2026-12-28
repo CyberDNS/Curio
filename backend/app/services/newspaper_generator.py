@@ -1,7 +1,9 @@
 import logging
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.clock import utcnow
 from app.models.article import Article
@@ -11,6 +13,13 @@ from app.models.user import User, UserState
 from app.services.duplicate_detector import repick_leads_for_user
 from app.services.source_preference import source_preferences
 from app.services.stories import Story, load_stories, story_language
+from app.services.widening import (
+    WIDEN_MIN_SCORE,
+    WIDEN_OFF,
+    DownvoteGuard,
+    widen_view,
+    widening_count,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +183,7 @@ class NewspaperGenerator:
         preferred sources change.
         """
 
-        structure = {"today": [], "categories": {}}
+        structure = {"today": [], "categories": {}, "widening": []}
 
         if existing_article_ids is None:
             existing_article_ids = set()
@@ -229,6 +238,32 @@ class NewspaperGenerator:
             edition_date=target_date_str,
         )
         existing_story_ids = {a.story_id for a in existing_articles}
+
+        # Loosely related stories already on Today stay there like any other
+        # story, with two exceptions. Down-votes win: one that is now similar
+        # to the reader's down-votes leaves the edition, and so do all of them
+        # when the reader set ``widen_view`` to off. Opened or dismissed, one goes to its
+        # section like any other story.
+        widen_choice = widen_view(self.db, user_id)
+        downvotes = DownvoteGuard(self.db, user_id)
+        placed_widening_ids = set(
+            existing_newspaper.structure.get("widening", [])
+            if existing_newspaper
+            else []
+        )
+        kept_widening: list[Story] = []
+        widening_story_ids: set[int] = set()
+        for story in stories.values():
+            if not any(a.id in placed_widening_ids for a in story.members):
+                continue
+            rejected = downvotes.rejects(story.members)
+            if story.left_front_page and not rejected:
+                continue  # it goes to its section, as a regular story
+            widening_story_ids.add(story.id)
+            if widen_choice == WIDEN_OFF or rejected:
+                self._leave_edition(story, target_date_str)
+            else:
+                kept_widening.append(story)
         logger.info(
             f"Processing {len(stories)} stories ({len(recent_articles)} recent + "
             f"{len(existing_articles)} existing articles)"
@@ -247,6 +282,8 @@ class NewspaperGenerator:
 
         eligible_stories = []
         for story in stories.values():
+            if story.id in widening_story_ids:
+                continue  # widening stories are only placed on Today
             # Always include stories already in today's edition (never drop them)
             if story.id in existing_story_ids:
                 eligible_stories.append(story)
@@ -265,7 +302,7 @@ class NewspaperGenerator:
             f"(score >= {MIN_NEWSPAPER_SCORE}, not previously read)"
         )
 
-        if not eligible_stories:
+        if not eligible_stories and not kept_widening:
             logger.info("No eligible articles for newspaper")
             return structure
 
@@ -339,6 +376,18 @@ class NewspaperGenerator:
                 f"taking {num_uncategorized_today} for Today"
             )
 
+        # Add loosely related stories (score band 0.4-0.6) to Today
+        widening = kept_widening + self._pick_widening(
+            stories.values(),
+            existing_story_ids,
+            {c.id for c in categories},
+            widen_choice,
+            widening_count(widen_choice, len(today_stories)) - len(kept_widening),
+            downvotes,
+        )
+        structure["widening"] = [s.lead.id for s in widening]
+        today_stories.extend(widening)
+
         # Sort Today: not yet shown first, then by importance. The page sizes
         # its cards by this order: the first story is the lead headline.
         today_stories.sort(key=lambda s: (s.is_shown, -s.importance, -s.source_count))
@@ -378,6 +427,49 @@ class NewspaperGenerator:
 
         return structure
 
+    @staticmethod
+    def _pick_widening(
+        stories: Iterable[Story],
+        existing_story_ids: set[int],
+        category_ids: set[int],
+        choice: str,
+        count: int,
+        downvotes: DownvoteGuard,
+    ) -> list[Story]:
+        """New loosely related stories for Today: scored in the band, still open, in one of the reader's sections (or
+        none), and not like anything the reader voted down. The best first."""
+        if choice == WIDEN_OFF or count <= 0:
+            return []
+        candidates = sorted(
+            (
+                s
+                for s in stories
+                if s.id not in existing_story_ids
+                and WIDEN_MIN_SCORE <= s.score < MIN_NEWSPAPER_SCORE
+                and not s.left_front_page
+                and (s.lead.category_id is None or s.lead.category_id in category_ids)
+            ),
+            key=lambda s: s.importance_key,
+            reverse=True,
+        )
+        picked = []
+        for story in candidates:
+            if len(picked) == count:
+                break
+            if not downvotes.rejects(story.members):
+                picked.append(story)
+        logger.info(f"Loosely related stories: {len(picked)} added ({choice})")
+        return picked
+
+    @staticmethod
+    def _leave_edition(story: Story, target_date_str: str) -> None:
+        """Takes a widening story out of today's edition for good."""
+        for a in story.members:
+            appearances = dict(a.newspaper_appearances or {})
+            if appearances.pop(target_date_str, None) is not None:
+                a.newspaper_appearances = appearances
+                flag_modified(a, "newspaper_appearances")
+
     def _create_or_update_newspaper(
         self, user_id: int, target_date: date, structure: dict
     ) -> Newspaper:
@@ -415,8 +507,6 @@ class NewspaperGenerator:
                 appearances[target_date_str] = section
                 article.newspaper_appearances = appearances
                 # Mark as modified for SQLAlchemy to detect JSON change
-                from sqlalchemy.orm.attributes import flag_modified
-
                 flag_modified(article, "newspaper_appearances")
                 logger.debug(
                     f"Tracked article {article_id} in section '{section}' for {target_date_str}"

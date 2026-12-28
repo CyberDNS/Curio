@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.article import Article
+from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
@@ -183,6 +184,22 @@ async def get_newspaper_articles(
     # Each listed article leads its story: the story's other articles of this
     # reader are listed under it, and appear nowhere else on the page
     stories = load_stories(db, current_user.id, articles)
+
+    # Loosely related stories on Today are marked, so the reader knows why
+    # they are there
+    widening = set(newspaper.structure.get("widening", []))
+    if section not in (None, "today"):
+        widening = set()
+    section_names = dict(
+        db.query(Category.id, Category.name)
+        .filter(
+            Category.user_id == current_user.id,
+            Category.id.in_(
+                {a.category_id for a in articles if a.id in widening and a.category_id}
+            ),
+        )
+        .all()
+    )
     result = []
     listed_stories = set()
     for article in articles:
@@ -196,5 +213,8 @@ async def get_newspaper_articles(
         data.source_count = story.source_count
         # Opening or dismissing counts for the whole story
         data.is_dismissed = any(a.is_dismissed for a in story.members)
+        if article.id in widening:
+            data.widens_view = True
+            data.widens_view_section = section_names.get(article.category_id)
         result.append(data)
     return result
