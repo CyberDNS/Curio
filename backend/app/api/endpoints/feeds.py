@@ -177,7 +177,7 @@ async def update_feed(
         and update_data["is_subscribed"] != feed.is_subscribed
     )
     for key, value in update_data.items():
-        if value is None and key == "is_subscribed":
+        if value is None and key in ("is_subscribed", "load_full_text"):
             continue
         setattr(feed, key, value)
 

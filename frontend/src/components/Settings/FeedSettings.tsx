@@ -299,6 +299,7 @@ export default function FeedSettings() {
           description: editingFeed.description,
           is_active: editingFeed.is_active,
           fetch_interval: editingFeed.fetch_interval,
+          load_full_text: editingFeed.load_full_text ?? true,
         },
       });
     }
@@ -479,6 +480,28 @@ export default function FeedSettings() {
                       />
                       <span className="text-sm font-medium">Active</span>
                     </label>
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={editingFeed.load_full_text ?? true}
+                        onChange={(e) =>
+                          setEditingFeed({
+                            ...editingFeed,
+                            load_full_text: e.target.checked,
+                          })
+                        }
+                        className="w-4 h-4"
+                      />
+                      <span className="text-sm font-medium">
+                        Load full text of short articles
+                      </span>
+                    </label>
+                    <p className="text-xs text-newspaper-600 mt-1">
+                      When this source sends only a teaser, Curio reads the
+                      article&apos;s page so the AI can judge and summarise it
+                    </p>
                   </div>
                   <div className="flex gap-2">
                     <button

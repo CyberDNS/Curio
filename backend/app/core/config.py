@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     LLM_MAX_CONCURRENT: int = 5  # Max concurrent LLM API calls
     LLM_TPM_LIMIT: int = 90000  # Tokens per minute limit (adjust per your tier)
     LLM_MAX_INPUT_TOKENS: int = 2000  # Max tokens to send per request
+    # Articles whose feed text is shorter than this (characters, without HTML)
+    # get their page's main text for the AI, when their source allows it
+    FULL_TEXT_SHORT_FEED_CHARS: int = 500
 
     # Embeddings for duplicate detection
     # An empty EMBEDDING_MODEL turns off duplicate detection and downvote filtering
