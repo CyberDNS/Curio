@@ -128,6 +128,7 @@ describe("Scrolling past", () => {
   // The timers of "shown" run on a fake clock, so the tests need not wait
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-27T12:00:00"));
   });
   afterEach(() => {
     vi.useRealTimers();
