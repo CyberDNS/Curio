@@ -2,7 +2,7 @@
 
 @theme {
   --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
-  --font-sans: Inter, Helvetica, Arial, sans-serif;
+  --font-sans: "Inter Variable", Inter, Helvetica, Arial, sans-serif;
 
   --color-newspaper-50: #fafaf9;
   --color-newspaper-100: #f5f5f4;
