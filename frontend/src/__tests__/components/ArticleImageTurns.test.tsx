@@ -3,9 +3,11 @@ import { render, act, fireEvent } from "@testing-library/react";
 import ArticleImage from "../../components/Articles/sub-components/ArticleImage";
 import {
   PICTURE_FADE_MS,
+  PICTURE_MOTION_MS,
   PICTURE_PAUSE_MS,
 } from "../../components/Articles/sub-components/pictureTurns";
 import { buildArticle } from "../../test/mockData";
+import type { Article, StorySource } from "../../types";
 import { showElement } from "../../test/intersectionObserver";
 
 const STEP_MS = 100;
@@ -22,8 +24,16 @@ function cyclingArticle(id: number) {
   });
 }
 
-function renderCards(count: number) {
-  const articles = Array.from({ length: count }, (_, i) => cyclingArticle(i + 1));
+function singleArticle(id: number) {
+  return buildArticle({
+    id,
+    image_url: null,
+    image_urls: [`https://example.com/${id}-only.jpg`],
+  });
+}
+
+function renderCards(count: number, make: (id: number) => Article = cyclingArticle) {
+  const articles = Array.from({ length: count }, (_, i) => make(i + 1));
   const { container, unmount } = render(
     <div>
       {articles.map((article) => (
@@ -38,10 +48,15 @@ function renderCards(count: number) {
   return { container, cards, pictureOf, unmount };
 }
 
-/** What a card shows: its counter and the image that is fully visible */
+/** What a card shows: its counter, the image that is fully visible, its framing */
 function shown(card: HTMLElement) {
   const base = card.querySelector("img:not([data-incoming])");
-  return `${card.textContent} ${base?.getAttribute("src")}`;
+  return `${card.textContent} ${base?.getAttribute("src")} ${zoomed(card)}`;
+}
+
+/** Whether a picture with one image is zoomed in */
+function zoomed(card: HTMLElement) {
+  return card.querySelector("img[data-zoomed]") !== null;
 }
 
 /** Whether a card is in the middle of a change */
@@ -192,20 +207,119 @@ describe("cycling pictures on a page", () => {
     expect(backInView).toEqual(new Set([cards[3]]));
   });
 
-  it("never gives a turn to a card with only one picture", () => {
-    const article = buildArticle({
-      id: 9,
-      image_url: "https://example.com/only.jpg",
-      image_urls: ["https://example.com/only.jpg"],
+  it("lets every card with only one picture take its turn, one at a time", () => {
+    const { container, cards, pictureOf } = renderCards(4, singleArticle);
+    act(() => cards.forEach((card) => showElement(pictureOf(card))));
+
+    const turns: { card: HTMLElement; at: number }[] = [];
+    let now = 0;
+    runSteps(container, cards, MANY_STEPS, (changed) => {
+      now += STEP_MS;
+      expect(changed.length).toBeLessThanOrEqual(1);
+      changed.forEach((card) => turns.push({ card, at: now }));
     });
-    const { container } = render(<ArticleImage article={article} enableCycling />);
-    act(() => showElement(container.firstElementChild!));
+
+    expect(new Set(turns.map(({ card }) => card)).size).toBe(4);
+    // Each moves for a while and the page rests before the next one starts
+    for (let i = 1; i < turns.length; i++) {
+      expect(turns[i].at - turns[i - 1].at).toBeGreaterThanOrEqual(
+        PICTURE_MOTION_MS + PICTURE_PAUSE_MS
+      );
+    }
+    // The picture zooms in on one turn and back out on the next, never further
+    const first = turns.filter(({ card }) => card === cards[0]);
+    expect(first.length).toBeGreaterThanOrEqual(2);
+    expect(container.textContent).not.toContain("/");
+  });
+
+  it("zooms a single picture slowly inside its frame, then holds still", () => {
+    const { container, cards, pictureOf } = renderCards(1, singleArticle);
+    act(() => showElement(pictureOf(cards[0])));
+    const img = () => container.querySelector("img")!;
 
     act(() => {
-      vi.advanceTimersByTime(3 * PICTURE_PAUSE_MS);
+      vi.advanceTimersByTime(PICTURE_PAUSE_MS);
     });
+    expect(img().style.transform).toBe("scale(1.08)");
+    expect(img().style.transitionDuration).toContain(`${PICTURE_MOTION_MS}ms`);
     expect(container.querySelector("img[data-incoming]")).toBeNull();
-    expect(container.textContent).not.toContain("/");
+
+    // Still during the rest after the turn
+    act(() => {
+      vi.advanceTimersByTime(PICTURE_MOTION_MS + PICTURE_PAUSE_MS - STEP_MS);
+    });
+    expect(img().style.transform).toBe("scale(1.08)");
+
+    // The next turn zooms back out
+    act(() => {
+      vi.advanceTimersByTime(STEP_MS);
+    });
+    expect(img().style.transform).toBe("");
+  });
+
+  it("moves only one picture at a time on a page with single and several pictures", () => {
+    const { container, cards, pictureOf } = renderCards(4, (id) =>
+      id % 2 ? singleArticle(id) : cyclingArticle(id)
+    );
+    act(() => cards.forEach((card) => showElement(pictureOf(card))));
+
+    // A card is moving while it fades or for the motion after it zoomed
+    const zoomedAt = new Map<HTMLElement, number>();
+    const hadTurn = new Set<HTMLElement>();
+    let now = 0;
+    runSteps(container, cards, MANY_STEPS, (changed, inProgress) => {
+      now += STEP_MS;
+      changed.forEach((card) => {
+        hadTurn.add(card);
+        if (!card.querySelector("[data-incoming]") && card.textContent === "") {
+          zoomedAt.set(card, now);
+        }
+      });
+      const moving = new Set(inProgress);
+      zoomedAt.forEach((at, card) => {
+        if (now - at < PICTURE_MOTION_MS) moving.add(card);
+      });
+      expect(moving.size).toBeLessThanOrEqual(1);
+    });
+    expect(hadTurn.size).toBe(4);
+  });
+
+  it("gives no turn to single pictures that are off screen", () => {
+    const { container, cards, pictureOf } = renderCards(3, singleArticle);
+    act(() => showElement(pictureOf(cards[1])));
+
+    const hadTurn = new Set<HTMLElement>();
+    runSteps(container, cards, MANY_STEPS, (changed) => {
+      changed.forEach((card) => hadTurn.add(card));
+    });
+    expect(hadTurn).toEqual(new Set([cards[1]]));
+  });
+
+  it("keeps single pictures still with reduced motion, also when it is switched on mid-turn", () => {
+    const setReducedMotion = mockReducedMotion(true);
+    const { container, cards, pictureOf } = renderCards(3, singleArticle);
+    act(() => cards.forEach((card) => showElement(pictureOf(card))));
+
+    runSteps(container, cards, MANY_STEPS, (changed) => {
+      expect(changed).toEqual([]);
+    });
+
+    setReducedMotion(false);
+    act(() => cards.forEach((card) => showElement(pictureOf(card))));
+    act(() => {
+      vi.advanceTimersByTime(PICTURE_PAUSE_MS);
+    });
+    expect(cards.filter(zoomed)).toHaveLength(1);
+
+    // Switched on in the middle of a turn: the picture is still at once
+    setReducedMotion(true);
+    expect(cards.filter(zoomed)).toEqual([]);
+    container.querySelectorAll("img").forEach((img) => {
+      expect(img.style.transform).toBe("");
+    });
+    runSteps(container, cards, MANY_STEPS, (changed) => {
+      expect(changed).toEqual([]);
+    });
   });
 
   it("shows still pictures when the reader asks for reduced motion", () => {
@@ -233,5 +347,109 @@ describe("cycling pictures on a page", () => {
       expect(changed).toEqual([]);
       expect(inProgress).toEqual([]);
     });
+  });
+});
+
+function source(id: number, overrides: Partial<StorySource> = {}): StorySource {
+  return {
+    id,
+    title: `Source ${id}`,
+    llm_title: null,
+    link: `https://example.com/source-${id}`,
+    feed_source_title: `Paper ${id}`,
+    source_name: null,
+    language: "en",
+    is_paywalled: false,
+    is_read: false,
+    image_url: `https://example.com/source-${id}.jpg`,
+    ...overrides,
+  };
+}
+
+describe("pictures of a story's other sources", () => {
+  function storyArticle() {
+    return buildArticle({
+      id: 20,
+      image_url: null,
+      image_urls: ["https://example.com/lead.jpg"],
+      story_sources: [
+        source(21),
+        // The same picture as the lead's is not shown twice
+        source(22, { image_url: "https://example.com/lead.jpg" }),
+        source(23, { image_url: null }),
+        source(24),
+      ],
+    });
+  }
+
+  /** Waits for the next turn and lets its image fade in */
+  function nextTurn(container: HTMLElement) {
+    act(() => {
+      vi.advanceTimersByTime(PICTURE_PAUSE_MS);
+    });
+    const incoming = container.querySelector("img[data-incoming]");
+    if (incoming) fireEvent.load(incoming);
+    act(() => {
+      vi.advanceTimersByTime(PICTURE_FADE_MS);
+    });
+  }
+
+  const src = (container: HTMLElement) =>
+    container.querySelector("img:not([data-incoming])")?.getAttribute("src") ?? "";
+
+  it("shows the lead's picture first, then each source's in turn with its credit", () => {
+    const { container } = render(<ArticleImage article={storyArticle()} enableCycling />);
+    act(() => showElement(container.firstElementChild!));
+
+    expect(src(container)).toContain("lead.jpg");
+    expect(container.textContent).toBe("1 / 3");
+
+    nextTurn(container);
+    expect(src(container)).toContain("source-21.jpg");
+    expect(container.textContent).toContain("Paper 21");
+    expect(container.textContent).toContain("2 / 3");
+
+    nextTurn(container);
+    expect(src(container)).toContain("source-24.jpg");
+    expect(container.textContent).toContain("Paper 24");
+
+    nextTurn(container);
+    expect(src(container)).toContain("lead.jpg");
+    expect(container.textContent).toBe("1 / 3");
+  });
+
+  it("leaves out a source's picture that fails to load", () => {
+    const { container } = render(<ArticleImage article={storyArticle()} enableCycling />);
+    act(() => showElement(container.firstElementChild!));
+
+    act(() => {
+      vi.advanceTimersByTime(PICTURE_PAUSE_MS);
+    });
+    fireEvent.error(container.querySelector("img[data-incoming]")!);
+    expect(src(container)).toContain("lead.jpg");
+    expect(container.textContent).toBe("1 / 2");
+
+    nextTurn(container);
+    expect(src(container)).toContain("source-24.jpg");
+  });
+
+  it("keeps the picture still and without sources where pictures do not move", () => {
+    const { container } = render(<ArticleImage article={storyArticle()} />);
+    act(() => {
+      vi.advanceTimersByTime(MANY_STEPS * STEP_MS);
+    });
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(src(container)).toContain("lead.jpg");
+    expect(container.textContent).toBe("");
+    expect(container.querySelector("img")!.style.transform).toBe("");
+  });
+
+  it("keeps a single picture still where pictures do not move", () => {
+    const { container } = render(<ArticleImage article={singleArticle(30)} />);
+    act(() => {
+      vi.advanceTimersByTime(MANY_STEPS * STEP_MS);
+    });
+    expect(container.querySelector("img")!.style.transform).toBe("");
+    expect(container.querySelector("img[data-zoomed]")).toBeNull();
   });
 });
