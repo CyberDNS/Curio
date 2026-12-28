@@ -49,6 +49,7 @@ const freshCalls = () =>
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date("2026-12-27T12:00:00"));
   vi.clearAllMocks();
   localStorage.clear();
   mockApiDefaults();
