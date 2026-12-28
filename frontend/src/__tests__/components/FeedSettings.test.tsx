@@ -64,6 +64,31 @@ describe("FeedSettings", () => {
     );
   };
 
+  describe("Long addresses", () => {
+    it("keeps all buttons and truncates a very long address", async () => {
+      const longUrl = "https://example.com/" + "a".repeat(200) + ".xml";
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        {
+          ...mockFeeds[0],
+          url: longUrl,
+          failing_since: "2024-01-01T00:00:00Z",
+          last_error: "Could not load " + longUrl,
+        },
+      ] as never);
+
+      renderComponent();
+
+      const address = await screen.findByText(longUrl);
+      expect(address).toHaveClass("truncate");
+      expect(address.parentElement).toHaveClass("min-w-0");
+      expect(screen.getByTitle("Edit feed")).toBeInTheDocument();
+      expect(screen.getByTitle("Fetch this feed")).toBeInTheDocument();
+      expect(screen.getByTitle("Delete feed").parentElement).toHaveClass(
+        "shrink-0"
+      );
+    });
+  });
+
   describe("Feed Deletion", () => {
     it("should successfully delete a feed when user confirms", async () => {
       // Setup
