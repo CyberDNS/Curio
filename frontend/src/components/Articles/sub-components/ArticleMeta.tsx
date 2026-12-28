@@ -1,5 +1,6 @@
 import { BookmarkCheck } from "lucide-react";
 import type { Article } from "../../../types";
+import PaywallMark from "./PaywallMark";
 import { timeAgo } from "../../../utils/serverTime";
 
 interface ArticleMetaConfig {
@@ -51,6 +52,9 @@ export default function ArticleMeta({
           {article.feed_source_title}
         </span>
       )}
+
+      {/* Paywall: shown in every layout, whatever else the config hides */}
+      <PaywallMark article={article} />
 
       {/* Author */}
       {config.author && article.author && (
