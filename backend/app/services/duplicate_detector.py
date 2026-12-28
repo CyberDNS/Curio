@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.article import Article
+from app.services import ai_usage
 from app.services.llm_client import create_embedding_client
 from app.services.source_preference import preference_of, source_preferences
 from app.services.story_updates import ArticleText
@@ -211,12 +212,15 @@ class DuplicateDetector:
 
         return ". ".join(parts)
 
-    async def generate_embedding(self, text: str) -> list[float] | None:
+    async def generate_embedding(
+        self, text: str, user_id: int | None = None
+    ) -> list[float] | None:
         """
         Generate embedding for a text using the configured embedding provider.
 
         Args:
             text: Text to generate embedding for (title + summary)
+            user_id: The user whose AI usage the call counts for
 
         Returns:
             List of floats representing the embedding vector, or None on error
@@ -224,6 +228,9 @@ class DuplicateDetector:
         try:
             response = await self.client.embeddings.create(
                 model=self.embedding_model, input=text
+            )
+            ai_usage.record_tokens(
+                self.db.get_bind(), user_id, getattr(response, "usage", None)
             )
             embedding = response.data[0].embedding
             logger.info(
@@ -506,7 +513,7 @@ class DuplicateDetector:
             and not article.title_embedding.strip()
         ):
             embedding_text = self._build_embedding_text(article)
-            embedding = await self.generate_embedding(embedding_text)
+            embedding = await self.generate_embedding(embedding_text, article.user_id)
             if embedding:
                 # Store as JSON string
                 article.title_embedding = json.dumps(embedding)

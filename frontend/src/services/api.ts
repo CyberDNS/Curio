@@ -18,6 +18,7 @@ import type {
   AdminUser,
   AdminActionResult,
   SignupMode,
+  UserAILimit,
   Learned,
 } from "../types";
 
@@ -360,7 +361,13 @@ export const regenerateSummaries = async (
 
 export const reprocessArticle = async (
   article_id: number
-): Promise<{ message: string; processed: boolean }> => {
+): Promise<{
+  message: string;
+  processed: boolean;
+  /** The user's daily AI limit is reached: the article kept its rating */
+  limit_reached?: boolean;
+  resets_at?: string;
+}> => {
   const { data } = await api.post(`/actions/reprocess-article/${article_id}`);
   return data;
 };
@@ -368,6 +375,8 @@ export const reprocessArticle = async (
 export const runFullUpdate = async (): Promise<{
   message: string;
   status?: string;
+  limit_reached?: boolean;
+  resets_at?: string;
   new_articles?: number;
   processed_articles?: number;
   today_count?: number;
@@ -541,6 +550,27 @@ export const getSignupMode = async (): Promise<SignupMode> => {
 export const setSignupMode = async (mode: SignupMode): Promise<SignupMode> => {
   const { data } = await api.put("/admin/signup", { mode });
   return data.mode;
+};
+
+/** The default daily AI limit of every user; null for no limit */
+export const getDefaultAILimit = async (): Promise<number | null> => {
+  const { data } = await api.get("/admin/ai-limit");
+  return data.limit;
+};
+
+export const setDefaultAILimit = async (
+  limit: number | null
+): Promise<number | null> => {
+  const { data } = await api.put("/admin/ai-limit", { limit });
+  return data.limit;
+};
+
+export const setUserAILimit = async (
+  id: number,
+  limit: UserAILimit
+): Promise<AdminUser> => {
+  const { data } = await api.put(`/admin/users/${id}/ai-limit`, limit);
+  return data;
 };
 
 export const runInstanceAction = async (

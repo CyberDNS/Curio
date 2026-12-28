@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.article import Article
+from app.services import ai_usage
 from app.services.llm_client import create_chat_client
 
 logger = logging.getLogger(__name__)
@@ -351,6 +352,9 @@ Be specific about the common themes, topics, angles, or entities they share."""
                     {"role": "user", "content": user_prompt},
                 ],
                 response_format={"type": "json_object"},
+            )
+            ai_usage.record_tokens(
+                self.db.get_bind(), self.user_id, getattr(response, "usage", None)
             )
 
             result_text = response.choices[0].message.content.strip()

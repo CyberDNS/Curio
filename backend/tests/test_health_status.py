@@ -372,6 +372,7 @@ class TestStatusEndpoint:
     ):
         monkeypatch.setattr(settings, "OPERATOR_EMAILS", "admin@example.com")
         body = authenticated_client.get("/api/status").json()
+        assert body.pop("ai_usage")["limit_reached"] is False
         # Unrated articles of any age: the rating run picks them all up
         assert body == {
             "waiting_articles": 3,

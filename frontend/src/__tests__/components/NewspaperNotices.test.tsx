@@ -112,6 +112,54 @@ describe("NewspaperView notices", () => {
     );
   });
 
+  it("says that articles wait for the daily AI limit, in local time", async () => {
+    auth.isOperator = false;
+    const resetsAt = new Date(Date.now() + 3 * 3600000);
+    resetsAt.setUTCSeconds(0, 0);
+    renderView({
+      ...fine,
+      waiting_articles: 4,
+      ai_usage: {
+        articles_today: 20,
+        tokens_today: 1000,
+        daily_limit: 20,
+        limit_reached: true,
+        resets_at: resetsAt.toISOString(),
+      },
+    });
+
+    expect(
+      await screen.findByText("4 articles are waiting to be rated")
+    ).toBeInTheDocument();
+    const hh = String(resetsAt.getHours()).padStart(2, "0");
+    const mm = String(resetsAt.getMinutes()).padStart(2, "0");
+    expect(
+      screen.getByText(
+        new RegExp(`daily AI limit is reached. Rating continues (today|tomorrow) at ${hh}:${mm}`)
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("does not mention the limit while it is not reached", async () => {
+    auth.isOperator = false;
+    renderView({
+      ...fine,
+      waiting_articles: 2,
+      ai_usage: {
+        articles_today: 1,
+        tokens_today: 10,
+        daily_limit: 20,
+        limit_reached: false,
+        resets_at: new Date().toISOString(),
+      },
+    });
+
+    expect(
+      await screen.findByText(/once the AI has rated them/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/daily AI limit/)).not.toBeInTheDocument();
+  });
+
   it("tells other users only that ratings are delayed", async () => {
     auth.isOperator = false;
     renderView({
