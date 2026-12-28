@@ -1,3 +1,4 @@
+import PaywallMark from "../Articles/sub-components/PaywallMark";
 import { Info, Newspaper } from "lucide-react";
 import { timeAgo } from "../../utils/serverTime";
 import type { Article } from "../../types";
@@ -73,9 +74,10 @@ export default function ArticleMobileList({
               </div>
 
               {/* Source */}
-              {article.feed_source_title && (
-                <div className="text-xs text-newspaper-800 font-semibold">
+              {(article.feed_source_title || article.is_paywalled) && (
+                <div className="text-xs text-newspaper-800 font-semibold flex items-center gap-2 flex-wrap">
                   {article.feed_source_title}
+                  <PaywallMark article={article} />
                 </div>
               )}
 

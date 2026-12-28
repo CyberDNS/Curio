@@ -379,7 +379,7 @@ exports[`All Articles page > rendered output > renders statistics, filters, the 
                 Rockets land on the moon
               </div>
               <div
-                class="text-xs text-newspaper-800 font-semibold mt-1"
+                class="text-xs text-newspaper-800 font-semibold mt-1 flex items-center gap-2 flex-wrap"
               >
                 Space News
               </div>
@@ -721,7 +721,7 @@ exports[`All Articles page > rendered output > renders statistics, filters, the 
                 Another rocket story
               </div>
               <div
-                class="text-xs text-newspaper-800 font-semibold mt-1"
+                class="text-xs text-newspaper-800 font-semibold mt-1 flex items-center gap-2 flex-wrap"
               >
                 Other News
               </div>
@@ -1133,7 +1133,7 @@ exports[`All Articles page > rendered output > renders statistics, filters, the 
             </div>
           </div>
           <div
-            class="text-xs text-newspaper-800 font-semibold"
+            class="text-xs text-newspaper-800 font-semibold flex items-center gap-2 flex-wrap"
           >
             Space News
           </div>
@@ -1423,7 +1423,7 @@ exports[`All Articles page > rendered output > renders statistics, filters, the 
             </div>
           </div>
           <div
-            class="text-xs text-newspaper-800 font-semibold"
+            class="text-xs text-newspaper-800 font-semibold flex items-center gap-2 flex-wrap"
           >
             Other News
           </div>
@@ -2189,7 +2189,7 @@ exports[`All Articles page > rendered output > renders the compare dialog 1`] = 
                 Rockets land on the moon
               </div>
               <div
-                class="text-xs text-newspaper-800 font-semibold mt-1"
+                class="text-xs text-newspaper-800 font-semibold mt-1 flex items-center gap-2 flex-wrap"
               >
                 Space News
               </div>
@@ -2531,7 +2531,7 @@ exports[`All Articles page > rendered output > renders the compare dialog 1`] = 
                 Another rocket story
               </div>
               <div
-                class="text-xs text-newspaper-800 font-semibold mt-1"
+                class="text-xs text-newspaper-800 font-semibold mt-1 flex items-center gap-2 flex-wrap"
               >
                 Other News
               </div>
@@ -2943,7 +2943,7 @@ exports[`All Articles page > rendered output > renders the compare dialog 1`] = 
             </div>
           </div>
           <div
-            class="text-xs text-newspaper-800 font-semibold"
+            class="text-xs text-newspaper-800 font-semibold flex items-center gap-2 flex-wrap"
           >
             Space News
           </div>
@@ -3233,7 +3233,7 @@ exports[`All Articles page > rendered output > renders the compare dialog 1`] = 
             </div>
           </div>
           <div
-            class="text-xs text-newspaper-800 font-semibold"
+            class="text-xs text-newspaper-800 font-semibold flex items-center gap-2 flex-wrap"
           >
             Other News
           </div>
