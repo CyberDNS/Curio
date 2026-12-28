@@ -7,7 +7,6 @@ import {
   fetchFeeds,
   rediscoverFeed,
   acceptFeedSuggestion,
-  getWorthSubscribing,
 } from "../../services/api";
 import AddSourceForm, { SourceKind } from "./AddSourceForm";
 import {
@@ -127,68 +126,6 @@ function FeedHealth({ feed }: { feed: Feed }) {
     );
   }
   return null;
-}
-
-/** The reader's "I subscribe" switch for one source; saves right away */
-function SubscribeSwitch({ feed }: { feed: Feed }) {
-  const queryClient = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: (subscribed: boolean) =>
-      updateFeed(feed.id, { is_subscribed: subscribed }),
-    onSuccess: () => {
-      // Paywall marks and the hint depend on the reader's subscriptions
-      for (const key of [
-        "feeds",
-        "worthSubscribing",
-        "articles",
-        "newspaper",
-        "newspapers",
-        "relatedArticles",
-        "savedArticles",
-      ]) {
-        queryClient.invalidateQueries({ queryKey: [key] });
-      }
-    },
-  });
-  const checked = toggle.isPending
-    ? toggle.variables
-    : Boolean(feed.is_subscribed);
-  return (
-    <label className="inline-flex items-center gap-2 mt-1 text-sm text-newspaper-700 cursor-pointer">
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        disabled={toggle.isPending}
-        onChange={(e) => toggle.mutate(e.target.checked)}
-        className="w-4 h-4"
-        aria-label={`I subscribe to ${feed.source_title || feed.title || feed.url}`}
-      />
-      I subscribe
-      {toggle.isError && (
-        <span className="text-xs text-red-700">Could not save</span>
-      )}
-    </label>
-  );
-}
-
-/** One quiet line: the paid source the reader ran into most often lately */
-function WorthSubscribingHint() {
-  const { data: hint } = useQuery({
-    queryKey: ["worthSubscribing"],
-    queryFn: getWorthSubscribing,
-  });
-  if (!hint) return null;
-  const articles =
-    hint.article_count === 1
-      ? "1 paywalled article"
-      : `${hint.article_count} paywalled articles`;
-  return (
-    <p className="text-sm text-newspaper-600 italic">
-      You ran into {articles} from {hint.source} in the last {hint.days} days,
-      which might be worth a subscription.
-    </p>
-  );
 }
 
 function FetchResult({ result }: { result: FetchFeedsResult }) {
@@ -418,8 +355,6 @@ export default function FeedSettings() {
         </div>
       )}
 
-      <WorthSubscribingHint />
-
       <div className="space-y-2">
         {feeds.map((feed) => (
           <div key={feed.id}>
@@ -546,7 +481,6 @@ export default function FeedSettings() {
                   >
                     {feed.url}
                   </p>
-                  <SubscribeSwitch feed={feed} />
                   <FeedHealth feed={feed} />
                   {!feed.is_active && (
                     <span className="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded-sm mt-1">

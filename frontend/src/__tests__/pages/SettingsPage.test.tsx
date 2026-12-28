@@ -493,12 +493,12 @@ describe("What Curio learned", () => {
       learned = { ...learned, sources: learned.sources.filter((s) => s.feed_id !== id) };
     });
     const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
-    await screen.findByText("Tech Source");
+    await screen.findByRole("list", { name: "Preferred" });
 
     await user.click(row("Preferred", "Tech Source").getByRole("button", { name: "Reset" }));
 
     expect(firstArg(api.resetLearnedSource)).toBe(1);
-    await waitFor(() => expect(screen.queryByText("Tech Source")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Preferred" })).toBeNull());
     expect(screen.queryByRole("list", { name: "Preferred" })).toBeNull();
     expect(screen.getByRole("list", { name: "Put lower" })).toBeInTheDocument();
   });
@@ -537,6 +537,113 @@ describe("What Curio learned", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  describe("Subscriptions", () => {
+    let paid: Feed[];
+    const section = () =>
+      within(screen.getByRole("heading", { name: "Subscriptions" }).closest("section") as HTMLElement);
+
+    beforeEach(() => {
+      paid = [
+        buildFeed({ id: 1, title: "Tech Feed", source_title: "Tech Source", is_subscribed: true }),
+        buildFeed({ id: 2, title: "Paid Daily feed", source_title: "Paid Daily" }),
+      ];
+      vi.mocked(api.getFeeds).mockImplementation(async () => paid);
+      vi.mocked(api.updateFeed).mockImplementation(async (id, update) => {
+        paid = paid.map((f) => (f.id === id ? { ...f, ...update } : f));
+        return paid.find((f) => f.id === id) as Feed;
+      });
+    });
+
+    it("lists the subscribed sources and removes one", async () => {
+      const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      await screen.findByRole("list", { name: "Subscriptions" });
+
+      await user.click(row("Subscriptions", "Tech Source").getByRole("button", { name: "Remove" }));
+
+      expect(api.updateFeed).toHaveBeenCalledWith(1, { is_subscribed: false });
+      expect(await section().findByText("You subscribe to no source yet.")).toBeInTheDocument();
+    });
+
+    it("adds a subscription from the sources that are not subscribed", async () => {
+      const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      await screen.findByRole("list", { name: "Subscriptions" });
+
+      const picker = screen.getByRole("combobox", { name: "Source to subscribe to" });
+      expect(within(picker).queryByRole("option", { name: "Tech Source" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      await user.selectOptions(picker, "Paid Daily");
+      await user.click(screen.getByRole("button", { name: "Add" }));
+
+      expect(api.updateFeed).toHaveBeenCalledWith(2, { is_subscribed: true });
+      await waitFor(() =>
+        expect(row("Subscriptions", "Paid Daily").getByRole("button", { name: "Remove" })).toBeInTheDocument()
+      );
+    });
+
+    it("explains what a subscription does when there is none", async () => {
+      paid = [buildFeed({ id: 2, source_title: "Paid Daily" })];
+      renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      expect(
+        await screen.findByText(/treats paywalled articles of a source you subscribe to as free/)
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Subscriptions" })).toBeNull();
+    });
+
+    it("names the paid source the reader ran into most and subscribes in one click", async () => {
+      vi.mocked(api.getWorthSubscribing).mockResolvedValue({
+        feed_id: 2,
+        source: "Paid Daily",
+        article_count: 12,
+        days: 30,
+      });
+      const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      expect(
+        await screen.findByText(
+          "You ran into 12 paywalled articles from Paid Daily in the last 30 days, which might be worth a subscription."
+        )
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Subscribe to Paid Daily" }));
+
+      expect(api.updateFeed).toHaveBeenCalledWith(2, { is_subscribed: true });
+      await waitFor(() =>
+        expect(row("Subscriptions", "Paid Daily").getByRole("button", { name: "Remove" })).toBeInTheDocument()
+      );
+    });
+
+    it("says nothing about a paid source when there is none", async () => {
+      renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      await screen.findByRole("list", { name: "Subscriptions" });
+      expect(screen.queryByText(/You ran into/)).toBeNull();
+    });
+
+    it("shows an error and keeps the list when saving fails", async () => {
+      vi.mocked(api.updateFeed).mockRejectedValue(new Error("boom"));
+      const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+      await screen.findByRole("list", { name: "Subscriptions" });
+
+      await user.click(row("Subscriptions", "Tech Source").getByRole("button", { name: "Remove" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("That did not work");
+      expect(row("Subscriptions", "Tech Source").getByRole("button", { name: "Remove" })).toBeEnabled();
+    });
+  });
+
+  it("the Feeds tab has no subscription switch or hint", async () => {
+    vi.mocked(api.getWorthSubscribing).mockResolvedValue({
+      feed_id: 1,
+      source: "Tech Source",
+      article_count: 4,
+      days: 30,
+    });
+    vi.mocked(api.getFeeds).mockResolvedValue([buildFeed({ id: 1, source_title: "Tech Source" })]);
+    await openSettings();
+    await screen.findByText("Source: Tech Source");
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/I subscribe/)).toBeNull();
+    expect(screen.queryByText(/You ran into/)).toBeNull();
   });
 });
 
