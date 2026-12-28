@@ -4,6 +4,8 @@ import ArticleMeta from "../../components/Articles/sub-components/ArticleMeta";
 import ArticleTable from "../../components/AllArticles/ArticleTable";
 import ArticleMobileList from "../../components/AllArticles/ArticleMobileList";
 import { mockArticle } from "../../test/mockData";
+import { createTestQueryClient } from "../../test/render";
+import { QueryClientProvider } from "@tanstack/react-query";
 
 const paywalled = { ...mockArticle, is_paywalled: true };
 const MARK = /paywalled – needs a subscription/i;
@@ -37,24 +39,25 @@ describe("paywall mark", () => {
   });
 
   it("shows in the All table", () => {
+    // The row's View link records opens, which needs a query client
     render(
-      
+      <QueryClientProvider client={createTestQueryClient()}>
         <ArticleTable
           {...rowProps}
           articles={[paywalled]}
           onSelectAll={vi.fn()}
           onClearSelection={vi.fn()}
         />
-      
+      </QueryClientProvider>
     );
     expect(screen.getAllByText(MARK)).toHaveLength(1);
   });
 
   it("shows in the All phone list", () => {
     render(
-      
+      <QueryClientProvider client={createTestQueryClient()}>
         <ArticleMobileList {...rowProps} articles={[paywalled]} />
-      
+      </QueryClientProvider>
     );
     expect(screen.getAllByText(MARK)).toHaveLength(1);
   });

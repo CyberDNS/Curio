@@ -4,7 +4,7 @@ Curio learns which sources a reader prefers from the articles they open.
 Existing articles have no open recorded, so every reader starts without one.
 
 Revision ID: a8e3c5d7f1b2
-Revises: f7d2b8e4a3c9
+Revises: a8e3c5f1d7b2
 Create Date: 2026-12-28 12:00:00.000000
 
 """
@@ -15,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "a8e3c5d7f1b2"
-down_revision = "f7d2b8e4a3c9"
+down_revision = "a8e3c5f1d7b2"
 branch_labels = None
 depends_on = None
 
