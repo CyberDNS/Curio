@@ -59,6 +59,9 @@ export interface StorySource {
   language: string | null; // ISO 639-1, when known
   is_paywalled: boolean;
   is_read: boolean;
+  is_dismissed?: boolean;
+  /** Before the story's newest update: what the reader already saw of it */
+  earlier?: boolean;
   image_url?: string | null; // the source's main picture
 }
 
@@ -104,6 +107,14 @@ export interface Article {
   title_embedding?: string | null; // JSON string of embedding vector - only in full article view
   /** Only in the related articles of a story: this article leads it */
   leads_story?: boolean;
+  /** Only in the related articles of a story: before its newest update */
+  earlier?: boolean;
+  /** Brought its story back as an update: the newest article its story had
+   * when the update came */
+  update_of_id?: number | null;
+  /** On the newspaper, the lead of a story that came back as an update:
+   * the article the reader had seen */
+  update_of?: StorySource | null;
   // Newspaper tracking
   newspaper_appearances?: Record<string, string> | null; // { "2025-11-22": "today" | "technology" | ... } - only in full article view
   // Metadata

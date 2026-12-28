@@ -24,6 +24,12 @@ from app.services.rate_limiter import (
     estimate_request_tokens,
 )
 from app.services.stories import language_code, subject_line
+from app.services.story_updates import (
+    UPDATE_SYSTEM_PROMPT,
+    ArticleText,
+    is_update,
+    update_prompt,
+)
 from app.services.subject_learning import OpenBoost
 
 logger = logging.getLogger(__name__)
@@ -342,7 +348,7 @@ class LLMProcessor:
                     return Outcome.FAILED
 
                 # The rating is saved; what follows only refines it.
-                await self._detect_duplicates(session, article)
+                await self._detect_duplicates(session, article, calls)
                 self._apply_downvote_penalty(session, article)
 
             logger.info(f"Processed article {article_id}: {result.get('title')}")
@@ -367,11 +373,19 @@ class LLMProcessor:
             category_id if category_id in context.category_ids else None
         )
 
-    async def _detect_duplicates(self, session: Session, article: Article) -> None:
+    async def _detect_duplicates(
+        self, session: Session, article: Article, calls: AICalls | None = None
+    ) -> None:
         article_id = article.id
+        if calls is None:
+            calls = AICalls()
+
+        async def judge(new: ArticleText, earlier: list[ArticleText]) -> bool:
+            return await self._tells_update(new, earlier, calls)
+
         try:
             detector = self.duplicate_detector.with_session(session)
-            original = await detector.process_article_for_duplicates(article)
+            original = await detector.process_article_for_duplicates(article, judge)
             if original:
                 logger.info(
                     f"Article {article_id} marked as duplicate of {original.id}"
@@ -379,6 +393,40 @@ class LLMProcessor:
         except Exception as e:
             session.rollback()
             logger.error(f"Duplicate check failed for article {article_id}: {e!r}")
+
+    async def _tells_update(
+        self, new: ArticleText, earlier: list[ArticleText], calls: AICalls
+    ) -> bool:
+        """One short AI call: does the new article add something substantially
+        new to what the reader saw of its story? Counted in ``calls`` like the
+        rating; a failed call or an unusable answer counts as a repeat."""
+        user_prompt = update_prompt(new, earlier)
+        estimated_tokens = estimate_request_tokens(
+            UPDATE_SYSTEM_PROMPT, user_prompt, settings.LLM_MODEL, response_buffer=50
+        )
+        try:
+            async with self.semaphore:
+                await self.rate_limiter.acquire(estimated_tokens)
+                response = await self.client.chat.completions.create(
+                    model=settings.LLM_MODEL,
+                    messages=[
+                        {"role": "system", "content": UPDATE_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    response_format={"type": "json_object"},
+                )
+                if response.usage:
+                    self.rate_limiter.report_actual_usage(
+                        response.usage.total_tokens, estimated_tokens
+                    )
+        except Exception as e:
+            logger.error(f"Update check failed ({settings.LLM_MODEL}): {e!r}")
+            calls.errors.append(e)
+            return False
+        calls.answers += 1
+        update = is_update(response.choices[0].message.content)
+        logger.info(f"'{new.title[:50]}' is {'an update' if update else 'a repeat'}")
+        return update
 
     def _apply_downvote_penalty(self, session: Session, article: Article) -> None:
         article_id = article.id

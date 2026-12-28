@@ -42,6 +42,9 @@ class StorySource(BaseModel):
     language: str | None = None
     is_paywalled: bool = False
     is_read: bool = False
+    is_dismissed: bool = False
+    # Before the story's newest update: what the reader already saw of it
+    earlier: bool = False
     # The source's main picture, so the lead's picture can show it in turn
     image_url: str | None = None
     image_urls: list[str] | None = Field(default=None, exclude=True)
@@ -98,6 +101,15 @@ class Article(ArticleBase):
     title_embedding: str | None = None  # JSON string of embedding vector
     # Only in the related articles of a story: this article leads it
     leads_story: bool = False
+    # Only in the related articles of a story: before the story's newest
+    # update, what the reader already saw of it
+    earlier: bool = False
+    # Brought its story back as an update: the newest article the story had
+    # when the update came
+    update_of_id: int | None = None
+    # On the newspaper, the lead of a story that came back as an update: the
+    # article the reader had seen
+    update_of: StorySource | None = None
     # The story's other articles (only on the newspaper, under the lead)
     story_sources: list[StorySource] = []
     # How many distinct sources cover the story (only on the newspaper)
@@ -160,6 +172,8 @@ class ArticleList(BaseModel):
     # Duplicate detection (without embedding)
     is_duplicate: bool = False
     duplicate_of_id: int | None = None
+    # Brought its story back as an update
+    update_of_id: int | None = None
 
     # Metadata
     is_read: bool = False

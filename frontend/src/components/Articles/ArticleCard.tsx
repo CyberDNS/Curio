@@ -12,6 +12,8 @@ import {
   ArticleActions,
   StorySources,
   WideningMark,
+  UpdateMark,
+  EarlierCoverage,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
 import { useRecordShown } from "../../hooks/useRecordShown";
@@ -93,6 +95,8 @@ export default function ArticleCard({
       {/* Content */}
       <div className={`${styles.contentPadding} flex-1 flex flex-col`}>
         <div className={`flex-1 flex flex-col ${dimmed}`}>
+        {/* A story that developed since the reader saw it */}
+        <UpdateMark article={article} className="mb-1" />
         {/* Why a loosely related story is on Today */}
         <WideningMark article={article} className="mb-1" />
 
@@ -109,6 +113,9 @@ export default function ArticleCard({
             {article.llm_subtitle}
           </p>
         )}
+
+        {/* What the reader saw of the story before its update */}
+        <EarlierCoverage article={article} className="mb-1" />
 
         {/* Meta info row */}
         <div

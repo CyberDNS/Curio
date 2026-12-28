@@ -80,6 +80,14 @@ class Article(Base):
     duplicate_of_id = Column(
         Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
     )  # Points to the root of the story
+    # Set on an article that brought its story back as an update: a later
+    # article with substantially new facts on a story the reader had already
+    # opened or dismissed. Points to the newest article the story had when the
+    # update came: the story's articles up to that id are its earlier part,
+    # what the reader already saw.
+    update_of_id = Column(
+        Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
+    )
     # Store embeddings as JSON text - compatible with all PostgreSQL installations
     # Note: Despite the name, this field stores embeddings generated from title+summary
     # for better duplicate detection accuracy

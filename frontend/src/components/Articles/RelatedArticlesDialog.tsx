@@ -56,7 +56,17 @@ export default function RelatedArticlesDialog({
             </button>
           </div>
           <p className="text-sm text-newspaper-600 mt-1">
-            {leadSource ? (
+            {lead?.update_of_id ? (
+              <>
+                This story developed since you saw it.{" "}
+                {leadSource && (
+                  <span className="font-semibold text-newspaper-900">
+                    {leadSource}
+                  </span>
+                )}{" "}
+                leads the update; the earlier articles are listed below.
+              </>
+            ) : leadSource ? (
               <>
                 <span className="font-semibold text-newspaper-900">
                   {leadSource}
@@ -99,6 +109,22 @@ export default function RelatedArticlesDialog({
                     config={COMPACT_CONFIG}
                   />
                 );
+                if (relatedArticle.earlier) {
+                  const seen =
+                    relatedArticle.is_read || relatedArticle.is_dismissed;
+                  return (
+                    <div
+                      key={relatedArticle.id}
+                      data-testid="story-earlier"
+                      className="border-l-4 border-newspaper-300"
+                    >
+                      <div className="px-3 pt-1 text-xs font-semibold uppercase tracking-wider text-newspaper-600">
+                        Earlier{seen && " · you saw this"}
+                      </div>
+                      {item}
+                    </div>
+                  );
+                }
                 if (!relatedArticle.leads_story) return item;
                 return (
                   <div

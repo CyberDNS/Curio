@@ -353,12 +353,22 @@ def get_related_articles(
     if len(story.members) < 2:
         return []
 
+    # The articles before the story's newest update come last, marked
+    # ``earlier``: what the reader already saw of the story
     lead = story.lead
+    earlier = story.earlier_ids
     others = [a for a in story.members if a is not lead and a.id != article_id]
-    others.sort(key=lambda a: lead_key(a, preferences), reverse=True)
+    others.sort(
+        key=lambda a: (a.id not in earlier, *lead_key(a, preferences)), reverse=True
+    )
     return [
         ArticleSchema.model_validate(lead).model_copy(update={"leads_story": True}),
-        *(ArticleSchema.model_validate(a) for a in others),
+        *(
+            ArticleSchema.model_validate(a).model_copy(
+                update={"earlier": a.id in earlier}
+            )
+            for a in others
+        ),
     ]
 
 

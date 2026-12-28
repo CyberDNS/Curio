@@ -273,10 +273,12 @@ class NewspaperGenerator:
         # - Must meet minimum score threshold (OR be already in today's edition)
         # - Exclude stories that appeared in PREVIOUS editions AND were opened
 
+        # A story that came back as an update counts from the update on: the
+        # earlier part the reader already saw does not keep it out
         def appeared_before(story: Story) -> bool:
             return any(
                 d != target_date_str
-                for a in story.members
+                for a in story.current
                 for d in (a.newspaper_appearances or {})
             )
 
@@ -292,7 +294,7 @@ class NewspaperGenerator:
             if story.score < MIN_NEWSPAPER_SCORE:
                 continue
 
-            if any(a.is_read for a in story.members) and appeared_before(story):
+            if any(a.is_read for a in story.current) and appeared_before(story):
                 continue
 
             eligible_stories.append(story)

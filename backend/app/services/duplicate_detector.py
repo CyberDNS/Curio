@@ -11,7 +11,7 @@ providing better semantic matching than title-only comparison. This helps catch:
 import copy
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import timedelta
 
 from sqlalchemy import and_
@@ -22,8 +22,76 @@ from app.core.config import settings
 from app.models.article import Article
 from app.services.llm_client import create_embedding_client
 from app.services.source_preference import preference_of, source_preferences
+from app.services.story_updates import ArticleText
 
 logger = logging.getLogger(__name__)
+
+# How many days back a new article is matched with the reader's stories. A
+# story that develops a few days after the reader saw it is still the same
+# story, so this is longer than the newspaper's day.
+STORY_WINDOW_DAYS = 3
+
+# How many articles of a story the AI sees when it tells an update from a
+# repeat: the best of the story's current part
+MAX_COMPARED_ARTICLES = 4
+
+# Tells whether a new article adds something substantially new to what the
+# reader already saw of a story: True for an update, False for a repeat (also
+# when it cannot tell).
+UpdateJudge = Callable[[ArticleText, list[ArticleText]], Awaitable[bool]]
+
+
+def newest_update(members: Iterable[Article]) -> Article | None:
+    """The article that last brought a story back as an update, if any."""
+    updates = [a for a in members if a.update_of_id is not None]
+    return max(updates, key=lambda a: a.update_of_id) if updates else None
+
+
+def current_part(members: Iterable[Article]) -> list[Article]:
+    """The articles of a story from its newest update on.
+
+    A story that came back as an update keeps its earlier articles as members,
+    but only the update and the articles that joined after it lead the story
+    and decide whether the reader has seen it. Without updates: all of them.
+    An update points to the newest article its story had when it came (see
+    ``Article.update_of_id``): every article up to that one is earlier.
+    """
+    members = list(members)
+    update = newest_update(members)
+    if update is None:
+        return members
+    return [a for a in members if a is update or a.id > update.update_of_id]
+
+
+def earlier_ids(members: Iterable[Article]) -> set[int]:
+    """The ids of a story's earlier articles: those before its newest update."""
+    members = list(members)
+    current = {a.id for a in current_part(members)}
+    return {a.id for a in members if a.id not in current}
+
+
+def seen_articles(members: Iterable[Article]) -> list[Article]:
+    """The articles of a story's current part that the reader opened or
+    dismissed; empty when the reader has not seen the story (yet)."""
+    return [a for a in current_part(members) if a.is_read or a.is_dismissed]
+
+
+def seen_before_update(members: Iterable[Article]) -> Article | None:
+    """What the reader saw of a story before its newest update: the earlier
+    article they opened or dismissed that was on a newspaper last. None for a
+    story without updates."""
+    members = list(members)
+    update = newest_update(members)
+    if update is None:
+        return None
+    earlier = [a for a in members if a.id in earlier_ids(members)]
+    seen = [a for a in earlier if a.is_read or a.is_dismissed]
+    if seen:
+        return max(
+            seen,
+            key=lambda a: (max(a.newspaper_appearances or {}, default=""), a.id),
+        )
+    return next((a for a in earlier if a.id == update.update_of_id), None)
 
 
 def lead_key(a: Article, preferences: Mapping[int, int] | None = None) -> tuple:
@@ -84,7 +152,9 @@ def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
             continue
         if any(a.newspaper_appearances for a in [lead, *members]):
             continue
-        best = max([lead, *members], key=lambda a: lead_key(a, preferences))
+        best = max(
+            current_part([lead, *members]), key=lambda a: lead_key(a, preferences)
+        )
         if best is lead:
             continue
         for article in [lead, *members]:
@@ -322,24 +392,41 @@ class DuplicateDetector:
             .all()
         )
 
-    def join_story(self, article: Article, matches: list[Article]) -> Article:
-        """Put the article and the stories of its matches into one flat story.
-
-        The best article (``lead_key``) becomes the root and every other
-        article points straight at it. A story the reader dismissed stays
-        dismissed with the articles that join it. Returns the root.
-        """
+    def _group(self, article: Article, matches: list[Article]) -> list[Article]:
+        """The article and every article of the stories of its matches."""
         story_ids = {article.story_id, *(m.story_id for m in matches)}
         members = {a.id: a for a in self._story_members(article.user_id, story_ids)}
         members[article.id] = article
         for match in matches:
             members.setdefault(match.id, match)
         # Only the reader's own articles, whatever the links say
-        group = [a for a in members.values() if a.user_id == article.user_id]
+        return [a for a in members.values() if a.user_id == article.user_id]
+
+    def join_story(self, article: Article, matches: list[Article]) -> Article:
+        """Put the article and the stories of its matches into one flat story.
+
+        The best article (``lead_key``) of the story's current part becomes
+        the root and every other article points straight at it. A story the
+        reader dismissed stays dismissed with the articles that join it.
+        Returns the root.
+        """
+        group = self._group(article, matches)
+        current = current_part(group)
 
         preferences = source_preferences(self.db, article.user_id)
-        root = max(group, key=lambda a: lead_key(a, preferences))
-        dismissed = any(a.is_dismissed for a in group)
+        root = max(current, key=lambda a: lead_key(a, preferences))
+        dismissed = any(a.is_dismissed for a in current)
+        self._point_at(root, group, dismissed)
+        self.db.commit()
+
+        logger.info(
+            f"Article {article.id} is in the story of article {root.id} "
+            f"({len(group)} articles)"
+        )
+        return root
+
+    @staticmethod
+    def _point_at(root: Article, group: list[Article], dismissed: bool) -> None:
         for member in group:
             if member is root:
                 member.is_duplicate = False
@@ -349,27 +436,65 @@ class DuplicateDetector:
                 member.duplicate_of_id = root.id
             if dismissed:
                 member.is_dismissed = True
+
+    def start_update(self, article: Article, matches: list[Article]) -> None:
+        """Bring the stories of the matches back with the article as an update.
+
+        The article leads the story from now on; every other article of the
+        story becomes its earlier part. The article points to the newest of
+        them, which marks where the earlier part ends: an article rated late
+        can have a lower id than the article the reader saw.
+        """
+        group = self._group(article, matches)
+        newest = max((a for a in group if a is not article), key=lambda a: a.id)
+        article.update_of_id = newest.id
+        self._point_at(article, group, dismissed=False)
         self.db.commit()
 
         logger.info(
-            f"Article {article.id} is in the story of article {root.id} "
-            f"({len(group)} articles)"
+            f"Article {article.id} brings back the story of article {newest.id} "
+            f"as an update ({len(group)} articles)"
         )
-        return root
 
-    async def process_article_for_duplicates(self, article: Article) -> Article | None:
+    def _seen_story_texts(
+        self, article: Article, matches: list[Article]
+    ) -> list[ArticleText]:
+        """What the reader already saw of the stories of the matches: the best
+        articles of the current part of each seen story. Empty when the reader
+        has seen none of them."""
+        group = [a for a in self._group(article, matches) if a is not article]
+        by_story: dict[int, list[Article]] = {}
+        for a in group:
+            by_story.setdefault(a.story_id, []).append(a)
+        preferences = source_preferences(self.db, article.user_id)
+        compared: list[Article] = []
+        for members in by_story.values():
+            if seen_articles(members):
+                compared.extend(current_part(members))
+        compared.sort(key=lambda a: lead_key(a, preferences), reverse=True)
+        return [ArticleText.of(a) for a in compared[:MAX_COMPARED_ARTICLES]]
+
+    async def process_article_for_duplicates(
+        self, article: Article, judge: UpdateJudge | None = None
+    ) -> Article | None:
         """
         Process an article to detect and mark duplicates.
 
         1. Generates the embedding (English subject line, or title + summary)
         2. Finds similar articles of the same reader
-        3. Joins the article and the stories of all matches into one story
+        3. Joins the article and the stories of all matches into one story,
+           as a repeat, or as an update when the reader has already seen the
+           story and ``judge`` says the article adds something substantially
+           new
 
         Args:
             article: Article to process
+            judge: Tells an update from a repeat (one AI call); without it,
+                every article joins its story as a repeat
 
         Returns:
-            The root of the story if this article is not its root, None otherwise
+            The root of the story if this article is not its root, None
+            otherwise (also when it brought its story back as an update)
         """
         if not self.embedding_model:
             logger.debug("Embeddings are turned off, skipping duplicate detection")
@@ -395,14 +520,42 @@ class DuplicateDetector:
                 return None
 
         # Find similar articles
-        similar_articles = self.find_similar_articles(article)
+        similar_articles = self.find_similar_articles(
+            article, days_back=STORY_WINDOW_DAYS
+        )
 
         if not similar_articles:
             logger.debug(f"No duplicates found for article {article.id}")
             return None
 
-        root = self.join_story(article, [a for a, _ in similar_articles])
+        matches = [a for a, _ in similar_articles]
+        if judge is not None and await self._is_update(article, matches, judge):
+            self.start_update(article, matches)
+            return None
+
+        root = self.join_story(article, matches)
         return root if root.id != article.id else None
+
+    async def _is_update(
+        self, article: Article, matches: list[Article], judge: UpdateJudge
+    ) -> bool:
+        """Whether the article brings a story the reader has seen back as an
+        update. Only a story the reader has seen costs an AI call; whatever
+        goes wrong counts as a repeat."""
+        try:
+            earlier = self._seen_story_texts(article, matches)
+            if not earlier:
+                return False
+            new = ArticleText.of(article)
+            # No database connection is held while waiting for the AI
+            self.db.commit()
+            return await judge(new, earlier) is True
+        except Exception as e:
+            self.db.rollback()
+            logger.error(
+                f"Could not tell whether article {article.id} is an update: {e!r}"
+            )
+            return False
 
     def _select_best_original(
         self, article: Article, similar_articles: list[tuple[Article, float]]

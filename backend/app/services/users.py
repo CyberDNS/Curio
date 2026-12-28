@@ -141,6 +141,11 @@ def delete_user(db: Session, user_id: int) -> dict:
         .where(Article.duplicate_of_id.in_(own_articles))
         .values(duplicate_of_id=None)
     )
+    db.execute(
+        update(Article)
+        .where(Article.update_of_id.in_(own_articles))
+        .values(update_of_id=None)
+    )
     db.execute(delete(ArticleOpen).where(ArticleOpen.user_id == user_id))
     db.execute(delete(Article).where(Article.user_id == user_id))
     for model in (Newspaper, UserSettings, SourcePreferenceReset, Feed, Category):

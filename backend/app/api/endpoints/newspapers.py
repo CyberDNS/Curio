@@ -209,10 +209,26 @@ async def get_newspaper_articles(
         story = stories[article.story_id]
         story.lead = article  # as chosen when the edition was put together
         data = ArticleSchema.model_validate(article)
-        data.story_sources = [StorySource.model_validate(a) for a in story.others]
+        earlier = story.earlier_ids
+        data.story_sources = [
+            StorySource.model_validate(a).model_copy(
+                update={"earlier": a.id in earlier}
+            )
+            for a in story.others
+        ]
         data.source_count = story.source_count
-        # Opening or dismissing counts for the whole story
-        data.is_dismissed = any(a.is_dismissed for a in story.members)
+        # Opening or dismissing counts for the whole story, since an update
+        # only for the update and what joined it (an edition put together
+        # before the update still shows the earlier article as it was)
+        current = story.current
+        counted = current if article in current else story.members
+        data.is_dismissed = any(a.is_dismissed for a in counted)
+        # A story that came back as an update links to what the reader saw
+        seen = story.seen_before_update
+        if seen is not None and article.id not in earlier:
+            data.update_of = StorySource.model_validate(seen).model_copy(
+                update={"earlier": True}
+            )
         if article.id in widening:
             data.widens_view = True
             data.widens_view_section = section_names.get(article.category_id)

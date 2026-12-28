@@ -322,7 +322,7 @@ class TestFailuresStayIsolated:
         add_articles(bob, 3)
         processor = LLMProcessor(db_session)
 
-        async def duplicate_check(article):
+        async def duplicate_check(article, judge=None):
             if article.title == "alice article 1":
                 raise RuntimeError("duplicate check failed")
 
