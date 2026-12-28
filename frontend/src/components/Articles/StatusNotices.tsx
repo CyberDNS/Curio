@@ -6,6 +6,7 @@ import { getStatus } from "../../services/api";
 import { useAuth } from "../../contexts/AuthContext";
 import type { AIErrorKind, AppStatus } from "../../types";
 import { durationSince } from "../../utils/serverTime";
+import { localTimeAhead } from "../../utils/aiUsage";
 
 /** Why articles may be missing; refreshed every minute. */
 export function useAppStatus() {
@@ -154,7 +155,14 @@ export function ReaderHints({ status }: { status: AppStatus }) {
             : `${n} articles are waiting to be rated`
         }
       >
-        <p>They appear in the newspaper once the AI has rated them.</p>
+        {status.ai_usage?.limit_reached ? (
+          <p>
+            They wait because your daily AI limit is reached. Rating continues{" "}
+            {localTimeAhead(status.ai_usage.resets_at)}.
+          </p>
+        ) : (
+          <p>They appear in the newspaper once the AI has rated them.</p>
+        )}
       </Notice>
     );
   }

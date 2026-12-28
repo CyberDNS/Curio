@@ -1,3 +1,4 @@
+from .ai_usage import AIUsage
 from .article import Article
 from .article_open import ArticleOpen
 from .category import Category
@@ -11,6 +12,7 @@ from .system_status import SystemStatus
 from .user import User
 
 __all__ = [
+    "AIUsage",
     "Feed",
     "Article",
     "ArticleOpen",

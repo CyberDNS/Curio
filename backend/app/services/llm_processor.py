@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from itertools import zip_longest
 
+import openai
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -15,7 +16,7 @@ from app.models.article import Article
 from app.models.category import Category
 from app.models.settings import UserSettings
 from app.models.user import User, UserState
-from app.services import system_status
+from app.services import ai_usage, system_status
 from app.services.downvote_handler import DownvoteHandler
 from app.services.duplicate_detector import DuplicateDetector
 from app.services.llm_client import create_chat_client
@@ -118,6 +119,8 @@ class UserContext:
     user_id: int
     selection_prompt: str
     categories: list[Category]
+    # Articles per day the AI rates for this user; None for no limit
+    daily_limit: int | None = None
 
     @property
     def category_ids(self) -> set[int]:
@@ -129,6 +132,8 @@ class Outcome(Enum):
     SKIPPED = "skipped"
     FAILED = "failed"
     AI_FAILED = "ai_failed"
+    # The owner's daily limit is reached: the article waits for the next day
+    LIMITED = "limited"
 
 
 @dataclass
@@ -156,6 +161,8 @@ class LLMProcessor:
         # Use shared instances to coordinate across parallel requests
         self.rate_limiter = _get_shared_rate_limiter()
         self.semaphore = _get_shared_semaphore()
+        # Users whose daily limit stopped the last run
+        self.limited_users: set[int] = set()
 
     async def process_articles(
         self, article_ids: list[int] | None = None, user_id: int | None = None
@@ -165,10 +172,13 @@ class LLMProcessor:
 
         Each article is rated with the interests and categories of its owner.
         Users take turns, so one user's backlog does not hold up the others.
+        A user whose daily limit is reached drops out; their articles stay
+        unrated until the next day (see ``limited_users``).
 
         Returns:
             Number of articles rated successfully
         """
+        self.limited_users = set()
         ids_by_user = self._waiting_article_ids(article_ids, user_id)
         if not ids_by_user:
             logger.info("No articles to process")
@@ -201,11 +211,15 @@ class LLMProcessor:
 
         async def worker() -> None:
             for owner_id, article_id in pending:
-                outcomes.append(
-                    await self._process_single_article(
-                        article_id, contexts[owner_id], calls
-                    )
+                if owner_id in self.limited_users:
+                    outcomes.append(Outcome.LIMITED)
+                    continue
+                outcome = await self._process_single_article(
+                    article_id, contexts[owner_id], calls
                 )
+                if outcome is Outcome.LIMITED:
+                    self.limited_users.add(owner_id)
+                outcomes.append(outcome)
 
         workers = max(1, min(settings.LLM_MAX_CONCURRENT, len(queue)))
         await asyncio.gather(*(worker() for _ in range(workers)))
@@ -215,9 +229,15 @@ class LLMProcessor:
         self.db.expire_all()
 
         processed = outcomes.count(Outcome.RATED)
-        failed = len(outcomes) - processed - outcomes.count(Outcome.SKIPPED)
+        limited = outcomes.count(Outcome.LIMITED)
+        failed = len(outcomes) - processed - outcomes.count(Outcome.SKIPPED) - limited
         if failed:
             logger.warning(f"Failed to process {failed} articles")
+        if limited:
+            logger.info(
+                f"{limited} articles of {len(self.limited_users)} user(s) wait "
+                "for the next day: daily AI limit reached"
+            )
 
         # The provider counts as failing only when a whole run gets no answer
         try:
@@ -282,6 +302,7 @@ class LLMProcessor:
                 .filter(Category.is_deleted.is_(False), Category.user_id == user_id)
                 .all()
             )
+            daily_limit = ai_usage.daily_limit(session, user_id)
             # Detached after the session closes; their loaded fields stay readable.
 
         if selection_prompt_setting and selection_prompt_setting.value:
@@ -292,7 +313,7 @@ class LLMProcessor:
             )
             selection_prompt = DEFAULT_SELECTION_PROMPT
 
-        return UserContext(user_id, selection_prompt, categories)
+        return UserContext(user_id, selection_prompt, categories, daily_limit)
 
     async def _process_single_article(
         self, article_id: int, context: UserContext, calls: AICalls | None = None
@@ -306,6 +327,9 @@ class LLMProcessor:
 
         Every AI call is counted in `calls`: an answer, or the error of a failed
         call (AI_FAILED). A later step failing (saving) returns FAILED.
+
+        The article is counted for its owner's day before the AI call; when the
+        owner's daily limit leaves no room, nothing is called (LIMITED).
         """
         if calls is None:
             calls = AICalls()
@@ -325,6 +349,16 @@ class LLMProcessor:
                 return Outcome.FAILED
 
             try:
+                counted_on = ai_usage.reserve_article(
+                    self._bind, context.user_id, context.daily_limit
+                )
+            except Exception as e:
+                logger.error(f"Could not count article {article_id}: {e!r}")
+                return Outcome.FAILED
+            if counted_on is None:
+                return Outcome.LIMITED
+
+            try:
                 result = await self._analyze_article_comprehensive(
                     article, context.selection_prompt, context.categories
                 )
@@ -332,6 +366,9 @@ class LLMProcessor:
                 # The article stays unrated, so the next run tries it again.
                 logger.error(f"Error processing article {article_id}: {e!r}")
                 calls.errors.append(e)
+                if isinstance(e, openai.APIConnectionError):
+                    # The provider was never reached: not counted
+                    ai_usage.release_article(self._bind, context.user_id, counted_on)
                 return Outcome.AI_FAILED
             calls.answers += 1
 
@@ -380,8 +417,10 @@ class LLMProcessor:
         if calls is None:
             calls = AICalls()
 
+        owner_id = article.user_id
+
         async def judge(new: ArticleText, earlier: list[ArticleText]) -> bool:
-            return await self._tells_update(new, earlier, calls)
+            return await self._tells_update(new, earlier, calls, owner_id)
 
         try:
             detector = self.duplicate_detector.with_session(session)
@@ -395,7 +434,11 @@ class LLMProcessor:
             logger.error(f"Duplicate check failed for article {article_id}: {e!r}")
 
     async def _tells_update(
-        self, new: ArticleText, earlier: list[ArticleText], calls: AICalls
+        self,
+        new: ArticleText,
+        earlier: list[ArticleText],
+        calls: AICalls,
+        user_id: int | None = None,
     ) -> bool:
         """One short AI call: does the new article add something substantially
         new to what the reader saw of its story? Counted in ``calls`` like the
@@ -419,6 +462,7 @@ class LLMProcessor:
                     self.rate_limiter.report_actual_usage(
                         response.usage.total_tokens, estimated_tokens
                     )
+            ai_usage.record_tokens(self._bind, user_id, response.usage)
         except Exception as e:
             logger.error(f"Update check failed ({settings.LLM_MODEL}): {e!r}")
             calls.errors.append(e)
@@ -427,6 +471,10 @@ class LLMProcessor:
         update = is_update(response.choices[0].message.content)
         logger.info(f"'{new.title[:50]}' is {'an update' if update else 'a repeat'}")
         return update
+
+    @property
+    def _bind(self):
+        return self.db.get_bind()
 
     def _apply_downvote_penalty(self, session: Session, article: Article) -> None:
         article_id = article.id
@@ -628,6 +676,7 @@ Analyze and provide comprehensive JSON output."""
                     self.rate_limiter.report_actual_usage(
                         actual_tokens, estimated_tokens
                     )
+            ai_usage.record_tokens(self._bind, article.user_id, response.usage)
 
             result = parse_json_object(response.choices[0].message.content)
 

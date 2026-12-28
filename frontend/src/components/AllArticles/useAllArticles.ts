@@ -10,6 +10,7 @@ import {
   downvoteArticle,
   runFullUpdate,
 } from "../../services/api";
+import { limitReachedText } from "../../utils/aiUsage";
 import type { Article } from "../../types";
 import {
   PAGE_SIZE,
@@ -100,7 +101,10 @@ export function useAllArticles() {
 
   const reprocessMutation = useMutation({
     mutationFn: (id: number) => reprocessArticle(id),
-    onSuccess: (_, articleId) => {
+    onSuccess: (result, articleId) => {
+      if (result.limit_reached && result.resets_at) {
+        alert(limitReachedText(result.resets_at));
+      }
       queryClient.invalidateQueries({ queryKey: ["articles"] });
       setProcessingArticleIds((prev) => withoutId(prev, articleId));
     },
@@ -111,14 +115,16 @@ export function useAllArticles() {
 
   const fullUpdateMutation = useMutation({
     mutationFn: runFullUpdate,
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
       queryClient.invalidateQueries({ queryKey: ["newspaper"] });
       queryClient.invalidateQueries({ queryKey: ["newspapers"] });
 
       alert(
         "Full update started in the background.\n\n" +
-          "This may take a few minutes. Refresh the page to see new articles."
+          (result.limit_reached && result.resets_at
+            ? limitReachedText(result.resets_at)
+            : "This may take a few minutes. Refresh the page to see new articles.")
       );
     },
     onError: (error) => {

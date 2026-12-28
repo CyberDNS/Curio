@@ -16,6 +16,13 @@ const admin: AdminUser = {
   is_me: true,
   created_at: "2026-01-01T10:00:00",
   last_login: new Date().toISOString(),
+  ai_usage: {
+    articles_today: 0,
+    tokens_today: 0,
+    articles_30_days: 0,
+    tokens_30_days: 0,
+  },
+  ai_limit: { mode: "default", value: null, effective: null },
 };
 const reader: AdminUser = {
   ...admin,
@@ -25,6 +32,12 @@ const reader: AdminUser = {
   is_admin: false,
   is_me: false,
   last_login: null,
+  ai_usage: {
+    articles_today: 12,
+    tokens_today: 34500,
+    articles_30_days: 210,
+    tokens_30_days: 1_200_000,
+  },
 };
 const newcomer: AdminUser = {
   ...reader,
@@ -42,6 +55,7 @@ beforeEach(() => {
   users = [admin, reader, newcomer];
   vi.mocked(api.getAdminUsers).mockImplementation(async () => users);
   vi.mocked(api.getSignupMode).mockResolvedValue("open");
+  vi.mocked(api.getDefaultAILimit).mockResolvedValue(null);
   confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
@@ -56,7 +70,7 @@ describe("Users tab", () => {
     const me = await card("Admin");
     expect(me.getByText("Administrator")).toBeInTheDocument();
     expect(me.getByText("(you)")).toBeInTheDocument();
-    expect(me.queryByRole("button")).toBeNull();
+    expect(me.queryByRole("button", { name: /Delete|Deactivate/ })).toBeNull();
     expect((await card("Reader")).getByText("Never")).toBeInTheDocument();
     expect((await card("Newcomer")).getByText("Waiting for approval")).toBeInTheDocument();
   });
@@ -105,6 +119,68 @@ describe("Users tab", () => {
     await user.click(await screen.findByRole("radio", { name: /Only users I approve/ }));
     expect(vi.mocked(api.setSignupMode).mock.calls[0][0]).toBe("approval");
     expect(screen.getByRole("radio", { name: /Only users I approve/ })).toBeChecked();
+  });
+
+  it("shows each user's AI use and limit", async () => {
+    renderPage(<UserSettings />);
+    const r = await card("Reader");
+    expect(r.getByText("12 articles · 34.5K tokens")).toBeInTheDocument();
+    expect(r.getByText("210 articles · 1.2M tokens")).toBeInTheDocument();
+    expect(r.getByText("Default (no limit)")).toBeInTheDocument();
+  });
+
+  it("sets the default daily AI limit", async () => {
+    vi.mocked(api.setDefaultAILimit).mockImplementation(async (limit) => limit);
+    const { user } = renderPage(<UserSettings />);
+
+    const field = await screen.findByRole("spinbutton", {
+      name: "Articles per user and day",
+    });
+    await user.type(field, "2");
+    await user.click(screen.getByRole("button", { name: "Save limit" }));
+
+    expect(vi.mocked(api.setDefaultAILimit).mock.calls[0][0]).toBe(2);
+    expect(
+      await screen.findByText("Saved: at most 2 articles per user and day.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: /At most/ })
+    ).toBeChecked();
+
+    await user.click(screen.getByRole("radio", { name: "No limit" }));
+    await user.click(screen.getByRole("button", { name: "Save limit" }));
+    expect(vi.mocked(api.setDefaultAILimit).mock.calls[1][0]).toBeNull();
+  });
+
+  it("gives a single user their own limit", async () => {
+    vi.mocked(api.setUserAILimit).mockImplementation(async (id, limit) => {
+      users = users.map((u) =>
+        u.id === id
+          ? { ...u, ai_limit: { ...limit, effective: limit.value } }
+          : u
+      );
+      return users.find((u) => u.id === id)!;
+    });
+    const { user } = renderPage(<UserSettings />);
+
+    await user.click(
+      (await card("Reader")).getByRole("button", {
+        name: "Change the daily AI limit of Reader",
+      })
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Daily AI limit of Reader" }),
+      "own"
+    );
+    await user.type(screen.getByRole("spinbutton", { name: "Articles per day" }), "5");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(vi.mocked(api.setUserAILimit).mock.calls[0]).toEqual([
+      2,
+      { mode: "own", value: 5 },
+    ]);
+    expect(await (await card("Reader")).findByText("5 articles a day")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("shows what an instance action did", async () => {
