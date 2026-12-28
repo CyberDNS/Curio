@@ -11,6 +11,7 @@ import {
   ArticleScore,
   ArticleActions,
   StorySources,
+  WideningMark,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
 import { useRecordShown } from "../../hooks/useRecordShown";
@@ -92,6 +93,9 @@ export default function ArticleCard({
       {/* Content */}
       <div className={`${styles.contentPadding} flex-1 flex flex-col`}>
         <div className={`flex-1 flex flex-col ${dimmed}`}>
+        {/* Why a loosely related story is on Today */}
+        <WideningMark article={article} className="mb-1" />
+
         {/* Title */}
         <ArticleTitle
           article={article}

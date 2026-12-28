@@ -110,6 +110,10 @@ export interface Article {
   opened_at?: string | null;
   is_dismissed: boolean; // taken off the front page by the reader, no vote
   is_shown: boolean; // was on screen; moves down on the next front page
+  /** Today only: a loosely related story (score band 0.4-0.6) */
+  widens_view?: boolean;
+  /** The section of such a story, if it has one */
+  widens_view_section?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -158,6 +162,8 @@ export interface SettingsCreate {
 export interface NewspaperStructure {
   today: number[];
   categories: Record<string, number[]>;
+  /** The loosely related stories of "today" */
+  widening?: number[];
 }
 
 export interface Newspaper {

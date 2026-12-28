@@ -102,6 +102,10 @@ class Article(ArticleBase):
     story_sources: list[StorySource] = []
     # How many distinct sources cover the story (only on the newspaper)
     source_count: int = 1
+    # On Today only: a loosely related story (score band 0.4-0.6), with the
+    # name of its section if it has one
+    widens_view: bool = False
+    widens_view_section: str | None = None
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = opened

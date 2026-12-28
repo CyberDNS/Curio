@@ -340,6 +340,35 @@ describe("User settings", () => {
     );
   });
 
+  it("adds a few loosely related stories by default", async () => {
+    await openSettings("Appearance");
+    expect(screen.getByLabelText("Loosely related stories on the front page")).toHaveValue("few");
+  });
+
+  it("switches loosely related stories off and puts the front page together again", async () => {
+    vi.mocked(api.regenerateTodayNewspaper).mockResolvedValue({} as never);
+    const { user } = await openSettings("Appearance");
+
+    await user.selectOptions(screen.getByLabelText("Loosely related stories on the front page"), "Off");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() =>
+      expect(api.createOrUpdateSetting).toHaveBeenCalledWith({ key: "widen_view", value: "off" })
+    );
+    await waitFor(() => expect(api.regenerateTodayNewspaper).toHaveBeenCalled());
+    expect(alertSpy).toHaveBeenCalledWith("Settings saved successfully!");
+  });
+
+  it("keeps the front page as it is when the share did not change", async () => {
+    const { user } = await openSettings("Appearance");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() =>
+      expect(api.createOrUpdateSetting).toHaveBeenCalledWith({ key: "widen_view", value: "few" })
+    );
+    expect(api.regenerateTodayNewspaper).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["AI Settings", "Save Preferences"],
     ["Appearance", "Save Settings"],

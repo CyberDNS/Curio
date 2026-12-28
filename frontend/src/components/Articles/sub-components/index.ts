@@ -6,3 +6,4 @@ export { default as ArticleScore } from "./ArticleScore";
 export { default as ArticleActions } from "./ArticleActions";
 export { default as StorySources } from "./StorySources";
 export { default as PaywallMark } from "./PaywallMark";
+export { default as WideningMark } from "./WideningMark";
