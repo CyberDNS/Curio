@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.validation import validate_positive_int
@@ -30,8 +30,21 @@ class LearnedSource(BaseModel):
     level: int
 
 
+class OpenedSubject(BaseModel):
+    open_ids: list[int]
+    opens: int
+    last_opened_at: datetime
+    example_titles: list[str]
+    sources: list[str]
+
+
+class RemoveOpened(BaseModel):
+    open_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
 class Learned(BaseModel):
     subjects: list[LearnedSubject]
+    opened: list[OpenedSubject]
     sources: list[LearnedSource]
 
 
@@ -40,13 +53,17 @@ def get_learned(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """The subjects held back by the reader's down-votes and their non-neutral sources."""
+    """What the reader's down-votes hold back, the subjects they open more of, and their non-neutral sources."""
     subjects = learned.learned_subjects(db, current_user.id)
     for subject in subjects:
         if subject["downvoted_at"] is not None:
             subject["downvoted_at"] = as_utc(subject["downvoted_at"])
+    opened = learned.opened_subjects(db, current_user.id)
+    for subject in opened:
+        subject["last_opened_at"] = as_utc(subject["last_opened_at"])
     return {
         "subjects": subjects,
+        "opened": opened,
         "sources": learned.learned_sources(db, current_user.id),
     }
 
@@ -62,6 +79,18 @@ def remove_subject(
     if not learned.remove_learned_subject(db, current_user.id, article_id):
         raise HTTPException(status_code=404, detail="Learned subject not found")
     return {"message": "Learned subject removed"}
+
+
+@router.post("/opened/remove")
+def remove_opened(
+    body: RemoveOpened,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Forget the opens of one subject; articles they raised are scored again."""
+    if not learned.remove_opened_subject(db, current_user.id, body.open_ids):
+        raise HTTPException(status_code=404, detail="Opened subject not found")
+    return {"message": "Opened subject removed"}
 
 
 @router.delete("/sources/{feed_id}")

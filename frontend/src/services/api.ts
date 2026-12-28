@@ -563,6 +563,11 @@ export const removeLearnedSubject = async (articleId: number): Promise<void> => 
   await api.delete(`/learned/subjects/${articleId}`);
 };
 
+/** Forget the opens of one subject the reader reads more of */
+export const removeOpenedSubject = async (openIds: number[]): Promise<void> => {
+  await api.post("/learned/opened/remove", { open_ids: openIds });
+};
+
 /** Make a source neutral again */
 export const resetLearnedSource = async (feedId: number): Promise<void> => {
   await api.delete(`/learned/sources/${feedId}`);
