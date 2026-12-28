@@ -15,6 +15,14 @@ vi.mock("../../services/api", () => ({
   updateFeed: vi.fn(),
   deleteFeed: vi.fn(),
   fetchFeeds: vi.fn(),
+  getTopicOptions: vi.fn().mockResolvedValue({
+    service: { name: "GDELT", url: "https://www.gdeltproject.org/" },
+    languages: [],
+    regions: [],
+    default_language: null,
+    daily_articles: 20,
+  }),
+  previewTopic: vi.fn(),
 }));
 
 describe("FeedSettings", () => {

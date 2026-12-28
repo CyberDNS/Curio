@@ -1,17 +1,23 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search, Rss, Newspaper, Check } from "lucide-react";
+import { Loader2, Search, Rss, Newspaper, Check, Hash } from "lucide-react";
 import { discoverSources, createFeed } from "../../services/api";
 import type { DiscoverResult, SourceOffer } from "../../types";
 import { timeAgo } from "../../utils/serverTime";
+import TopicForm from "./TopicForm";
+
+const KINDS = {
+  rss: { icon: Rss, label: "Feed" },
+  news_sitemap: { icon: Newspaper, label: "News sitemap" },
+  topic: { icon: Hash, label: "Topic" },
+};
 
 export function SourceKind({ kind }: { kind?: string }) {
-  const sitemap = kind === "news_sitemap";
-  const Icon = sitemap ? Newspaper : Rss;
+  const { icon: Icon, label } = KINDS[kind as keyof typeof KINDS] ?? KINDS.rss;
   return (
     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs border border-newspaper-300 text-newspaper-700 bg-newspaper-50">
       <Icon className="w-3 h-3" />
-      {sitemap ? "News sitemap" : "Feed"}
+      {label}
     </span>
   );
 }
@@ -73,7 +79,47 @@ function OfferItem({
   );
 }
 
+type Mode = "site" | "topic";
+
 export default function AddSourceForm({ onClose }: { onClose: () => void }) {
+  const [mode, setMode] = useState<Mode>("site");
+  const tab = (value: Mode, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={mode === value}
+      onClick={() => setMode(value)}
+      className={`px-4 py-2 text-sm border-b-2 transition-colors ${
+        mode === value
+          ? "border-newspaper-900 font-semibold"
+          : "border-transparent text-newspaper-600 hover:text-newspaper-900"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="border border-newspaper-300 p-4 bg-newspaper-50">
+      <h3 className="font-semibold mb-2">Add a Source</h3>
+      <div role="tablist" className="flex gap-2 mb-4 border-b border-newspaper-300">
+        {tab("site", "Site or feed")}
+        {tab("topic", "Topic")}
+      </div>
+      {mode === "site" ? (
+        <SiteSourceForm onClose={onClose} />
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-newspaper-600">
+            Follow a subject across news sites, without a feed of its own.
+          </p>
+          <TopicForm onClose={onClose} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SiteSourceForm({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [address, setAddress] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
@@ -129,8 +175,7 @@ export default function AddSourceForm({ onClose }: { onClose: () => void }) {
     result?.offers.filter((o) => !o.already_added && selected.has(o.url)) ?? [];
 
   return (
-    <div className="border border-newspaper-300 p-4 bg-newspaper-50">
-      <h3 className="font-semibold mb-4">Add a Source</h3>
+    <div>
       <form onSubmit={handleSearch} className="space-y-4">
         <div>
           <label

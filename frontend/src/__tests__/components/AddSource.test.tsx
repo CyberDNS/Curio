@@ -39,7 +39,7 @@ beforeEach(() => {
 
 async function searchFor(address: string) {
   const view = renderPage(<FeedSettings />);
-  await view.user.click(await screen.findByRole("button", { name: "Add Feed" }));
+  await view.user.click(await screen.findByRole("button", { name: "Add Source" }));
   await view.user.type(screen.getByLabelText("Site or feed address *"), address);
   await view.user.click(screen.getByRole("button", { name: "Find sources" }));
   return view;

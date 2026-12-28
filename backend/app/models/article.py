@@ -43,6 +43,9 @@ class Article(Base):
     content = Column(Text)
     author = Column(String)
     published_date = Column(DateTime, index=True)
+    # The publisher's name, for an article a topic found on another site
+    # (its feed is the topic, not the publisher)
+    publisher = Column(String, nullable=True)
 
     # LLM enhanced data
     llm_title = Column(String)  # LLM-generated improved title
@@ -152,6 +155,8 @@ class Article(Base):
     @property
     def feed_source_title(self):
         """The name of the article's source: its feed's source title, else its title."""
+        if self.publisher:
+            return self.publisher
         if self.feed:
             return self.feed.source_title or self.feed.title
         elif self.feed_id is None:
@@ -160,7 +165,9 @@ class Article(Base):
 
     @property
     def source_name(self) -> str | None:
-        """The name of the article's source: its source title, else the feed's."""
+        """The name of the article's source: its publisher, else the feed's name."""
+        if self.publisher:
+            return self.publisher
         if self.feed:
             return self.feed.source_title or self.feed.title
         return None

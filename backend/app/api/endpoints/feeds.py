@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models.feed import NEWSLETTER, Feed
+from app.models.feed import NEWSLETTER, TOPIC, Feed
 from app.models.source_preference_reset import SourcePreferenceReset
 from app.models.user import User
 from app.schemas.feed import (
@@ -15,10 +15,13 @@ from app.schemas.feed import (
     DiscoverResponse,
     FeedCreate,
     FeedUpdate,
+    TopicOptions,
+    TopicPreviewResponse,
+    TopicRequest,
     WorthSubscribing,
 )
 from app.schemas.feed import Feed as FeedSchema
-from app.services import feed_repair, source_discovery, subscriptions
+from app.services import feed_repair, source_discovery, subscriptions, topic_search
 from app.services.duplicate_detector import repick_leads_for_user
 from app.services.safe_fetch import (
     BlockedAddressError,
@@ -27,6 +30,7 @@ from app.services.safe_fetch import (
     internal_address_refusal,
     parse_url,
 )
+from app.services.stories import story_language
 
 router = APIRouter()
 
@@ -46,6 +50,21 @@ async def refuse_internal_address(url: str) -> None:
 
 # A search makes many requests to another site: keep searches rare
 limiter = Limiter(key_func=get_remote_address)
+
+
+def _topic(words, language, region, site) -> topic_search.Topic:
+    try:
+        return topic_search.make_topic(words, language, region, site)
+    except topic_search.InvalidTopicError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _apply_topic(feed: Feed, topic: topic_search.Topic) -> None:
+    feed.url = topic.key
+    feed.topic_words = topic.words
+    feed.topic_language = topic.language
+    feed.topic_region = topic.region
+    feed.topic_site = topic.site
 
 
 def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
@@ -117,18 +136,37 @@ async def create_feed(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new RSS feed for the current user."""
+    """Create a new feed, news sitemap or topic for the current user."""
+    topic = None
+    if feed.source_type == TOPIC:
+        topic = _topic(
+            feed.topic_words, feed.topic_language, feed.topic_region, feed.topic_site
+        )
+        if topic_search.search_service() is None:
+            raise HTTPException(
+                status_code=400, detail="Topics are switched off on this server"
+            )
+        url = topic.key
+    else:
+        if not feed.url:
+            raise HTTPException(status_code=400, detail="Enter the feed's address")
+        url = feed.url
     # Check if feed already exists for this user
     existing = (
-        db.query(Feed)
-        .filter(Feed.url == feed.url, Feed.user_id == current_user.id)
-        .first()
+        db.query(Feed).filter(Feed.url == url, Feed.user_id == current_user.id).first()
     )
     if existing:
         raise HTTPException(status_code=400, detail="Feed already exists")
-    await refuse_internal_address(feed.url)
 
-    db_feed = Feed(**feed.model_dump(), user_id=current_user.id)
+    values = feed.model_dump(
+        exclude={"topic_words", "topic_language", "topic_region", "topic_site"}
+    )
+    db_feed = Feed(**values, user_id=current_user.id)
+    if topic is not None:
+        _apply_topic(db_feed, topic)
+        db_feed.title = db_feed.title or topic.words
+    else:
+        await refuse_internal_address(feed.url)
     db.add(db_feed)
     db.commit()
     db.refresh(db_feed)
@@ -143,6 +181,88 @@ def get_worth_subscribing(
     """The paid source the reader ran into most often lately, or null."""
     hint = subscriptions.worth_subscribing(db, current_user.id)
     return asdict(hint) if hint else None
+
+
+@router.get("/topic-options", response_model=TopicOptions)
+def get_topic_options(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The search service that receives a topic's words, and the choices."""
+    from app.core.config import settings
+
+    service = topic_search.search_service()
+    language = story_language(db, current_user.id)
+    return TopicOptions(
+        service={"name": service.name, "url": service.url} if service else None,
+        languages=[
+            {"code": code, "name": name}
+            for code, (name, _) in topic_search.LANGUAGES.items()
+        ],
+        regions=[
+            {"code": code, "name": name}
+            for code, (name, _) in sorted(
+                topic_search.REGIONS.items(), key=lambda item: item[1][0]
+            )
+        ],
+        default_language=language if language in topic_search.LANGUAGES else None,
+        daily_articles=settings.TOPIC_DAILY_ARTICLES,
+    )
+
+
+@router.post("/topic-preview", response_model=TopicPreviewResponse)
+@limiter.limit("10/minute")
+async def preview_topic(
+    request: Request,
+    body: TopicRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The latest headlines a topic would bring, with their publishers."""
+    topic = _topic(body.words, body.language, body.region, body.site)
+    already = (
+        db.query(Feed.id)
+        .filter(Feed.user_id == current_user.id, Feed.url == topic.key)
+        .first()
+        is not None
+    )
+    try:
+        items = await topic_search.search(topic)
+    except topic_search.TopicSearchError as e:
+        return TopicPreviewResponse(
+            status="failed",
+            message=f"The search did not work: {e}.",
+            articles=[],
+            already_added=already,
+        )
+    except Exception:
+        return TopicPreviewResponse(
+            status="failed",
+            message="The search did not work.",
+            articles=[],
+            already_added=already,
+        )
+    if not items:
+        return TopicPreviewResponse(
+            status="nothing_found",
+            message="Nothing found in the last day. You can still follow the topic.",
+            articles=[],
+            already_added=already,
+        )
+    return TopicPreviewResponse(
+        status="found",
+        message=f"{len(items)} articles in the last day.",
+        articles=[
+            {
+                "title": item.title,
+                "link": item.link,
+                "publisher": item.publisher,
+                "published_date": item.published_date,
+            }
+            for item in items[:8]
+        ],
+        already_added=already,
+    )
 
 
 @router.get("/{feed_id}", response_model=FeedSchema)
@@ -183,6 +303,45 @@ async def update_feed(
         # A newsletter is its sender's address: it cannot get another one
         update_data.pop("url", None)
         update_data.pop("fetch_interval", None)
+    topic_fields = {"topic_words", "topic_language", "topic_region", "topic_site"}
+    if feed.source_type == TOPIC:
+        # A topic's address is made from its fields
+        update_data.pop("url", None)
+        if topic_fields & update_data.keys():
+            fields = {
+                key: update_data.pop(key, getattr(feed, key)) for key in topic_fields
+            }
+            topic = _topic(
+                fields["topic_words"],
+                fields["topic_language"],
+                fields["topic_region"],
+                fields["topic_site"],
+            )
+            duplicate = (
+                db.query(Feed.id)
+                .filter(
+                    Feed.user_id == current_user.id,
+                    Feed.url == topic.key,
+                    Feed.id != feed.id,
+                )
+                .first()
+            )
+            if duplicate:
+                raise HTTPException(status_code=400, detail="Feed already exists")
+            old_words = feed.topic_words
+            if topic.key != feed.url:
+                _apply_topic(feed, topic)
+                # The new search has not run yet
+                feed.last_error = None
+                feed.last_error_at = None
+                feed.failing_since = None
+            # A title that was the old words follows them
+            if not feed.title or feed.title == old_words:
+                feed.title = topic.words
+            feed.topic_words = topic.words
+    else:
+        for key in topic_fields:
+            update_data.pop(key, None)
     if update_data.get("url") and update_data["url"] != feed.url:
         await refuse_internal_address(update_data["url"])
     subscription_changed = (
@@ -244,6 +403,8 @@ async def rediscover_feed(
 ):
     """Search the feed's site again for a new address (stored as a suggestion)."""
     feed = _user_feed(db, current_user, feed_id)
+    if feed.source_type == TOPIC:
+        raise HTTPException(status_code=400, detail="A topic has no site to search")
     await feed_repair.rediscover_feed(db, feed)
     db.refresh(feed)
     return feed

@@ -14,7 +14,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.clock import utcnow
-from app.models.feed import NEWSLETTER, Feed
+from app.models.feed import NEWSLETTER, TOPIC, Feed
 from app.services.source_discovery import (
     DiscoveryResult,
     SourceOffer,
@@ -96,7 +96,8 @@ async def repair_failing_feeds(db: Session) -> int:
         db.query(Feed)
         .filter(
             Feed.is_active.is_(True),
-            Feed.source_type != NEWSLETTER,
+            # Newsletters and topics have no site to search for a new address
+            Feed.source_type.notin_((NEWSLETTER, TOPIC)),
             Feed.failing_since.isnot(None),
             Feed.failing_since <= now - FAILING_FOR,
             or_(

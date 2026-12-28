@@ -170,12 +170,14 @@ class ArticlePages:
 
 
 @asynccontextmanager
-async def article_pages() -> AsyncIterator[ArticlePages]:
+async def article_pages(
+    max_requests: int = MAX_REQUESTS_PER_RUN,
+) -> AsyncIterator[ArticlePages]:
     """Page reads for one source of a run, with a client of their own."""
     async with polite_fetch.http_client() as client:
         fetcher = PoliteFetcher(
             client,
-            max_requests=MAX_REQUESTS_PER_RUN,
+            max_requests=max_requests,
             max_bytes=MAX_BYTES_PER_RUN,
             # Hosts the operator lists in ALLOWED_INTERNAL_HOSTS, nothing else
             allow_internal=True,

@@ -357,3 +357,29 @@ def fake_dns(monkeypatch):
 
     monkeypatch.setattr(safe_fetch, "resolve_host", resolve)
     return records
+
+
+@pytest.fixture(autouse=True)
+def no_real_topic_searches(monkeypatch):
+    """Topic searches never reach a real search service: every search answers
+    503 unless a test serves a fake one, and searches are not spaced out."""
+    import httpx
+
+    from app.services import topic_search
+
+    real_client = httpx.AsyncClient
+
+    def unavailable(request):
+        return httpx.Response(503, content=b"Unavailable")
+
+    monkeypatch.setattr(
+        topic_search,
+        "search_client",
+        lambda: real_client(transport=httpx.MockTransport(unavailable)),
+    )
+
+    async def no_wait(self):
+        return None
+
+    monkeypatch.setattr(topic_search._Pacing, "wait", no_wait)
+    monkeypatch.setattr(topic_search, "_services", {})

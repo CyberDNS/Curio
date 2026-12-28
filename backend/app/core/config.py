@@ -92,6 +92,15 @@ class Settings(BaseSettings):
     RSS_FETCH_INTERVAL: int = 60  # minutes
     FEED_FETCH_CONCURRENCY: int = 5  # Feeds fetched at the same time
 
+    # Topics: sources that are a news search. The service that receives the
+    # search words: "gdelt" (default, no key), "searxng" (needs SEARXNG_URL) or
+    # "off". Empty: SearXNG when SEARXNG_URL is set, else GDELT.
+    TOPIC_SEARCH_SERVICE: str = ""
+    # Address of a SearXNG instance with JSON output switched on
+    SEARXNG_URL: str = ""
+    # New articles each topic stores per day (UTC), before the AI rates them
+    TOPIC_DAILY_ARTICLES: int = 20
+
     # Hosts that may resolve to internal addresses when Curio fetches a feed or
     # news sitemap or searches a site (comma-separated host names, e.g. feeds
     # that run inside the operator's own network). All other internal

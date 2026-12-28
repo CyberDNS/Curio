@@ -15,6 +15,9 @@ import type {
   WorthSubscribing,
   AppStatus,
   DiscoverResult,
+  TopicOptions,
+  TopicPreview,
+  TopicRequest,
   AdminUser,
   AdminActionResult,
   SignupMode,
@@ -296,6 +299,20 @@ export const deleteFeed = async (id: number): Promise<void> => {
 /** Find the feeds and news sitemaps of a site (or check one address) */
 export const discoverSources = async (url: string): Promise<DiscoverResult> => {
   const { data } = await api.post("/feeds/discover", { url });
+  return data;
+};
+
+/** The search service for topics and the choices of the topic form */
+export const getTopicOptions = async (): Promise<TopicOptions> => {
+  const { data } = await api.get("/feeds/topic-options");
+  return data;
+};
+
+/** The latest headlines a topic would bring */
+export const previewTopic = async (
+  topic: TopicRequest
+): Promise<TopicPreview> => {
+  const { data } = await api.post("/feeds/topic-preview", topic);
   return data;
 };
 
