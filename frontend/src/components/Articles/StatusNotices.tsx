@@ -4,7 +4,7 @@ import { Clock, Rss, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import { getStatus } from "../../services/api";
 import { useAuth } from "../../contexts/AuthContext";
-import type { AIErrorKind, AppStatus } from "../../types";
+import type { AIErrorKind, AppStatus, MailboxErrorKind } from "../../types";
 import { durationSince } from "../../utils/serverTime";
 import { localTimeAhead } from "../../utils/aiUsage";
 
@@ -69,6 +69,15 @@ function Notice({
   );
 }
 
+const MAILBOX_PROBLEMS: Record<MailboxErrorKind, string> = {
+  login_refused: "The mail server refuses the user name or password.",
+  unreachable: "The mail server cannot be reached.",
+  folder_missing: "The mailbox folder was not found.",
+  encryption_failed:
+    "No encrypted connection to the mail server could be made (TLS failed or is not offered).",
+  other: "Reading the mailbox fails.",
+};
+
 /** Problems of the shared services: details for operators, a short note for others. */
 export function ServiceNotices({ status }: { status: AppStatus }) {
   const notices: ReactNode[] = [];
@@ -114,6 +123,29 @@ export function ServiceNotices({ status }: { status: AppStatus }) {
           <p>
             New images are not stored; articles link to the original images
             instead. Raise the storage limit or free space.
+          </p>
+        </Notice>
+      );
+    }
+    if (operator.mailbox?.failing) {
+      const kind = operator.mailbox.error_kind ?? "other";
+      notices.push(
+        <Notice
+          key="mailbox"
+          tone="operator"
+          label="Operator"
+          icon={<Wrench className="w-5 h-5" />}
+          title={
+            operator.mailbox.failing_since
+              ? `The newsletter mailbox has been failing for ${durationSince(operator.mailbox.failing_since)}`
+              : "The newsletter mailbox is failing"
+          }
+        >
+          <p>{MAILBOX_PROBLEMS[kind]}</p>
+          <p>
+            New newsletter emails stay in the mailbox until its settings in
+            this Curio installation are fixed. Curio retries automatically; the
+            log has the details.
           </p>
         </Notice>
       );
@@ -196,7 +228,9 @@ export function countNotices(status: AppStatus): number {
   const operator = status.operator;
   return (
     (operator
-      ? Number(operator.ai.failing) + Number(operator.storage.full)
+      ? Number(operator.ai.failing) +
+        Number(operator.storage.full) +
+        Number(!!operator.mailbox?.failing)
       : Number(status.ratings_delayed)) +
     Number(status.waiting_articles > 0) +
     Number(status.failing_feeds > 0)

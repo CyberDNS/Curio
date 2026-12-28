@@ -6,6 +6,8 @@ from app.schemas.types import UTCDateTime
 
 # "rss": an RSS or Atom feed; "news_sitemap": a site's news sitemap
 SourceType = Literal["rss", "news_sitemap"]
+# Every source a reader has: also newsletters, which only arrive by email
+AnySourceType = Literal["rss", "news_sitemap", "newsletter"]
 
 
 class FeedBase(BaseModel):
@@ -37,6 +39,7 @@ class FeedUpdate(BaseModel):
 
 class Feed(FeedBase):
     id: int
+    source_type: AnySourceType = "rss"
     source_title: str | None = None
     last_fetched: UTCDateTime | None = None
     last_error: str | None = None

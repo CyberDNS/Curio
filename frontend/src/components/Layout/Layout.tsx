@@ -2,6 +2,7 @@ import { ReactNode } from 'react'
 import Header from './Header'
 import Navigation from './Navigation'
 import AppVersion from './AppVersion'
+import ReadingDialog from '../Articles/ReadingDialog'
 
 interface LayoutProps {
   children: ReactNode
@@ -22,6 +23,7 @@ export default function Layout({ children }: LayoutProps) {
           <AppVersion className="mt-2" />
         </div>
       </footer>
+      <ReadingDialog />
     </div>
   )
 }

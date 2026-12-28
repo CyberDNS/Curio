@@ -110,6 +110,9 @@ class Article(Base):
     # The main text of the article's page, plain text, when the feed sent only
     # a teaser. Only for the AI's rating: never part of an API response.
     full_text = Column(Text, nullable=True)
+    # A newsletter issue that is one long text: its sanitised HTML, shown in
+    # Curio's reading view (no page at a source; the link is internal)
+    newsletter_html = Column(Text, nullable=True)
 
     # Newspaper tracking
     # Format: {"2025-01-15": "today", "2025-01-16": "technology"}
@@ -165,4 +168,10 @@ class Article(Base):
     @property
     def is_paywalled(self) -> bool:
         """Paywalled for this article's reader: not when they subscribe to the source."""
+        if self.feed and self.feed.is_newsletter:
+            return False  # A newsletter came to the reader: nothing to pay for
         return bool(self.paywalled) and not (self.feed and self.feed.is_subscribed)
+
+    @property
+    def has_reading_view(self) -> bool:
+        return self.newsletter_html is not None

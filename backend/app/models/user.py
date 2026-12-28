@@ -45,6 +45,9 @@ class User(Base):
     # How many articles per day the AI rates for this user: None uses the
     # instance's default, NO_DAILY_LIMIT means no limit (app.services.ai_usage)
     ai_daily_limit = Column(Integer, nullable=True)
+    # Secret part of the reader's personal newsletter address; random, made
+    # on first use, replaced when the reader renews the address
+    newsletter_token = Column(String, nullable=True, unique=True, index=True)
     created_at = Column(DateTime, default=utcnow, index=True)
     last_login = Column(DateTime)  # Last sign-in that got a session
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

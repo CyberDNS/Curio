@@ -16,9 +16,19 @@ class StorageStatus(BaseModel):
     full_since: UTCDateTime | None = None
 
 
+class MailboxStatus(BaseModel):
+    failing: bool
+    # login_refused, unreachable, folder_missing, encryption_failed or other
+    error_kind: str | None = None
+    failing_since: UTCDateTime | None = None
+    last_success_at: UTCDateTime | None = None
+
+
 class OperatorStatus(BaseModel):
     ai: AIStatus
     storage: StorageStatus
+    # Only when the server has a newsletter mailbox
+    mailbox: MailboxStatus | None = None
 
 
 class OwnAIUsage(BaseModel):
@@ -40,5 +50,7 @@ class Status(BaseModel):
     ratings_delayed: bool
     operator: OperatorStatus | None = None
     ai_usage: OwnAIUsage | None = None
+    # The server reads a newsletter mailbox: readers can receive newsletters
+    newsletters: bool = False
     # The version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012
     version: str

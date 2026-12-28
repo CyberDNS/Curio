@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import to_naive_utc, utcnow
 from app.models.article import Article
-from app.models.feed import Feed
+from app.models.feed import NEWSLETTER, Feed
 from app.models.user import User, UserState
 from app.services import system_status
 from app.services.article_page import (
@@ -375,7 +375,11 @@ class RSSFetcher:
         query = (
             self.db.query(Feed)
             .join(User, User.id == Feed.user_id)
-            .filter(Feed.is_active.is_(True), User.state == UserState.ACTIVE)
+            .filter(
+                Feed.is_active.is_(True),
+                User.state == UserState.ACTIVE,
+                Feed.source_type != NEWSLETTER,  # They come by email
+            )
         )
         if user_id is not None:
             query = query.filter(Feed.user_id == user_id)
@@ -398,7 +402,10 @@ class RSSFetcher:
         self._claimed_links = set()
 
         groups: dict[tuple[str, str], list[Feed]] = {}
-        for feed in feeds:
+        # Newsletters come by email; they are never fetched, nor grouped
+        newsletters = [feed for feed in feeds if feed.source_type == NEWSLETTER]
+        feeds_to_fetch = [feed for feed in feeds if feed.source_type != NEWSLETTER]
+        for feed in feeds_to_fetch:
             groups.setdefault((feed.url, feed.source_type or "rss"), []).append(feed)
         semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
 
@@ -420,7 +427,9 @@ class RSSFetcher:
                 return_exceptions=True,
             )
 
-        by_feed: dict[int, FeedFetchResult] = {}
+        by_feed: dict[int, FeedFetchResult] = {
+            id(feed): FeedFetchResult() for feed in newsletters
+        }
         for ((url, _), group), result in zip(groups.items(), results, strict=True):
             if isinstance(result, BaseException):
                 logger.error(f"Error fetching feed {url}: {result!r}")

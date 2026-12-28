@@ -18,6 +18,7 @@ import { useArticleActions } from "../../../hooks/useArticleActions";
 import { patchArticleInCaches } from "../../../hooks/articleCache";
 import type { Article } from "../../../types";
 import BookmarkButton from "../BookmarkButton";
+import { isReadingLink } from "../../../utils/readingView";
 import RelatedArticlesDialog from "../RelatedArticlesDialog";
 import { useState } from "react";
 
@@ -121,17 +122,14 @@ export default function ArticleActions({
     e.stopPropagation();
 
     const title = article.llm_title || article.title;
-    const url = article.link;
+    // A newsletter issue read in Curio has no address to pass on
+    const url = isReadingLink(article.link) ? undefined : article.link;
     const text = article.llm_summary || "";
 
     // Try native Web Share API first (works on mobile and some desktop browsers)
     if (navigator.share) {
       try {
-        await navigator.share({
-          title,
-          text,
-          url,
-        });
+        await navigator.share({ title, text, ...(url ? { url } : {}) });
         return;
       } catch (err) {
         // User cancelled or share failed - fall through to clipboard
@@ -143,7 +141,7 @@ export default function ArticleActions({
 
     // Fallback: Copy link to clipboard
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(url ?? `${title}\n${text}`);
       setShareStatus("copied");
       setTimeout(() => setShareStatus("idle"), 2000);
     } catch (err) {

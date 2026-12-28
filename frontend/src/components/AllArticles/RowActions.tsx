@@ -23,7 +23,7 @@ export default function RowActions({
   onRelated,
 }: RowActionsProps) {
   const isTable = variant === "table";
-  const { recordOpen } = useArticleActions();
+  const { handleLinkClick } = useArticleActions();
   const isDownvoted = article.user_vote === -1;
   const isProcessing = processingIds.has(article.id);
   const iconSize = isTable ? "w-4 h-4" : "w-3 h-3";
@@ -40,7 +40,7 @@ export default function RowActions({
         href={article.link}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => recordOpen(article.id)}
+        onClick={(e) => handleLinkClick(e, article)}
         className="inline-flex items-center gap-1 text-xs text-newspaper-700 hover:text-newspaper-900"
       >
         <ExternalLink className="w-3 h-3" />

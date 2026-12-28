@@ -304,6 +304,9 @@ The more you open and vote down, the better the front page fits you. **Settings 
 | `RSS_FETCH_INTERVAL`     | No       | `60`                     | Minutes between automatic feed updates                                           |
 | `FEED_FETCH_CONCURRENCY` | No       | `5`                      | Feeds fetched at the same time                                                   |
 | `ALLOWED_INTERNAL_HOSTS` | No       | -                        | Hosts on your own network that feeds may use, e.g. a self-hosted RSSHub          |
+| `NEWSLETTER_IMAP_HOST`, `NEWSLETTER_IMAP_PORT`, `NEWSLETTER_IMAP_USER`, `NEWSLETTER_IMAP_PASSWORD`, `NEWSLETTER_IMAP_FOLDER` | No | port `993`, folder `INBOX` | The mailbox newsletters arrive in, see [Newsletters](#newsletters) |
+| `NEWSLETTER_ADDRESS`     | No       | -                        | The readers' personal addresses, with `{token}`, e.g. `curio+{token}@example.org` |
+| `NEWSLETTER_CHECK_INTERVAL` | No    | `5`                      | Minutes between two checks of the newsletter mailbox                             |
 | `MAX_TOTAL_STORAGE`      | No       | `1073741824` (1 GB)      | Image folder limit in bytes; old images that saved articles don't need make room |
 | `MAX_IMAGE_SIZE`         | No       | `10485760` (10 MB)       | Largest image downloaded, in bytes                                               |
 
@@ -330,6 +333,40 @@ network.
 used to work for every user. After the update they show as failing, with an
 error naming `ALLOWED_INTERNAL_HOSTS`, until you add their host there, e.g.
 `ALLOWED_INTERNAL_HOSTS=rsshub.home.arpa`.
+
+### Newsletters
+
+Readers can receive newsletters in Curio. Each reader gets a personal, secret
+address under **Settings → Feeds**; they subscribe with it, read the
+confirmation email in Curio and approve the sender. Its issues are then rated
+and shown like any other article. Curio reads one mailbox for the whole
+instance over IMAP, every few minutes; without these settings the feature is
+hidden.
+
+> ⚠️ **Use a dedicated mailbox.** Curio deletes every email addressed to a
+> personal address from the mailbox once it has stored it. Emails to other
+> addresses are left alone, but don't point Curio at your own inbox.
+
+Pick the address form your mail provider supports:
+
+- **Plus addressing** (one mailbox, `name+anything@domain` arrives in it):
+  `NEWSLETTER_ADDRESS=curio+{token}@example.org`
+- **Catch-all domain** (every address of a domain arrives in the mailbox):
+  `NEWSLETTER_ADDRESS={token}@news.example.org`
+
+```
+NEWSLETTER_IMAP_HOST=imap.example.org
+NEWSLETTER_IMAP_PORT=993            # 993: TLS; 143: STARTTLS (required)
+NEWSLETTER_IMAP_USER=curio@example.org
+NEWSLETTER_IMAP_PASSWORD=change-me
+NEWSLETTER_IMAP_FOLDER=INBOX
+NEWSLETTER_ADDRESS=curio+{token}@example.org
+```
+
+Curio only connects with encryption. Emails from senders a reader has not
+approved wait for 14 days. When the mailbox cannot be read (password refused,
+server unreachable, folder missing, encryption failed), administrators see a
+notice in Curio until the next successful check.
 
 ### Using Another LLM Provider
 

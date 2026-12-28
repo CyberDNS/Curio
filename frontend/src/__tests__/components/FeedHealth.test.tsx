@@ -9,6 +9,8 @@ import type { Feed } from "../../types";
 vi.mock("../../services/api", () => ({
   getFeeds: vi.fn(),
   getWorthSubscribing: vi.fn().mockResolvedValue(null),
+  // A server without a newsletter mailbox
+  getStatus: vi.fn().mockResolvedValue({ newsletters: false }),
   createFeed: vi.fn(),
   updateFeed: vi.fn(),
   deleteFeed: vi.fn(),

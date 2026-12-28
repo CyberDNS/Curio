@@ -7,8 +7,10 @@ import {
   fetchFeeds,
   rediscoverFeed,
   acceptFeedSuggestion,
+  getStatus,
 } from "../../services/api";
 import AddSourceForm, { SourceKind } from "./AddSourceForm";
+import NewsletterSettings from "./NewsletterSettings";
 import {
   Plus,
   Trash2,
@@ -157,6 +159,12 @@ function FetchResult({ result }: { result: FetchFeedsResult }) {
 }
 
 export default function FeedSettings() {
+  // Same query as the notices: whether the server reads a newsletter mailbox
+  const { data: status } = useQuery({
+    queryKey: ["status"],
+    queryFn: getStatus,
+    retry: false,
+  });
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingFeed, setEditingFeed] = useState<Feed | null>(null);
@@ -531,6 +539,8 @@ export default function FeedSettings() {
           </p>
         )}
       </div>
+
+      {status?.newsletters && <NewsletterSettings />}
     </div>
   );
 }
