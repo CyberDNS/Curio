@@ -1,11 +1,36 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSetting, createOrUpdateSetting } from "../../services/api";
-import { Save, Newspaper } from "lucide-react";
+import { Save, Newspaper, Languages } from "lucide-react";
+
+/** Languages a reader can choose to lead a story that has several versions */
+export const STORY_LANGUAGES: { code: string; name: string }[] = [
+  { code: "en", name: "English" },
+  { code: "de", name: "German" },
+  { code: "fr", name: "French" },
+  { code: "lb", name: "Luxembourgish" },
+  { code: "nl", name: "Dutch" },
+  { code: "es", name: "Spanish" },
+  { code: "it", name: "Italian" },
+  { code: "pt", name: "Portuguese" },
+  { code: "pl", name: "Polish" },
+  { code: "sv", name: "Swedish" },
+  { code: "da", name: "Danish" },
+  { code: "no", name: "Norwegian" },
+];
 
 export default function AppSettings() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null); // null = not edited
+  const [languageDraft, setLanguageDraft] = useState<string | null>(null);
+
+  // No setting yet means no preference
+  const { data: languageSetting } = useQuery({
+    queryKey: ["settings", "story_language"],
+    queryFn: () => getSetting("story_language"),
+    retry: false,
+  });
+  const storyLanguage = languageDraft ?? languageSetting?.value ?? "";
 
   const { data: titleSetting } = useQuery({
     queryKey: ["settings", "newspaper_title"],
@@ -16,8 +41,10 @@ export default function AppSettings() {
   const newspaperTitle = draft ?? titleSetting?.value ?? "";
 
   const saveMutation = useMutation({
-    mutationFn: (value: string) =>
-      createOrUpdateSetting({ key: "newspaper_title", value }),
+    mutationFn: async ({ title, language }: { title: string; language: string }) => {
+      await createOrUpdateSetting({ key: "newspaper_title", value: title });
+      await createOrUpdateSetting({ key: "story_language", value: language });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings"] });
       alert("Settings saved successfully!");
@@ -29,7 +56,7 @@ export default function AppSettings() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    saveMutation.mutate(newspaperTitle);
+    saveMutation.mutate({ title: newspaperTitle, language: storyLanguage });
   };
 
   return (
@@ -123,6 +150,36 @@ export default function AppSettings() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Story language */}
+        <div className="border border-newspaper-300 p-6 bg-white">
+          <div className="flex items-center gap-2 mb-4">
+            <Languages className="w-5 h-5" />
+            <h3 className="font-semibold text-lg">Story Language</h3>
+          </div>
+          <label htmlFor="story-language" className="block text-sm font-medium mb-2">
+            Language that leads a story
+          </label>
+          <select
+            id="story-language"
+            value={storyLanguage}
+            onChange={(e) => setLanguageDraft(e.target.value)}
+            className="w-full px-3 py-2 border border-newspaper-300 bg-white focus:outline-hidden focus:border-newspaper-900"
+          >
+            <option value="">No preference (most relevant article leads)</option>
+            {STORY_LANGUAGES.map((language) => (
+              <option key={language.code} value={language.code}>
+                {language.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-newspaper-600 mt-2">
+            When several sources in different languages cover the same story,
+            the version in this language is shown first and the others are
+            listed under it. Takes effect the next time the newspaper is put
+            together.
+          </p>
         </div>
 
         <div className="flex gap-2">

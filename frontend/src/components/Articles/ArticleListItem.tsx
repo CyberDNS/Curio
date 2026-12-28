@@ -9,6 +9,7 @@ import {
   ArticleMeta,
   ArticleScore,
   ArticleActions,
+  StorySources,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
 import { useRecordShown } from "../../hooks/useRecordShown";
@@ -105,6 +106,9 @@ export default function ArticleListItem({
             lines={config.summaryLines === "full" ? 3 : config.summaryLines}
           />
         )}
+
+        {/* The story's other sources */}
+        <StorySources article={article} className="mb-3" />
         </div>
 
         {/* Actions */}

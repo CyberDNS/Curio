@@ -46,6 +46,19 @@ export interface Category {
   updated_at: string;
 }
 
+/** Another article of the same story, listed under the story's lead */
+export interface StorySource {
+  id: number;
+  title: string;
+  llm_title: string | null;
+  link: string;
+  feed_source_title: string | null;
+  source_name?: string | null; // source title, else the feed's title
+  language: string | null; // ISO 639-1, when known
+  is_paywalled: boolean;
+  is_read: boolean;
+}
+
 export interface Article {
   id: number;
   feed_id: number;
@@ -76,6 +89,10 @@ export interface Article {
   feed_source_title: string | null;
   /** Behind a paywall the reader does not subscribe to */
   is_paywalled?: boolean;
+  /** The article's language (ISO 639-1), when known */
+  language?: string | null;
+  /** The story's other articles; only on the newspaper, under the lead */
+  story_sources?: StorySource[];
   // Duplicate detection
   is_duplicate: boolean;
   duplicate_of_id: number | null;

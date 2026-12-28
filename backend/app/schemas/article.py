@@ -30,6 +30,22 @@ class ArticleIds(BaseModel):
     article_ids: list[int] = Field(max_length=500)
 
 
+class StorySource(BaseModel):
+    """Another article of the same story, listed under its lead"""
+
+    id: int
+    title: str
+    llm_title: str | None = None
+    link: str
+    feed_source_title: str | None = None
+    source_name: str | None = None  # source title, else the feed's title
+    language: str | None = None
+    is_paywalled: bool = False
+    is_read: bool = False
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class Article(ArticleBase):
     id: int
     feed_id: int | None = None
@@ -56,6 +72,9 @@ class Article(ArticleBase):
     )
     score_adjustment_reason: str | None = None  # Brief explanation for UI
 
+    # Language of the article (ISO 639-1), when the AI named it
+    language: str | None = None
+
     # Newspaper tracking
     newspaper_appearances: dict[str, str] | None = {}  # {date: section}
 
@@ -68,6 +87,8 @@ class Article(ArticleBase):
     is_duplicate: bool = False
     duplicate_of_id: int | None = None
     title_embedding: str | None = None  # JSON string of embedding vector
+    # The story's other articles (only on the newspaper, under the lead)
+    story_sources: list[StorySource] = []
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = opened
@@ -116,6 +137,7 @@ class ArticleList(BaseModel):
     feed_source_title: str | None = None
     # Behind a paywall the reader does not subscribe to
     is_paywalled: bool = False
+    language: str | None = None
 
     # Duplicate detection (without embedding)
     is_duplicate: bool = False

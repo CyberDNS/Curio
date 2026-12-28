@@ -19,6 +19,7 @@ from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import ArticleIds, ArticleUpdate
 from app.schemas.article import ArticleList as ArticleListSchema
+from app.services.stories import set_story_dismissed
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -268,7 +269,8 @@ def update_article(
 ):
     """Update article status (read, dismissed) for the current user.
 
-    Dismissing takes an article off the next front page; it is no vote."""
+    Dismissing takes an article's whole story off the next front page; it is
+    no vote."""
     # Validate article_id
     validate_positive_int(article_id, "article_id")
 
@@ -282,6 +284,9 @@ def update_article(
 
     update_data = article_update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
+        if key == "is_dismissed" and value is not None:
+            # Dismissing (or bringing back) counts for the whole story
+            set_story_dismissed(db, article, value)
         setattr(article, key, value)
 
     db.commit()

@@ -23,6 +23,7 @@ from app.services.rate_limiter import (
     TokenBucketRateLimiter,
     estimate_request_tokens,
 )
+from app.services.stories import language_code, subject_line
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +338,8 @@ class LLMProcessor:
         # Backward compatibility fields
         article.summary = result.get("summary", "")
         article.relevance_score = result.get("relevance_score", 0.0)
+        article.language = language_code(result.get("language"))
+        article.subject_en = subject_line(result.get("subject_en"))
 
         # Only a category of the article's owner; anything else leaves it empty
         category_id = result.get("category_id")
@@ -449,9 +452,11 @@ Tasks:
 3. Summary (2-3 sentences)
 4. Category ID (from available list, or null)
 5. Relevance Score (0.0-1.0) - BASED ON USER'S INTERESTS
+6. Language: the article's language as a two-letter ISO 639-1 code
+7. Subject: one short, neutral line in English naming the event or subject (who, what, where), without opinion
 
 CRITICAL RULES:
-1. Output MUST match input article's language exactly (no translation)
+1. Title, subtitle and summary MUST match input article's language exactly (no translation); only the subject line is always in English
 2. Relevance score MUST reflect how well the article matches the USER'S SPECIFIC INTERESTS provided below
 3. Ignore your own judgment - ONLY score based on the user's stated interests
 
@@ -472,7 +477,9 @@ JSON format:
     "subtitle": "tagline",
     "summary": "2-3 sentences",
     "category_id": 123,
-    "relevance_score": 0.85
+    "relevance_score": 0.85,
+    "language": "en",
+    "subject_en": "neutral English line about the subject"
 }"""
 
         # Extract content for analysis

@@ -1,0 +1,145 @@
+"""Stories: one subject, one story, whatever the source or the language.
+
+Articles about the same subject form a flat group per reader (see
+``Article.duplicate_of_id``). Which article leads a story is chosen when the
+newspaper is put together, so that the reader's story language applies
+without touching the data. Opening any article of a story, or dismissing it,
+counts for the whole story.
+"""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
+
+from app.models.article import Article
+from app.models.settings import UserSettings
+from app.services.duplicate_detector import lead_key
+from app.services.subscriptions import ranking_score, score
+
+# The reader's setting: the language whose version of a story leads.
+# Empty (or no setting) means no preference: the most relevant article leads.
+STORY_LANGUAGE_KEY = "story_language"
+
+# An English subject line is one short line; longer answers are cut
+MAX_SUBJECT_LENGTH = 300
+
+_LANGUAGE = re.compile(r"^[a-z]{2,3}$")
+
+
+def language_code(value) -> str | None:
+    """A language code from the AI's answer ("FR", "fr-BE" → "fr"), or None."""
+    if not isinstance(value, str):
+        return None
+    code = value.strip().lower().replace("_", "-").split("-")[0]
+    return code if _LANGUAGE.match(code) else None
+
+
+def subject_line(value) -> str | None:
+    """The English subject line from the AI's answer, or None."""
+    if not isinstance(value, str):
+        return None
+    line = " ".join(value.split())
+    return line[:MAX_SUBJECT_LENGTH] or None
+
+
+def story_language(db: Session, user_id: int) -> str | None:
+    """The reader's story language, or None for no preference."""
+    setting = (
+        db.query(UserSettings)
+        .filter(UserSettings.user_id == user_id, UserSettings.key == STORY_LANGUAGE_KEY)
+        .first()
+    )
+    return language_code(setting.value) if setting else None
+
+
+def pick_lead(members: Iterable[Article], language: str | None = None) -> Article:
+    """The article that leads a story for its reader.
+
+    A version in the reader's story language goes first; then the usual rule:
+    not locked behind a paywall, most relevant, earliest.
+    """
+    return max(
+        members,
+        key=lambda a: (
+            language is not None and a.language == language,
+            *lead_key(a),
+        ),
+    )
+
+
+@dataclass
+class Story:
+    """The articles of one story of one reader."""
+
+    id: int
+    members: list[Article] = field(default_factory=list)
+    lead: Article | None = None
+
+    @property
+    def others(self) -> list[Article]:
+        """Every article but the lead, best first."""
+        rest = [a for a in self.members if a is not self.lead]
+        return sorted(rest, key=lead_key, reverse=True)
+
+    @property
+    def left_front_page(self) -> bool:
+        """Opened or dismissed: any of its articles was clicked, or it was
+        dismissed. It goes to its section, not the front page."""
+        return any(a.is_read or a.is_dismissed for a in self.members)
+
+    @property
+    def is_shown(self) -> bool:
+        return any(a.is_shown for a in self.members)
+
+    @property
+    def score(self) -> float:
+        return max(score(a) for a in self.members)
+
+    @property
+    def ranking(self) -> float:
+        return max(ranking_score(a) for a in self.members)
+
+
+def load_stories(
+    db: Session,
+    user_id: int,
+    articles: Iterable[Article],
+    language: str | None = None,
+    processed_only: bool = True,
+) -> dict[int, Story]:
+    """The reader's stories of these articles, with all their members.
+
+    Only the reader's own articles take part, whatever the links say.
+    Returns the stories by story id, each with its lead chosen.
+    """
+    articles = [a for a in articles if a.user_id == user_id]
+    story_ids = {a.story_id for a in articles}
+    members: dict[int, Article] = {a.id: a for a in articles}
+    ids = list(story_ids)
+    for i in range(0, len(ids), 500):
+        chunk = ids[i : i + 500]
+        query = db.query(Article).filter(
+            Article.user_id == user_id,
+            Article.id.in_(chunk) | Article.duplicate_of_id.in_(chunk),
+        )
+        if processed_only:
+            query = query.filter(Article.summary.isnot(None))
+        for a in query.all():
+            members.setdefault(a.id, a)
+
+    stories: dict[int, Story] = {}
+    for a in members.values():
+        story = stories.setdefault(a.story_id, Story(id=a.story_id))
+        story.members.append(a)
+    for story in stories.values():
+        story.lead = pick_lead(story.members, language)
+    return stories
+
+
+def set_story_dismissed(db: Session, article: Article, dismissed: bool) -> None:
+    """Dismiss (or bring back) the whole story of an article."""
+    stories = load_stories(db, article.user_id, [article], processed_only=False)
+    for member in stories[article.story_id].members:
+        member.is_dismissed = dismissed
