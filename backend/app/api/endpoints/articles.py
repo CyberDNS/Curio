@@ -17,11 +17,17 @@ from app.core.database import get_db
 from app.models.article import Article
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
-from app.schemas.article import ArticleIds, ArticleUpdate
+from app.schemas.article import ArticleIds, ArticleUpdate, LearnedSubject
 from app.schemas.article import ArticleList as ArticleListSchema
 from app.services.duplicate_detector import lead_key
 from app.services.source_preference import source_preferences
 from app.services.stories import load_stories, set_story_dismissed, story_language
+from app.services.subject_learning import (
+    forget_open,
+    is_boost,
+    learned_subjects,
+    record_open,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -207,6 +213,18 @@ def get_unread_counts(
     return result
 
 
+@router.get("/learned-subjects", response_model=list[LearnedSubject])
+def get_learned_subjects(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The subjects Curio learned from the articles the reader opened.
+
+    Similar opens form one subject, the most opened first. Only the asking
+    reader's own opens count."""
+    return learned_subjects(db, current_user.id)
+
+
 @router.post("/batch", response_model=list[ArticleSchema])
 def get_articles_batch(
     article_ids: list[int],
@@ -352,7 +370,8 @@ def open_article(
     """Record that the reader clicked through to the article's source.
 
     The article counts as read; its first open teaches Curio that the reader
-    likes its source (see ``source_preference``)."""
+    likes its source (see ``source_preference``), and every open that they
+    like its subject (see ``subject_learning``). Nothing on the page moves."""
     validate_positive_int(article_id, "article_id")
 
     article = (
@@ -366,6 +385,7 @@ def open_article(
     article.is_read = True
     if article.opened_at is None:
         article.opened_at = utcnow()
+    record_open(db, article)
     db.commit()
     db.refresh(article)
     return article
@@ -445,6 +465,8 @@ def downvote_article(
         # Apply downvote
         article.user_vote = -1
         article.vote_updated_at = utcnow()
+        # A vote against a subject counts more than having opened it
+        forget_open(db, article)
         message = "Article downvoted"
 
     db.commit()
@@ -489,6 +511,19 @@ async def explain_score_adjustment(
             "explanation": "No score adjustment was applied to this article.",
             "has_adjustment": False,
             "key_points": [],
+        }
+
+    if is_boost(article):
+        # Raised for subjects the reader opens: plain words, no AI call
+        return {
+            "explanation": article.score_adjustment_reason,
+            "has_adjustment": True,
+            "original_score": article.relevance_score,
+            "adjusted_score": article.adjusted_relevance_score,
+            "brief_reason": article.score_adjustment_reason,
+            "key_points": [],
+            "similarity_score": None,
+            "similar_article_title": None,
         }
 
     # Generate detailed explanation using LLM

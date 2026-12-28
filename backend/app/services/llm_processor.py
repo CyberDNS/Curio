@@ -24,6 +24,7 @@ from app.services.rate_limiter import (
     estimate_request_tokens,
 )
 from app.services.stories import language_code, subject_line
+from app.services.subject_learning import OpenBoost
 
 logger = logging.getLogger(__name__)
 
@@ -364,10 +365,17 @@ class LLMProcessor:
         article_id = article.id
         try:
             downvote_handler = DownvoteHandler(session, article.user_id)
+            article.score_adjustment_reason = None
             if downvote_handler.apply_downvote_penalty(article):
                 logger.info(
                     f"Article {article.id}: Score adjusted from {article.relevance_score:.2f} "
                     f"to {article.adjusted_relevance_score:.2f} due to downvoted similarity"
+                )
+            elif OpenBoost(session, article.user_id).apply(article):
+                # A down-vote always wins, so only an unpenalised article
+                logger.info(
+                    f"Article {article.id}: Score raised from {article.relevance_score:.2f} "
+                    f"to {article.adjusted_relevance_score:.2f} for opened subjects"
                 )
             session.commit()
         except Exception as e:

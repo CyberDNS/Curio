@@ -29,6 +29,10 @@ export default function ArticleScore({
     article.adjusted_relevance_score !== null &&
     article.adjusted_relevance_score !== article.relevance_score;
 
+  // Raised for subjects the reader often opens: its reason needs no dialog
+  const isBoost =
+    hasAdjustment && article.adjusted_relevance_score! > article.relevance_score;
+
   const displayScore = hasAdjustment
     ? article.adjusted_relevance_score!
     : article.relevance_score;
@@ -56,16 +60,28 @@ export default function ArticleScore({
               {showAsPercentage ? "" : "Score: "}
               {formatScore(article.relevance_score)}
             </span>
-            <span className="font-semibold text-orange-600">
+            <span
+              className={`font-semibold ${isBoost ? "text-green-700" : "text-orange-600"}`}
+            >
               → {formatScore(displayScore)}
             </span>
-            <button
-              onClick={handleExplainClick}
-              className="text-blue-600 hover:text-blue-800 transition-colors"
-              title="Explain adjustment"
-            >
-              <Info className="w-3 h-3" />
-            </button>
+            {isBoost ? (
+              <span
+                className="text-green-700"
+                title={article.score_adjustment_reason ?? undefined}
+                aria-label={article.score_adjustment_reason ?? undefined}
+              >
+                <Info className="w-3 h-3" />
+              </span>
+            ) : (
+              <button
+                onClick={handleExplainClick}
+                className="text-blue-600 hover:text-blue-800 transition-colors"
+                title="Explain adjustment"
+              >
+                <Info className="w-3 h-3" />
+              </button>
+            )}
           </>
         ) : (
           <span className="text-newspaper-600">
