@@ -99,6 +99,9 @@ class Article(Base):
     paywall_check_attempts = Column(
         Integer, default=0, nullable=False, server_default=text("0")
     )
+    # The main text of the article's page, plain text, when the feed sent only
+    # a teaser. Only for the AI's rating: never part of an API response.
+    full_text = Column(Text, nullable=True)
 
     # Newspaper tracking
     # Format: {"2025-01-15": "today", "2025-01-16": "technology"}

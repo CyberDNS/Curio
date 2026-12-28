@@ -217,4 +217,48 @@ describe("FeedSettings", () => {
       confirmSpy.mockRestore();
     });
   });
+
+  describe("Full text setting", () => {
+    it("is on for a source and can be switched off in the edit form", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.getFeeds).mockResolvedValue([mockFeeds[0]]);
+      vi.mocked(api.updateFeed).mockResolvedValue({
+        ...mockFeeds[0],
+        load_full_text: false,
+      });
+      renderComponent();
+
+      await user.click(await screen.findByTitle("Edit feed"));
+      const toggle = screen.getByRole("checkbox", {
+        name: "Load full text of short articles",
+      });
+      expect(toggle).toBeChecked();
+
+      await user.click(toggle);
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+      await waitFor(() =>
+        expect(api.updateFeed).toHaveBeenCalledWith(
+          1,
+          expect.objectContaining({ load_full_text: false })
+        )
+      );
+    });
+
+    it("shows a source switched off as off", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        { ...mockFeeds[0], load_full_text: false },
+      ]);
+      renderComponent();
+
+      await user.click(await screen.findByTitle("Edit feed"));
+
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Load full text of short articles",
+        })
+      ).not.toBeChecked();
+    });
+  });
 });

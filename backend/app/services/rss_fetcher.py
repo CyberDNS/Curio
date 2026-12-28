@@ -28,6 +28,11 @@ from app.services.article_page import (
     article_pages,
 )
 from app.services.duplicate_detector import repick_leads_for_user
+from app.services.full_text import (
+    extract_full_text,
+    feed_text_length,
+    usable_full_text,
+)
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 from app.services.news_sitemap import SitemapParseError
 from app.services.polite_fetch import RobotsDisallowedError
@@ -444,7 +449,11 @@ class RSSFetcher:
 
         With a sitemap_reader the address is a news sitemap: its new articles
         also get their description and image from their pages, and only those
-        whose page was read are taken (the others stay new for the next run)."""
+        whose page was read are taken (the others stay new for the next run).
+
+        A new article whose feed text is short has its page read to the end,
+        when one of its feeds allows it, and keeps the page's main text for the
+        AI (see full_text.py)."""
         try:
             if sitemap_reader is not None:
                 download = await self._download_news_sitemap(
@@ -467,11 +476,14 @@ class RSSFetcher:
         new_by_feed = [
             self._claim_new_articles(feed.user_id, download.articles) for feed in feeds
         ]
+        whole = self._wanting_full_text(feeds, new_by_feed)
         async with self._article_pages(sitemap_reader) as pages:
             if sitemap_reader is not None:
-                new_by_feed = await self._add_page_metadata(pages, feeds, new_by_feed)
+                new_by_feed = await self._add_page_metadata(
+                    pages, feeds, new_by_feed, whole
+                )
             else:
-                await self._check_new_pages(pages, new_by_feed)
+                await self._check_new_pages(pages, new_by_feed, whole)
             results = await self._store_new_articles(feeds, new_by_feed, client)
             await self._check_older_pages(pages, feeds)
         return results
@@ -513,9 +525,14 @@ class RSSFetcher:
 
         results = []
         for feed, new_articles in zip(feeds, new_by_feed, strict=True):
+            # A source switched off gets no page text, also when another
+            # reader's copy of the same article has it
+            left_out = {"extracted_images"}
+            if feed.load_full_text is False:
+                left_out.add("full_text")
             rows = [
                 {
-                    **{k: v for k, v in data.items() if k != "extracted_images"},
+                    **{k: v for k, v in data.items() if k not in left_out},
                     "image_urls": list(image_urls[id(data)]),
                 }
                 for data in new_articles
@@ -538,9 +555,45 @@ class RSSFetcher:
             reverse=True,
         )
 
-    async def _check_page(self, pages: ArticlePages, data: dict) -> ArticlePage | None:
+    @staticmethod
+    def _wanting_full_text(
+        feeds: list[Feed], new_by_feed: list[list[dict]]
+    ) -> set[int]:
+        """The new entries (by id) whose page is read for its main text:
+        their feed text is short and one of their feeds allows it."""
+        from app.core.config import settings
+
+        wanted = set()
+        for feed, new_articles in zip(feeds, new_by_feed, strict=True):
+            if feed.load_full_text is False:
+                continue
+            for data in new_articles:
+                if feed_text_length(data) < settings.FULL_TEXT_SHORT_FEED_CHARS:
+                    wanted.add(id(data))
+        return wanted
+
+    @staticmethod
+    async def _add_full_text(data: dict, page: ArticlePage | None) -> None:
+        """Keep the page's main text on the entry when it says more than the
+        feed did; otherwise the article is rated with the feed's text."""
+        if page is None or page.html is None:
+            return
+        try:
+            text = await asyncio.to_thread(extract_full_text, page.html, page.url)
+        except Exception as e:
+            # A page that breaks the extraction leaves the feed's text
+            logger.warning(f"Could not take the text of {page.url}: {e!r}")
+            return
+        text = usable_full_text(text, feed_text_length(data))
+        if text:
+            data["full_text"] = text
+
+    async def _check_page(
+        self, pages: ArticlePages, data: dict, whole: bool = False
+    ) -> ArticlePage | None:
         """Read a new article's page and set its paywall flag on the entry,
-        before the entry is copied for each reader.
+        before the entry is copied for each reader. With whole the page is
+        read to its end, for its main text.
 
         Without the page (unreadable, or the run's limit reached) the article
         is free and not checked yet; later runs try again."""
@@ -548,7 +601,7 @@ class RSSFetcher:
         data["paywall_checked"] = False
         data["paywall_check_attempts"] = 0
         try:
-            page = await pages.read(data["link"])
+            page = await pages.read(data["link"], whole=whole)
         except PageLimitReachedError:
             return None
         data["paywall_check_attempts"] = 1
@@ -558,11 +611,16 @@ class RSSFetcher:
         return page
 
     async def _check_new_pages(
-        self, pages: ArticlePages, new_by_feed: list[list[dict]]
+        self,
+        pages: ArticlePages,
+        new_by_feed: list[list[dict]],
+        whole: set[int] = frozenset(),
     ) -> None:
-        """Check the pages of a feed's new articles for a paywall, newest first."""
+        """Check the pages of a feed's new articles for a paywall, newest
+        first, and take the main text of those in whole."""
         for data in self._unique(new_by_feed):
-            await self._check_page(pages, data)
+            page = await self._check_page(pages, data, id(data) in whole)
+            await self._add_full_text(data, page)
 
     async def _check_older_pages(self, pages: ArticlePages, feeds: list[Feed]) -> None:
         """Check the stored articles of these feeds whose page was not read yet.
@@ -634,17 +692,20 @@ class RSSFetcher:
         pages: ArticlePages,
         feeds: list[Feed],
         new_by_feed: list[list[dict]],
+        whole: set[int] = frozenset(),
     ) -> list[list[dict]]:
         """Read the pages of the newest new articles, up to the run's limit.
+        One read gives both the metadata and, for those in whole, the main text.
 
         The other new articles are given back (unclaimed), so the next run
         takes them with their metadata."""
         newest = self._unique(new_by_feed)[:MAX_ARTICLE_PAGES_PER_RUN]
         keep = {id(data) for data in newest}
         for data in newest:
-            page = await self._check_page(pages, data)
+            page = await self._check_page(pages, data, id(data) in whole)
             if page is not None:
                 await apply_page_metadata(data, page)
+                await self._add_full_text(data, page)
 
         result = []
         for feed, new_articles in zip(feeds, new_by_feed, strict=True):
