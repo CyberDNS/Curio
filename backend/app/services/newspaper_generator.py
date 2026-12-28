@@ -279,14 +279,15 @@ class NewspaperGenerator:
             else:
                 stories_uncategorized.append(story)
 
-        # Sort stories within each category by score (descending); a paywalled
-        # article the reader does not subscribe to is demoted
-        def by_ranking(story: Story) -> float:
-            return story.ranking
+        # Sort stories within each category by importance (descending): the
+        # rating (a paywalled article the reader does not subscribe to is
+        # demoted), a little more for each further source, then more sources
+        def by_importance(story: Story) -> tuple[float, int]:
+            return story.importance_key
 
         for cat_id in stories_by_category:
-            stories_by_category[cat_id].sort(key=by_ranking, reverse=True)
-        stories_uncategorized.sort(key=by_ranking, reverse=True)
+            stories_by_category[cat_id].sort(key=by_importance, reverse=True)
+        stories_uncategorized.sort(key=by_importance, reverse=True)
 
         # STEP 4: Select stories for Today section based on quality tiers
         today_stories: list[Story] = []
@@ -338,9 +339,9 @@ class NewspaperGenerator:
                 f"taking {num_uncategorized_today} for Today"
             )
 
-        # Sort Today: not yet shown first, then by score
-        # (paywalled articles the reader does not subscribe to demoted)
-        today_stories.sort(key=lambda s: (s.is_shown, -s.ranking))
+        # Sort Today: not yet shown first, then by importance. The page sizes
+        # its cards by this order: the first story is the lead headline.
+        today_stories.sort(key=lambda s: (s.is_shown, -s.importance, -s.source_count))
 
         structure["today"] = [s.lead.id for s in today_stories]
         logger.info(f"Today section: {len(today_stories)} stories")
@@ -358,9 +359,14 @@ class NewspaperGenerator:
                 if s.id not in today_story_ids
             ]
 
-            # Sort: still open first, not yet shown first, then by score
+            # Sort: still open first, not yet shown first, then by importance
             cat_remaining.sort(
-                key=lambda s: (s.left_front_page, s.is_shown, -s.ranking)
+                key=lambda s: (
+                    s.left_front_page,
+                    s.is_shown,
+                    -s.importance,
+                    -s.source_count,
+                )
             )
 
             structure["categories"][cat_slug] = [s.lead.id for s in cat_remaining]

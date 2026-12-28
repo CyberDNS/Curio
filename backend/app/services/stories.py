@@ -25,6 +25,14 @@ STORY_LANGUAGE_KEY = "story_language"
 # An English subject line is one short line; longer answers are cut
 MAX_SUBJECT_LENGTH = 300
 
+# How much each further source covering a story adds to its importance, and
+# for how many further sources at most. Small on purpose: it decides between
+# stories of (nearly) equal rating, but never lifts a story above one rated
+# clearly higher, and it never helps a story past the newspaper's minimum
+# rating, which the rating alone has to meet.
+SOURCE_BONUS = 0.01
+MAX_SOURCE_BONUS_COUNT = 3
+
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 
 
@@ -111,6 +119,25 @@ class Story:
     @property
     def ranking(self) -> float:
         return max(ranking_score(a) for a in self.members)
+
+    @property
+    def source_count(self) -> int:
+        """How many distinct sources (feeds) cover this story; an article
+        without a feed counts as a source of its own."""
+        return len({a.feed_id or -a.id for a in self.members})
+
+    @property
+    def importance(self) -> float:
+        """How much the story matters to its reader: its ranking (the rating
+        after down-votes, learned interests and paywall demotion), raised a
+        little for each further source that covers it."""
+        further = min(self.source_count - 1, MAX_SOURCE_BONUS_COUNT)
+        return self.ranking + SOURCE_BONUS * further
+
+    @property
+    def importance_key(self) -> tuple[float, int]:
+        """Sorts stories by importance, more sources first on a tie."""
+        return (self.importance, self.source_count)
 
 
 def load_stories(

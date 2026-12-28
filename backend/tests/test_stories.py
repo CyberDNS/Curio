@@ -655,6 +655,133 @@ class TestNewspaper:
         assert theirs.is_dismissed is False
 
 
+# --- importance ----------------------------------------------------------------
+
+
+def covered_by(db, user, category, name, score, sources: int) -> Article:
+    """A story of ``sources`` articles, each from a source of its own."""
+    lead = make_article(
+        db, user, make_feed(db, user, f"{name} 0"), category, name, score=score
+    )
+    others = [
+        make_article(
+            db, user, make_feed(db, user, f"{name} {i}"), category, name, score=score
+        )
+        for i in range(1, sources)
+    ]
+    join(db, lead, *others)
+    return lead
+
+
+@pytest.mark.asyncio
+class TestImportance:
+    async def test_equal_rating_more_sources_lead_today(self, db_session, reader):
+        science = make_category(db_session, reader)
+        # Created first, so they would come first if sources did not count
+        singles = [
+            make_article(
+                db_session,
+                reader,
+                make_feed(db_session, reader, f"Single {i}"),
+                science,
+                f"single {i}",
+                score=0.65,
+            )
+            for i in range(3)
+        ]
+        wide = covered_by(db_session, reader, science, "wide", 0.65, sources=3)
+
+        paper = await generate(db_session, reader)
+        # A category with a best rating under 0.7 gets three places on Today
+        today = paper.structure["today"]
+        assert len(today) == 3
+        assert today[0] == wide.id
+        assert paper.structure["categories"]["science"] == [singles[2].id]
+
+    async def test_equal_rating_more_sources_first_in_section(self, db_session, reader):
+        science = make_category(db_session, reader)
+        for i in range(3):
+            make_article(db_session, reader, None, science, f"top {i}", score=0.69)
+        single = make_article(
+            db_session,
+            reader,
+            make_feed(db_session, reader, "Single"),
+            science,
+            "single",
+            score=0.65,
+        )
+        wide = covered_by(db_session, reader, science, "wide", 0.65, sources=3)
+
+        paper = await generate(db_session, reader)
+        assert paper.structure["categories"]["science"] == [wide.id, single.id]
+
+    async def test_sources_never_beat_a_clearly_higher_rating(self, db_session, reader):
+        science = make_category(db_session, reader)
+        wide = covered_by(db_session, reader, science, "wide", 0.8, sources=6)
+        strong = make_article(db_session, reader, None, science, "strong", score=0.85)
+
+        paper = await generate(db_session, reader)
+        assert paper.structure["today"] == [strong.id, wide.id]
+
+    async def test_down_voted_subject_stays_out_however_widely_covered(
+        self, db_session, reader
+    ):
+        science = make_category(db_session, reader)
+        wide = covered_by(db_session, reader, science, "wide", 0.9, sources=5)
+        for article in db_session.query(Article).filter(Article.user_id == reader.id):
+            article.adjusted_relevance_score = 0.59
+        db_session.commit()
+        kept = make_article(db_session, reader, None, science, "kept", score=0.6)
+
+        paper = await generate(db_session, reader)
+        assert paper.structure["today"] == [kept.id]
+        assert wide.id not in section_ids(paper)
+
+    async def test_adjusted_rating_of_zero_counts(self, db_session, reader):
+        science = make_category(db_session, reader)
+        gone = make_article(
+            db_session,
+            reader,
+            None,
+            science,
+            "gone",
+            score=0.9,
+            adjusted_relevance_score=0.0,
+        )
+        kept = make_article(db_session, reader, None, science, "kept", score=0.7)
+
+        paper = await generate(db_session, reader)
+        assert paper.structure["today"] == [kept.id]
+        assert gone.id not in section_ids(paper)
+
+    async def test_edition_tells_the_number_of_sources(
+        self, client, db_session, reader, battery
+    ):
+        lead, _, budget = battery
+        # A second article of a source already in the story is no new source
+        again = make_article(
+            db_session,
+            reader,
+            lead.feed,
+            lead.category,
+            "battery again",
+            score=0.7,
+        )
+        join(db_session, lead, again)
+
+        paper = await generate(db_session, reader)
+        assert paper.structure["today"] == [lead.id, budget.id]
+        today = client.get(
+            f"/api/newspapers/{paper.id}/articles",
+            params={"section": "today"},
+            headers=headers_for(reader),
+        ).json()
+        assert [(a["id"], a["source_count"]) for a in today] == [
+            (lead.id, 2),
+            (budget.id, 1),
+        ]
+
+
 # --- migration ---------------------------------------------------------------
 
 

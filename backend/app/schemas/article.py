@@ -91,6 +91,8 @@ class Article(ArticleBase):
     leads_story: bool = False
     # The story's other articles (only on the newspaper, under the lead)
     story_sources: list[StorySource] = []
+    # How many distinct sources cover the story (only on the newspaper)
+    source_count: int = 1
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = opened

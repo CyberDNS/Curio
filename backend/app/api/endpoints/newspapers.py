@@ -193,6 +193,7 @@ async def get_newspaper_articles(
         story.lead = article  # as chosen when the edition was put together
         data = ArticleSchema.model_validate(article)
         data.story_sources = [StorySource.model_validate(a) for a in story.others]
+        data.source_count = story.source_count
         # Opening or dismissing counts for the whole story
         data.is_dismissed = any(a.is_dismissed for a in story.members)
         result.append(data)
