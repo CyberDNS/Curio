@@ -4,7 +4,7 @@
 
 <img src="assets/Curio Logo.png" alt="Curio Logo" width="200"/>
 
-**Transform your RSS feeds into a beautifully curated daily newspaper**
+**Turn your RSS feeds into a personal newspaper**
 
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)](https://www.docker.com/)
 [![Unraid](https://img.shields.io/badge/Unraid-Compatible-orange)](https://unraid.net/)
@@ -14,45 +14,53 @@
 
 ## What is Curio?
 
-Curio is a self-hosted news aggregator that brings back the joy of reading a morning newspaper. It collects articles from your favorite RSS feeds, uses AI to curate and summarize them based on your interests, and presents everything in a beautiful newspaper-style layout.
+Curio is a self-hosted news aggregator that brings back the joy of reading a morning newspaper. It collects articles from your favorite RSS feeds, uses AI to rate them against your interests, and lays them out like a newspaper front page. A glance at the headlines shows what deserves your time; an article opens on the publisher's own site.
 
 **Perfect for:** News enthusiasts, researchers, professionals who want to stay informed, or anyone tired of endless scrolling through cluttered news apps.
 
 ## ✨ Features
 
-### 📰 Daily Newspaper Experience
+### 📰 A Front Page That Is Alive
 
-- **Newspaper-style layout** with hero articles, featured stories, and regular news
-- **Daily editions** - Fresh curated content every day
-- **Grid or list view** - Switch between layouts based on your preference
-- **Responsive design** - Looks great on desktop, tablet, and mobile
+- **Newspaper-style front page** with columns and headlines sized by importance
+- **One subject, one story** - articles about the same subject from several sources and languages are grouped into one story, with the other sources listed under it
+- **Updates** - a story that develops comes back as an update
+- **Paywall marks** - see before you click whether an article is behind a paywall
+- **Beside your interests** - a few loosely related stories widen your view (you choose how many)
+- **Calm** - the page holds still while you read and rearranges when you come back; articles you have opened or dismissed make room for new ones, and you can still look them up in their section and in **All**
+- **Responsive design** - looks great on desktop, tablet, and mobile
 
 ### 🤖 AI-Powered Curation
 
-- **Smart article selection** - AI picks the most relevant articles for you
+- **Relevance scoring** - articles are rated against your interests and sorted into your categories
 - **Enhanced titles & summaries** - AI-generated titles and concise summaries
-- **Relevance scoring** - Articles ranked by importance to your interests
-- **Duplicate detection** - No more seeing the same story from multiple sources
+- **Full text of short articles** - when a feed only sends a teaser, Curio reads the article's page so the AI has the text to rate
+- **Your AI provider** - OpenAI by default, or any OpenAI-compatible provider
 
-### 📂 Organization & Reading
+### 🧠 Learning
 
-- **Categories** - Organize feeds into topics (Tech, Science, Business, etc.)
-- **Saved articles** - Bookmark articles to read later
-- **Unread indicators** - Track what you haven't read yet
-- **Auto mark-as-read** - Articles marked read as you scroll through them
+- **Learns from what you open and vote down** - subjects you read more of, sources you prefer, subjects you do not want
+- **Visible and correctable** - see and correct everything Curio learned in **Settings → What Curio learned**
+- **Subscriptions** - tell Curio which paid sources you subscribe to
 
-### ⚙️ Customization
+### 👪 Several Readers
 
-- **Custom newspaper title** - Personalize your daily edition
-- **Interest configuration** - Tell the AI what topics matter to you
-- **Multiple RSS feeds** - Add unlimited feeds from any source
-- **Flexible scheduling** - Control how often feeds are fetched
+- **Several readers on one instance** - each with their own feeds, interests, categories and newspaper
+- **Administrators** - approve, deactivate or delete users and keep an eye on the instance
+- **Sign-in with your own OpenID provider** - no accounts stored in Curio
+
+### 📂 Organization & Sources
+
+- **Categories** - organize feeds into sections (Tech, Science, Business, etc.)
+- **Saved articles** - keep articles for later in **Saved**
+- **Finding feeds** - type a site's address and Curio looks for its feeds
+- **Custom newspaper title** and the story language of your choice
 
 ## Screenshots
 
 <div align="center">
 
-### Today's Edition
+### The Front Page
 
 <img src="assets/SCR-20251122-jhgq.png" alt="Curio Main View" width="800"/>
 
@@ -68,137 +76,211 @@ Curio is a self-hosted news aggregator that brings back the joy of reading a mor
 
 ## 🚀 Installation
 
-### Prerequisites
+You need:
 
-- **Docker** - For running the application
-- **OpenAI API Key** - For AI features ([Get one here](https://platform.openai.com/api-keys))
-- **PostgreSQL** - Database (included in Docker setup)
+- **Docker** (with Docker Compose), or Unraid
+- **An OpenID Connect login provider** (see [Sign-in provider](#-sign-in-provider)); Curio has no accounts of its own
+- **An API key of an AI provider** - OpenAI by default ([get one here](https://platform.openai.com/api-keys))
+- **A host name with HTTPS**, normally a reverse proxy in front of port 8080 (see [Sign-in provider](#-sign-in-provider))
 
-### Option 1: Unraid (Recommended for Home Servers)
+Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one container). It needs a PostgreSQL database with the pgvector extension; the compose file below starts one for you.
 
-1. **Install from GitHub Container Registry:**
+> `DEV_MODE` turns sign-in off and is only for development. Never use it on an instance that others can reach.
 
-   - Go to the **Docker** tab in Unraid
-   - Click **Add Container**
-   - Set **Repository** to: `ghcr.io/cyberdns/curio:1`
-   - `:1` follows the stable releases of version 1. `:edge` (tagged, before the
-     release notes) and `:dev` (every change on `main`) are for testing; see
-     [DOCKER.md](DOCKER.md#image-tags) and [RELEASE.md](RELEASE.md).
+### Option 1: Docker Compose (Recommended)
 
-2. **Configure the container:**
-
-   - **Network Type:** `bridge`
-   - **Port:** `8080` → `8080` (WebUI)
-
-3. **Add required environment variables:**
-   | Variable | Value |
-   |----------|-------|
-   | `OPENAI_API_KEY` | Your OpenAI API key |
-   | `SECRET_KEY` | Random string for security (min 32 chars) |
-   | `POSTGRES_PASSWORD` | Choose a secure password |
-   | `DEV_MODE` | `true` (for single-user setup) |
-
-4. **Add volume mappings:**
-
-   - `/mnt/user/appdata/curio/data` → `/data` (Database storage)
-
-5. **Apply and start** the container
-
-6. **Access Curio** at `http://your-server-ip:8080`
-
-### Option 2: Docker Compose
-
-1. **Create a directory and docker-compose.yml:**
+1. **Download the compose file** into a new directory:
 
    ```bash
    mkdir curio && cd curio
+   curl -fsSLO https://raw.githubusercontent.com/CyberDNS/curio/main/compose.yaml
    ```
+
+   This is the whole file. It starts Curio and PostgreSQL with pgvector, keeps the database and the downloaded images in volumes, and starts Curio only when the database is ready. Nothing secret is in it:
 
    ```yaml
-   version: "3.8"
-
+   # Curio: the all-in-one image plus a PostgreSQL database with pgvector.
+   # Secrets and settings live in a .env file next to this file (see README.md).
    services:
+     db:
+       image: pgvector/pgvector:pg17
+       restart: unless-stopped
+       environment:
+         POSTGRES_USER: curio
+         POSTGRES_DB: curio
+         POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+       volumes:
+         - db-data:/var/lib/postgresql/data
+       healthcheck:
+         test: ["CMD-SHELL", "pg_isready -U curio -d curio"]
+         interval: 5s
+         timeout: 5s
+         retries: 20
+
      curio:
-       image: ghcr.io/cyberdns/curio:latest
+       image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:1}
+       restart: unless-stopped
+       depends_on:
+         db:
+           condition: service_healthy
+       env_file: .env
+       environment:
+         POSTGRES_HOST: db
        ports:
          - "8080:8080"
-       environment:
-         - OPENAI_API_KEY=sk-your-api-key
-         - SECRET_KEY=your-secret-key-min-32-characters
-         - POSTGRES_PASSWORD=secure-password
-         - DEV_MODE=true
        volumes:
-         - curio-data:/data
-       restart: unless-stopped
+         - curio-media:/app/media
+       healthcheck:
+         test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+         interval: 10s
+         timeout: 5s
+         start_period: 60s
+         retries: 6
 
    volumes:
-     curio-data:
+     db-data:
+     curio-media:
    ```
 
-2. **Start the application:**
+2. **Create a `.env` file** next to it with your secrets:
 
    ```bash
-   docker-compose up -d
+   # Database password and the key that signs sessions
+   POSTGRES_PASSWORD=choose-a-long-password
+   SECRET_KEY=the-output-of-openssl-rand-hex-32
+
+   # Your AI provider (OpenAI by default)
+   OPENAI_API_KEY=sk-your-api-key
+
+   # Your login provider, see "Sign-in provider" below
+   OAUTH_CLIENT_ID=your-client-id
+   OAUTH_CLIENT_SECRET=your-client-secret
+   OAUTH_SERVER_METADATA_URL=https://id.example.com/.well-known/openid-configuration
+   OAUTH_REDIRECT_URI=https://curio.example.com/api/auth/callback
+
+   # The address you open Curio at: same host as OAUTH_REDIRECT_URI, no trailing slash.
+   # Curio sends you back here after signing in.
+   CORS_ORIGINS=https://curio.example.com
+
+   # Administrators: the email addresses of the people who manage this instance
+   OPERATOR_EMAILS=you@example.com
    ```
 
-3. **Access Curio** at `http://localhost:8080`
+   Generate the key with `openssl rand -hex 32`. Keep `.env` private; it holds your secrets.
+
+   `OPERATOR_EMAILS` is a comma-separated list of the email addresses of the administrators. While it is empty, the oldest active user is the administrator. Whether new users may sign up freely or need approval is set in **Settings → Users**.
+
+3. **Start Curio:**
+
+   ```bash
+   docker compose up -d
+   ```
+
+   The database migrations run by themselves when the container starts. Follow them with `docker compose logs -f curio`.
+
+4. **Open Curio** at your host name (or `http://localhost:8080` if you only try it: then also set `COOKIE_SECURE=false` and `CORS_ORIGINS=http://localhost:8080`, see [Cookies and HTTPS](#cookies-and-https)). You should see the sign-in page.
+
+### Option 2: Unraid
+
+Unraid has no compose file for this, so run two containers: a pgvector database and Curio.
+
+0. **Create a Docker network** so Curio can reach the database by name. In the Unraid terminal run `docker network create curio`. The database then needs no published port and stays private.
+
+1. **Add the database container** (Docker tab → Add Container):
+
+   - **Network Type:** Custom: `curio`
+   - **Name:** `curio-db`
+   - **Repository:** `pgvector/pgvector:pg17` (a plain PostgreSQL image does not work: it has no vector support)
+   - **Variables:** `POSTGRES_USER` = `curio`, `POSTGRES_DB` = `curio`, `POSTGRES_PASSWORD` = a password of your choice
+   - **Path:** `/mnt/user/appdata/curio/db` → `/var/lib/postgresql/data`
+
+2. **Add the Curio container:**
+
+   - **Repository:** `ghcr.io/cyberdns/curio:1` (see [Updating](#-updating) for the tags)
+   - **Network Type:** Custom: `curio` (the same network as the database), **Port:** `8080` → `8080` (WebUI)
+   - **Path:** `/mnt/user/appdata/curio/media` → `/app/media` (downloaded images)
+
+3. **Add these variables to the Curio container:**
+
+   | Variable | Value |
+   | -------- | ----- |
+   | `POSTGRES_HOST` | `curio-db`, the name of the database container |
+   | `POSTGRES_PASSWORD` | The database password from step 1 |
+   | `SECRET_KEY` | A random string, e.g. the output of `openssl rand -hex 32` |
+   | `OPENAI_API_KEY` | Your AI provider's API key |
+   | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | From your login provider |
+   | `OAUTH_SERVER_METADATA_URL` | The provider's discovery URL |
+   | `OAUTH_REDIRECT_URI` | `https://<your-host>/api/auth/callback` |
+   | `CORS_ORIGINS` | `https://<your-host>`, the address you open Curio at, no trailing slash |
+   | `OPERATOR_EMAILS` | Email addresses of the administrators (empty: the oldest active user is the administrator) |
+
+4. **Apply**, then open Curio at your host name. See [Sign-in provider](#-sign-in-provider) for HTTPS.
 
 ### Option 3: Separate Containers (Advanced)
 
-For more control, you can run backend and frontend separately. See [DOCKER.md](DOCKER.md) for detailed instructions.
+For more control, you can run backend and frontend separately. See [DOCKER.md](DOCKER.md) for instructions.
+
+## 🔐 Sign-in provider
+
+Curio signs users in through an OpenID Connect provider that you run or use: Pocket ID, Authentik, Authelia, Keycloak and Google all work. The steps are the same everywhere:
+
+1. In the provider, register a new OpenID client (an "application") for Curio.
+2. As redirect URI (callback URL) enter `https://<your-host>/api/auth/callback`, with the host name you open Curio at.
+3. Copy the client id and the client secret into `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`.
+4. Set `OAUTH_SERVER_METADATA_URL` to the provider's discovery URL (it ends in `/.well-known/openid-configuration`) and `OAUTH_REDIRECT_URI` to the redirect URI from step 2. The two must match exactly. Also set `CORS_ORIGINS` to the address you open Curio at (`https://<your-host>`, no trailing slash): after signing in, Curio sends you back to it.
+
+**Example with Pocket ID:** in Pocket ID go to *OIDC Clients* → *Add OIDC Client*, name it "Curio" and enter the redirect URI. Pocket ID then shows the client id and secret. The discovery URL is `https://<your-pocket-id-host>/.well-known/openid-configuration`.
+
+### Cookies and HTTPS
+
+Curio's sign-in cookies are only sent over HTTPS, so put a reverse proxy with a certificate (Caddy, Traefik, nginx Proxy Manager, ...) in front of port 8080 and forward your host name to it. Do not expose port 8080 to the internet directly.
+
+`COOKIE_SECURE=false` lets you sign in over plain HTTP. Use it only to try Curio on your own network, never on the internet. For such a trial also set `CORS_ORIGINS=http://localhost:8080` (or the matching LAN address, e.g. `http://192.168.1.10:8080`).
+
+## 🤖 AI provider
+
+The compose file uses OpenAI: set `OPENAI_API_KEY` and you are done. The default model is `gpt-6-luna` (`LLM_MODEL` changes it) and embeddings use `text-embedding-3-small`.
+
+To use another provider, or a separate one for embeddings, or none, see [Using Another LLM Provider](#using-another-llm-provider) below. All of it is set in `.env`.
 
 ## 📖 Getting Started
 
+Sign in, then set up your newspaper in **Settings** (the gear in the header):
+
 ### 1. Configure Your Interests
 
-Go to **Settings → AI Settings** and describe what topics interest you:
+Go to **Settings → AI Settings** and describe what topics interest you in **Your Interests & Preferences**:
 
 ```
 I'm interested in:
 - Technology and software development
 - AI and machine learning breakthroughs
 - Science discoveries and space exploration
-- Business and startup news
-
-I prefer:
-- In-depth technical articles
-- Breaking news about major developments
-- Research papers and analysis
 
 Please avoid:
 - Celebrity news
 - Sports
-- Opinion pieces
 ```
 
-### 2. Add RSS Feeds
+### 2. Add Sources
 
-Go to **Settings → RSS Feeds** and add your favorite news sources:
-
-- Paste any RSS feed URL
-- Assign it to a category
-- Curio will start fetching articles
+Go to **Settings → RSS Feeds**. Under **Add a Source** type a site's address (`example.com`) or a feed address, and click **Find sources**: Curio looks for the site's feeds and you pick the ones to add with **Add source**.
 
 **Popular feeds to get started:**
 
 - Hacker News: `https://news.ycombinator.com/rss`
-- TechCrunch: `https://techcrunch.com/feed/`
 - Ars Technica: `https://feeds.arstechnica.com/arstechnica/index`
 - The Verge: `https://www.theverge.com/rss/index.xml`
 
 ### 3. Create Categories
 
-Go to **Settings → Categories** to organize your feeds:
+Go to **Settings → Categories** to create the sections of your newspaper, such as "Technology", "Science" or "Business". Each section appears in the menu under the masthead.
 
-- Create categories like "Technology", "Science", "Business"
-- Assign feeds to categories
-- Browse articles by category in the navigation
+### 4. Read
 
-### 4. Generate Your First Edition
+Curio fetches feeds by itself (`RSS_FETCH_INTERVAL`, every 60 minutes by default) and the AI rates the new articles for you. To get the first articles sooner, use the fetch icon on a feed in **Settings → RSS Feeds**; administrators can also use **Fetch and process all feeds now** in **Settings → Users**. Then open **Today**: each subject appears once as a story, with its other sources listed under it. Opening or dismissing an article takes it off the front page; you find it again in its section or in **All**. Keep articles for later in **Saved**.
 
-- Click **Refresh** in the header to fetch articles
-- Go to **Settings → AI Settings** and click **Process New Articles**
-- Return to the home page to see your personalized newspaper!
+The more you open and vote down, the better the front page fits you. **Settings → What Curio learned** shows what Curio has learned about you and lets you correct it, and is where you enter the paid sources you subscribe to. **Settings → Appearance** sets your newspaper title, your story language and how many **Beside your interests** stories you see (Off, Few or More).
 
 ## ⚙️ Configuration
 
@@ -214,8 +296,11 @@ Go to **Settings → Categories** to organize your feeds:
 | `EMBEDDING_API_KEY`      | No       | `OPENAI_API_KEY`         | Separate API key for embeddings                                                  |
 | `SECRET_KEY`             | Yes      | -                        | Random string for JWT tokens (min 32 chars)                                      |
 | `POSTGRES_PASSWORD`      | Yes      | -                        | Database password                                                                |
-| `DEV_MODE`               | No       | `false`                  | Set to `true` for single-user mode                                               |
-| `OPERATOR_EMAILS`        | No       | -                        | Emails of the administrators; without it, the user who signed up first           |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_SERVER_METADATA_URL`, `OAUTH_REDIRECT_URI` | Yes | - | Your OpenID login provider, see [Sign-in provider](#-sign-in-provider) |
+| `CORS_ORIGINS`           | Yes, for sign-in | `http://localhost:3000` | The address you open Curio at, e.g. `https://curio.example.com`, no trailing slash; one URL or a comma-separated list (the first one is where sign-in sends you back) |
+| `COOKIE_SECURE`          | No       | `true`                   | `false` only to try Curio over plain HTTP on your own network                    |
+| `DEV_MODE`               | No       | `false`                  | Turns sign-in off; for development only, never on a shared or public instance    |
+| `OPERATOR_EMAILS`        | No       | -                        | Emails of the administrators; without it, the oldest active user                    |
 | `RSS_FETCH_INTERVAL`     | No       | `60`                     | Minutes between automatic feed updates                                           |
 | `FEED_FETCH_CONCURRENCY` | No       | `5`                      | Feeds fetched at the same time                                                   |
 | `ALLOWED_INTERNAL_HOSTS` | No       | -                        | Hosts on your own network that feeds may use, e.g. a self-hosted RSSHub          |
@@ -267,35 +352,60 @@ Go to **Settings → Appearance** to:
 - Set a custom newspaper title
 - Preview how your header will look
 
+## 🔄 Updating
+
+With Docker Compose, in the directory with `compose.yaml`:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+On Unraid, force-update the Curio container (or "Check for updates" and apply). Your data stays in the database and image volumes.
+
+**Migrations run by themselves.** When the container starts, Curio brings the database to the latest version before the app starts. If a migration fails, the app does not start and the error is in the log (`docker compose logs curio`). Fix the cause or go back to the earlier image; do not delete the database.
+
+**Which tag.** `ghcr.io/cyberdns/curio:1` follows the stable releases of version 1 (new features and fixes, no breaking changes) and is what `compose.yaml` uses. `:latest` follows every stable release, so it also moves to the next major version when there is one. `:1.10` and similar tags pin a minor version, and `1.10.0` an exact one. `:edge` (a tagged release before its notes are written) and `:dev` (every change on `main`) are for testing only. See [DOCKER.md](DOCKER.md#image-tags) and [RELEASE.md](RELEASE.md).
+
+**Before a major version** (`:2` and later), make a backup of the database first:
+
+```bash
+docker compose exec -T db pg_dump -U curio curio > curio-backup.sql
+```
+
+**PostgreSQL is not upgraded for you.** The database image is pinned to a major version (`pg17`), and a PostgreSQL major version cannot open the data of another one. Change it only when you also dump and restore the data. Curio's updates never need that.
+
 ## ❓ Troubleshooting
 
 ### Articles not appearing?
 
-1. Make sure you've added RSS feeds in Settings
-2. Click **Refresh** in the header to fetch new articles
-3. Go to **AI Settings** and click **Process New Articles**
+1. Make sure you've added feeds in **Settings → RSS Feeds** and that they are not marked as failing
+2. Use the fetch icon on a feed there to fetch it at once (administrators: **Fetch and process all feeds now** in **Settings → Users**)
+3. Describe your interests in **Settings → AI Settings**; articles are rated against them
+4. Look for `LLM API error` in the log: providers retire models, then change `LLM_MODEL`
 
 ### AI features not working?
 
 1. Verify your `OPENAI_API_KEY` is set correctly
-2. Check you have available credits at [OpenAI Usage](https://platform.openai.com/usage)
-3. Make sure you've configured your interests in AI Settings
+2. Check you have credit with your AI provider
+3. Administrators see AI and storage problems as a bar at the top of the front page
 
 ### Container won't start?
 
-1. Ensure all required environment variables are set
-2. Check that port 8080 isn't in use by another application
-3. Verify volume permissions for database storage
+1. Ensure all required environment variables are set: `POSTGRES_PASSWORD`, `SECRET_KEY`, `OPENAI_API_KEY` and the four `OAUTH_*` values
+2. Check `docker compose logs curio`; a failed migration is reported there
+3. Check that port 8080 isn't in use by another application
+4. The database must be a pgvector image (`pgvector/pgvector`)
+
+### Can't sign in?
+
+1. The redirect URI in your login provider and `OAUTH_REDIRECT_URI` must be identical
+2. Behind plain HTTP the cookies are refused: use HTTPS, see [Cookies and HTTPS](#cookies-and-https)
+3. "Waiting for approval" or "deactivated" on the sign-in page means an administrator has to approve or reactivate you in **Settings → Users**
 
 ## 💰 Cost Considerations
 
-Curio uses OpenAI's API for AI features. Typical costs:
-
-- **Initial setup:** ~$0.10-0.50 to process your first batch of articles
-- **Daily usage:** ~$0.05-0.20 depending on article volume
-- **Tip:** `OPENAI_BASE_URL` lets you use another provider, for example OpenRouter (see `.env.example`)
-
-Monitor your usage at [OpenAI Platform](https://platform.openai.com/usage).
+The AI provider charges for the articles it rates. What it costs depends on the provider, the model and how many feeds you follow. `OPENAI_BASE_URL` lets you use another provider, for example OpenRouter (see `.env.example`). Check your usage with your provider.
 
 ## 🤝 Contributing
 
