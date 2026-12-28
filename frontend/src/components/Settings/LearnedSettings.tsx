@@ -1,13 +1,21 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Newspaper, ThumbsDown } from "lucide-react";
+import { BookOpen, Newspaper, ThumbsDown, Ticket } from "lucide-react";
 import {
+  getFeeds,
   getLearned,
+  getWorthSubscribing,
+  updateFeed,
   removeLearnedSubject,
   removeOpenedSubject,
   resetLearnedSource,
 } from "../../services/api";
-import type { LearnedSource, LearnedSubject, OpenedSubject } from "../../types";
+import type {
+  Feed,
+  LearnedSource,
+  LearnedSubject,
+  OpenedSubject,
+} from "../../types";
 import { timeAgo } from "../../utils/serverTime";
 
 /** A source's learned level in plain words */
@@ -29,6 +37,22 @@ function heldBackWords(count: number): string {
   if (count === 0) return "holds back no current articles";
   return count === 1 ? "holds back 1 article" : `holds back ${count} articles`;
 }
+
+function feedName(feed: Feed): string {
+  return feed.source_title || feed.title || feed.url;
+}
+
+// What a subscription changes: paywall marks and the order of stories
+const SUBSCRIPTION_KEYS = [
+  "feeds",
+  "worthSubscribing",
+  "learned",
+  "articles",
+  "newspaper",
+  "newspapers",
+  "relatedArticles",
+  "savedArticles",
+];
 
 const actionButton =
   "shrink-0 px-3 py-1.5 text-sm border border-newspaper-900 font-semibold hover:bg-newspaper-900 hover:text-white transition-colors disabled:opacity-50";
@@ -125,7 +149,37 @@ export default function LearnedSettings() {
     mutationFn: (source: LearnedSource) => resetLearnedSource(source.feed_id),
     ...afterChange,
   });
-  const busy = removeSubject.isPending || removeOpened.isPending || resetSource.isPending;
+  const { data: feeds = [] } = useQuery({ queryKey: ["feeds"], queryFn: getFeeds });
+  const { data: hint } = useQuery({
+    queryKey: ["worthSubscribing"],
+    queryFn: getWorthSubscribing,
+  });
+  const [pick, setPick] = useState("");
+  const subscribe = useMutation({
+    mutationFn: ({ feedId, subscribed }: { feedId: number; subscribed: boolean }) =>
+      updateFeed(feedId, { is_subscribed: subscribed }),
+    onMutate: () => setError(null),
+    onError: () => setError("That did not work. Please try again."),
+    onSuccess: () => setPick(""),
+    onSettled: () => {
+      for (const key of SUBSCRIPTION_KEYS) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+  const busy =
+    removeSubject.isPending ||
+    removeOpened.isPending ||
+    resetSource.isPending ||
+    subscribe.isPending;
+
+  const subscribed = feeds.filter((f) => f.is_subscribed);
+  const available = feeds.filter((f) => !f.is_subscribed);
+  const hintArticles =
+    hint &&
+    (hint.article_count === 1
+      ? "1 paywalled article"
+      : `${hint.article_count} paywalled articles`);
 
   const subjects = data?.subjects ?? [];
   const opened = data?.opened ?? [];
@@ -280,6 +334,83 @@ export default function LearnedSettings() {
                   onReset={(s) => resetSource.mutate(s)}
                 />
               </>
+            )}
+          </section>
+
+          <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
+            <div className="flex items-center gap-2 mb-1">
+              <Ticket className="w-5 h-5" aria-hidden="true" />
+              <h3 className="font-semibold text-lg">Subscriptions</h3>
+            </div>
+            <p className="text-sm text-newspaper-600">
+              Curio treats paywalled articles of a source you subscribe to as free for
+              you.
+            </p>
+            {hint && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-newspaper-600 italic min-w-0 break-words">
+                  You ran into {hintArticles} from {hint.source} in the last {hint.days}{" "}
+                  days, which might be worth a subscription.
+                </p>
+                <button
+                  type="button"
+                  className={actionButton}
+                  disabled={busy}
+                  onClick={() =>
+                    subscribe.mutate({ feedId: hint.feed_id, subscribed: true })
+                  }
+                >
+                  {`Subscribe to ${hint.source}`}
+                </button>
+              </div>
+            )}
+            {subscribed.length === 0 ? (
+              <p className="mt-3 text-sm text-newspaper-600">
+                You subscribe to no source yet.
+              </p>
+            ) : (
+              <ul aria-label="Subscriptions" className="mt-2">
+                {subscribed.map((feed) => (
+                  <Row
+                    key={feed.id}
+                    label={feedName(feed)}
+                    action="Remove"
+                    busy={busy}
+                    onAction={() =>
+                      subscribe.mutate({ feedId: feed.id, subscribed: false })
+                    }
+                  >
+                    <p className="font-semibold break-words">{feedName(feed)}</p>
+                  </Row>
+                ))}
+              </ul>
+            )}
+            {available.length > 0 && (
+              <div className="mt-3 flex items-center gap-2">
+                <select
+                  aria-label="Source to subscribe to"
+                  className="min-w-0 flex-1 px-2 py-1.5 text-sm border border-newspaper-900 bg-white"
+                  value={pick}
+                  onChange={(e) => setPick(e.target.value)}
+                >
+                  <option value="">Choose a source…</option>
+                  {available.map((feed) => (
+                    <option key={feed.id} value={feed.id}>
+                      {feedName(feed)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={actionButton}
+                  disabled={busy || !pick}
+                  onClick={() =>
+                    subscribe.mutate({ feedId: Number(pick), subscribed: true })
+                  }
+                >
+                  Add
+                </button>
+              </div>
             )}
           </section>
         </>
