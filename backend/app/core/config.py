@@ -106,6 +106,30 @@ class Settings(BaseSettings):
             if host.strip()
         }
 
+    # Newsletters: one mailbox for the whole instance, read over IMAP with
+    # TLS. Readers subscribe with a personal address made from
+    # NEWSLETTER_ADDRESS, whose {token} is replaced by the reader's secret
+    # token: "curio+{token}@example.org" (plus addressing) or
+    # "{token}@news.example.org" (catch-all domain). Without host and address
+    # the feature is off.
+    NEWSLETTER_IMAP_HOST: str = ""
+    # 993: TLS from the start; 143: STARTTLS, required
+    NEWSLETTER_IMAP_PORT: int = 993
+    NEWSLETTER_IMAP_USER: str = ""
+    NEWSLETTER_IMAP_PASSWORD: str = ""
+    NEWSLETTER_IMAP_FOLDER: str = "INBOX"
+    NEWSLETTER_ADDRESS: str = ""
+    NEWSLETTER_CHECK_INTERVAL: int = 5  # minutes
+
+    @property
+    def newsletters_enabled(self) -> bool:
+        address = self.NEWSLETTER_ADDRESS.strip()
+        return bool(
+            self.NEWSLETTER_IMAP_HOST.strip()
+            and address.count("{token}") == 1
+            and "@" in address
+        )
+
     # Storage
     MEDIA_ROOT: str = (
         "./media"  # Path for media storage (use /app/media in production container)

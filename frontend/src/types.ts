@@ -242,6 +242,22 @@ export interface OperatorStatus {
     full: boolean;
     full_since: string | null;
   };
+  /** Only when the server reads a newsletter mailbox */
+  mailbox?: MailboxStatus | null;
+}
+
+export type MailboxErrorKind =
+  | "login_refused"
+  | "unreachable"
+  | "folder_missing"
+  | "encryption_failed"
+  | "other";
+
+export interface MailboxStatus {
+  failing: boolean;
+  error_kind: MailboxErrorKind | null;
+  failing_since: string | null;
+  last_success_at: string | null;
 }
 
 /** The signed-in user's AI use today (UTC) */
@@ -263,6 +279,8 @@ export interface AppStatus {
   /** Only sent to operators */
   operator: OperatorStatus | null;
   ai_usage?: OwnAIUsage | null;
+  /** The server reads a newsletter mailbox: readers can receive newsletters */
+  newsletters?: boolean;
   /** Version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012 */
   version: string;
 }
@@ -368,4 +386,38 @@ export interface Learned {
   subjects: LearnedSubject[];
   opened: OpenedSubject[];
   sources: LearnedSource[];
+}
+
+/** How a newsletter's issue becomes articles */
+export type NewsletterMode = "auto" | "single" | "links";
+
+/** A sender the reader approved: one of their sources */
+export interface Newsletter {
+  id: number;
+  name: string;
+  sender: string;
+  mode: NewsletterMode;
+  /** False: stopped by the reader, its emails are dropped */
+  is_active: boolean;
+  /** The sender's own way to unsubscribe: an https or a mailto link */
+  unsubscribe_url: string | null;
+  last_issue_at: string | null;
+}
+
+/** An email from a sender the reader has not approved yet */
+export interface WaitingEmail {
+  id: number;
+  sender: string;
+  sender_name: string | null;
+  subject: string | null;
+  sent_at: string | null;
+  received_at: string;
+}
+
+/** An email made safe for the reading view; images in data-src */
+export interface ReadingView {
+  title: string;
+  source: string | null;
+  sent_at: string | null;
+  html: string;
 }

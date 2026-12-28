@@ -20,6 +20,10 @@ import type {
   SignupMode,
   UserAILimit,
   Learned,
+  Newsletter,
+  NewsletterMode,
+  ReadingView,
+  WaitingEmail,
 } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
@@ -601,4 +605,55 @@ export const removeOpenedSubject = async (openIds: number[]): Promise<void> => {
 /** Make a source neutral again */
 export const resetLearnedSource = async (feedId: number): Promise<void> => {
   await api.delete(`/learned/sources/${feedId}`);
+};
+
+// Newsletters (only when the server reads a newsletter mailbox)
+export const getNewsletterAddress = async (): Promise<string> => {
+  const { data } = await api.get("/newsletters/address");
+  return data.address;
+};
+
+export const renewNewsletterAddress = async (): Promise<string> => {
+  const { data } = await api.post("/newsletters/address/renew");
+  return data.address;
+};
+
+export const getWaitingEmails = async (): Promise<WaitingEmail[]> => {
+  const { data } = await api.get("/newsletters/waiting");
+  return data;
+};
+
+export const getWaitingEmail = async (id: number): Promise<ReadingView> => {
+  const { data } = await api.get(`/newsletters/waiting/${id}`);
+  return data;
+};
+
+export const approveWaitingEmail = async (
+  id: number
+): Promise<{ newsletter: Newsletter; new_articles: number }> => {
+  const { data } = await api.post(`/newsletters/waiting/${id}/approve`);
+  return data;
+};
+
+export const discardWaitingEmail = async (id: number): Promise<void> => {
+  await api.delete(`/newsletters/waiting/${id}`);
+};
+
+export const getNewsletters = async (): Promise<Newsletter[]> => {
+  const { data } = await api.get("/newsletters");
+  return data;
+};
+
+export const updateNewsletter = async (
+  id: number,
+  update: { mode?: NewsletterMode; is_active?: boolean; name?: string }
+): Promise<Newsletter> => {
+  const { data } = await api.put(`/newsletters/${id}`, update);
+  return data;
+};
+
+/** A newsletter issue that is one long text, for the reading view */
+export const getReadingView = async (articleId: number): Promise<ReadingView> => {
+  const { data } = await api.get(`/articles/${articleId}/reading`);
+  return data;
 };

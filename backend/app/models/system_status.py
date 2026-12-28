@@ -21,3 +21,9 @@ class SystemStatus(Base):
 
     # Image storage: since when downloads are refused because the limit is reached
     storage_full_since = Column(DateTime, nullable=True)
+
+    # Newsletter mailbox: last good check, kind of the last problem, since when
+    mailbox_last_success_at = Column(DateTime, nullable=True)
+    mailbox_last_error_kind = Column(String, nullable=True)
+    mailbox_last_error_at = Column(DateTime, nullable=True)
+    mailbox_failing_since = Column(DateTime, nullable=True)

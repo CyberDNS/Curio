@@ -59,6 +59,8 @@ async def fetch_feeds(
         )
         if not feed:
             raise HTTPException(status_code=404, detail="Feed not found")
+        if feed.is_newsletter:
+            raise HTTPException(status_code=400, detail="Newsletters arrive by email")
 
         result = await fetcher.fetch_single_feed(feed, days_back=days_back)
         name = feed.source_title or feed.title or feed.url

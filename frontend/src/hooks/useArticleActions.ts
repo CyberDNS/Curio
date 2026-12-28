@@ -7,6 +7,7 @@ import {
 } from "../services/api";
 import { patchArticleInCaches } from "./articleCache";
 import { limitReachedText } from "../utils/aiUsage";
+import { isReadingLink, openReading } from "../utils/readingView";
 
 /**
  * Shared hook for common article actions (mark as read, dismiss, reprocess)
@@ -49,9 +50,29 @@ export function useArticleActions() {
   /** For links that open the source themselves */
   const recordOpen = (id: number) => openMutation.mutate(id);
 
+  /** Open an article: at its source, or in Curio's reading view for a
+   * newsletter issue that has no page elsewhere. Both count as opened. */
   const handleClick = (article: { id: number; link: string }) => {
     recordOpen(article.id);
+    if (isReadingLink(article.link)) {
+      openReading({ kind: "article", id: article.id });
+      return;
+    }
     window.open(article.link, "_blank");
+  };
+
+  /** For links that open the source themselves: a reading-view article
+   * opens the dialog instead of following its internal link. */
+  const handleLinkClick = (
+    e: React.MouseEvent,
+    article: { id: number; link: string }
+  ) => {
+    if (isReadingLink(article.link)) {
+      e.preventDefault();
+      handleClick(article);
+      return;
+    }
+    recordOpen(article.id);
   };
 
   const handleDismiss = (
@@ -82,6 +103,7 @@ export function useArticleActions() {
     dismissMutation,
     reprocessMutation,
     handleClick,
+    handleLinkClick,
     recordOpen,
     handleDismiss,
     handleReprocess,

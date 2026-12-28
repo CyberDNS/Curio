@@ -74,8 +74,55 @@ class FeedScheduler:
         finally:
             db.close()
 
+    async def check_newsletters(self):
+        """Read the newsletter mailbox; rate new issues right away.
+
+        The mailbox is read in a worker thread with its own session. New
+        articles are rated and the readers' newspapers updated at once,
+        instead of waiting for the next feed run.
+        """
+        from app.services.newsletter_mailbox import check_and_record
+
+        def check():
+            db = SessionLocal()
+            try:
+                return check_and_record(db)
+            finally:
+                db.close()
+
+        try:
+            result = await asyncio.to_thread(check)
+        except Exception as e:
+            logger.error(f"Error in newsletter check: {e!r}")
+            return
+        if not result or not result.readers_with_articles:
+            return
+
+        db = SessionLocal()
+        try:
+            processor = LLMProcessor(db)
+            generator = NewspaperGenerator(db)
+            for user_id in sorted(result.readers_with_articles):
+                await processor.process_articles(user_id=user_id)
+                await generator.generate_newspaper_for_user(user_id)
+        except Exception as e:
+            logger.error(f"Error rating new newsletter issues: {e!r}")
+        finally:
+            db.close()
+
     def start(self):
         """Start the scheduler."""
+        if settings.newsletters_enabled:
+            self.scheduler.add_job(
+                self.check_newsletters,
+                trigger=IntervalTrigger(
+                    minutes=max(1, settings.NEWSLETTER_CHECK_INTERVAL)
+                ),
+                id="check_newsletters",
+                name="Read the newsletter mailbox",
+                replace_existing=True,
+                max_instances=1,
+            )
         self.scheduler.add_job(
             self.fetch_and_process,
             trigger=IntervalTrigger(minutes=settings.RSS_FETCH_INTERVAL),

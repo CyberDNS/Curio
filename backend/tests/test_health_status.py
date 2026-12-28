@@ -379,6 +379,7 @@ class TestStatusEndpoint:
             "failing_feeds": 1,
             "ratings_delayed": True,
             "operator": None,
+            "newsletters": False,
             "version": get_version(),
         }
 

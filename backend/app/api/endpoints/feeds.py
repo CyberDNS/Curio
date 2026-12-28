@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models.feed import Feed
+from app.models.feed import NEWSLETTER, Feed
 from app.models.source_preference_reset import SourcePreferenceReset
 from app.models.user import User
 from app.schemas.feed import (
@@ -49,7 +49,15 @@ limiter = Limiter(key_func=get_remote_address)
 
 
 def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
-    feed = db.query(Feed).filter(Feed.id == feed_id, Feed.user_id == user.id).first()
+    feed = (
+        db.query(Feed)
+        .filter(
+            Feed.id == feed_id,
+            Feed.user_id == user.id,
+            Feed.source_type != NEWSLETTER,  # Not searched for, not repaired
+        )
+        .first()
+    )
     if not feed:
         raise HTTPException(status_code=404, detail="Feed not found")
     return feed
@@ -90,10 +98,12 @@ def get_feeds(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get all RSS feeds for the current user."""
+    """Get all RSS feeds and news sitemaps of the current user.
+
+    Newsletters are listed by /api/newsletters."""
     feeds = (
         db.query(Feed)
-        .filter(Feed.user_id == current_user.id)
+        .filter(Feed.user_id == current_user.id, Feed.source_type != NEWSLETTER)
         .offset(skip)
         .limit(limit)
         .all()
@@ -169,6 +179,10 @@ async def update_feed(
         raise HTTPException(status_code=404, detail="Feed not found")
 
     update_data = feed_update.model_dump(exclude_unset=True)
+    if feed.is_newsletter:
+        # A newsletter is its sender's address: it cannot get another one
+        update_data.pop("url", None)
+        update_data.pop("fetch_interval", None)
     if update_data.get("url") and update_data["url"] != feed.url:
         await refuse_internal_address(update_data["url"])
     subscription_changed = (

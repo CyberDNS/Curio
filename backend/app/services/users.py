@@ -11,6 +11,7 @@ from app.models.article import Article
 from app.models.article_open import ArticleOpen
 from app.models.category import Category
 from app.models.feed import Feed
+from app.models.held_email import HeldEmail
 from app.models.instance_setting import InstanceSetting
 from app.models.newspaper import Newspaper
 from app.models.saved_article import SavedArticle, Tag, saved_article_tags
@@ -156,6 +157,7 @@ def delete_user(db: Session, user_id: int) -> dict:
         Feed,
         Category,
         AIUsage,
+        HeldEmail,
     ):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))

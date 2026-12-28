@@ -1,0 +1,9 @@
+From: Deals Daily <offers@deals-daily.example>
+To: {to}
+Subject: You have been selected!
+Date: Mon, 28 Dec 2026 09:00:00 +0000
+Message-ID: <offer-77@deals-daily.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Claim your prize at https://deals-daily.example/claim?utm_source=mail now.

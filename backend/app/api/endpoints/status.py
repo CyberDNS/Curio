@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.version import get_version
 from app.models.article import Article
@@ -12,6 +13,7 @@ from app.models.system_status import SystemStatus
 from app.models.user import User
 from app.schemas.status import (
     AIStatus,
+    MailboxStatus,
     OperatorStatus,
     OwnAIUsage,
     Status,
@@ -62,6 +64,7 @@ def get_status(
                 full=bool(system and system.storage_full_since),
                 full_since=system.storage_full_since if system else None,
             ),
+            mailbox=_mailbox_status(system) if settings.newsletters_enabled else None,
         )
 
     usage = ai_usage.usage_today(db, current_user.id)
@@ -80,5 +83,16 @@ def get_status(
         ratings_delayed=ai_failing,
         operator=operator,
         ai_usage=own_usage,
+        newsletters=settings.newsletters_enabled,
         version=get_version(),
+    )
+
+
+def _mailbox_status(system: SystemStatus | None) -> MailboxStatus:
+    failing = bool(system and system.mailbox_failing_since)
+    return MailboxStatus(
+        failing=failing,
+        error_kind=system.mailbox_last_error_kind if failing else None,
+        failing_since=system.mailbox_failing_since if system else None,
+        last_success_at=system.mailbox_last_success_at if system else None,
     )

@@ -1,0 +1,13 @@
+From: Tidepool Notes <hello@tidepool-notes.example>
+To: {to}
+Subject: Please confirm your subscription to Tidepool Notes
+Date: Mon, 28 Dec 2026 08:00:00 +0000
+Message-ID: <confirm-0001@tidepool-notes.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body>
+<p>Thanks for signing up. One more step:</p>
+<p><a href="https://tidepool-notes.example/confirm?token=a1b2c3&amp;list=7&amp;utm_source=email">Confirm my subscription</a></p>
+<p>If you did not ask for this, ignore this email.</p>
+</body></html>

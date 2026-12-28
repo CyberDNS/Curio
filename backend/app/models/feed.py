@@ -13,6 +13,8 @@ from sqlalchemy.orm import relationship
 from app.core.clock import utcnow
 from app.core.database import Base
 
+NEWSLETTER = "newsletter"
+
 
 class Feed(Base):
     __tablename__ = "feeds"
@@ -20,7 +22,9 @@ class Feed(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     url = Column(String, nullable=False, index=True)
-    # What the address is: "rss" (RSS/Atom feed) or "news_sitemap"
+    # What the address is: "rss" (RSS/Atom feed), "news_sitemap", or
+    # "newsletter": emails from one sender, approved by this reader, with the
+    # address "mailto:<sender>". Newsletters are never fetched over the web.
     source_type = Column(String, nullable=False, default="rss", server_default="rss")
     title = Column(String)
     source_title = Column(String)  # User-friendly source name for display
@@ -48,6 +52,11 @@ class Feed(Base):
     load_full_text = Column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    # Newsletters only: how an issue becomes articles ("auto", "single": one
+    # article, "links": one article per linked item) and the sender's
+    # unsubscribe link (https or mailto) from its last issue
+    newsletter_mode = Column(String, nullable=True)
+    unsubscribe_url = Column(String, nullable=True)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -56,3 +65,7 @@ class Feed(Base):
     articles = relationship(
         "Article", back_populates="feed"
     )  # No cascade delete: articles remain when feed is deleted
+
+    @property
+    def is_newsletter(self) -> bool:
+        return self.source_type == NEWSLETTER

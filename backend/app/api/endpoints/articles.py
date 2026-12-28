@@ -19,6 +19,7 @@ from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import ArticleIds, ArticleUpdate, LearnedSubject
 from app.schemas.article import ArticleList as ArticleListSchema
+from app.schemas.newsletter import ReadingView
 from app.services.duplicate_detector import lead_key
 from app.services.learned import rescore_penalised
 from app.services.source_preference import source_preferences
@@ -279,6 +280,34 @@ def get_article(
         raise HTTPException(status_code=404, detail="Article not found")
 
     return article
+
+
+@router.get("/{article_id}/reading", response_model=ReadingView)
+def get_reading_view(
+    article_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """A newsletter issue that is one long text, for Curio's reading view.
+
+    The HTML was sanitised when the issue arrived; images carry their
+    address in data-src for the image proxy. Opening it is recorded with
+    POST /open, like a click through to a source."""
+    validate_positive_int(article_id, "article_id")
+    article = (
+        db.query(Article)
+        .options(joinedload(Article.feed))
+        .filter(Article.id == article_id, Article.user_id == current_user.id)
+        .first()
+    )
+    if not article or article.newsletter_html is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return ReadingView(
+        title=article.title,
+        source=article.source_name or article.author,
+        sent_at=article.published_date,
+        html=article.newsletter_html,
+    )
 
 
 @router.put("/{article_id}", response_model=ArticleSchema)
