@@ -8,6 +8,7 @@ from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User, UserState
+from app.services.duplicate_detector import repick_leads_for_user
 from app.services.subscriptions import ranking_score
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,10 @@ class NewspaperGenerator:
             target_date = datetime.now().date()
 
         target_date_str = target_date.isoformat()
+
+        # Lead each story with the article the reader prefers now; stories
+        # already in a newspaper keep their lead (the page holds still)
+        repick_leads_for_user(self.db, user_id)
 
         # Get existing newspaper if it exists
         existing_newspaper = (

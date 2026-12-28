@@ -19,6 +19,8 @@ from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import ArticleIds, ArticleUpdate
 from app.schemas.article import ArticleList as ArticleListSchema
+from app.services.duplicate_detector import lead_key
+from app.services.source_preference import source_preferences
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -295,11 +297,14 @@ def get_related_articles(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get related articles (duplicates) for a given article."""
-    # Validate article_id
+    """The other articles of an article's story.
+
+    The article that leads the story comes first, marked ``leads_story``,
+    also when the list is asked for from the lead itself. The others follow
+    in the order Curio would pick them to lead. No story: an empty list.
+    """
     validate_positive_int(article_id, "article_id")
 
-    # Get the article
     article = (
         db.query(Article)
         .filter(Article.id == article_id, Article.user_id == current_user.id)
@@ -308,57 +313,59 @@ def get_related_articles(
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
 
-    related_articles = []
-
-    # If this article is a duplicate, get the original and other duplicates
-    if article.is_duplicate and article.duplicate_of_id:
-        # Safeguard: don't allow self-referencing duplicates
-        if article.duplicate_of_id == article_id:
-            logger.warning(
-                f"Article {article_id} has self-referencing duplicate_of_id, skipping"
-            )
-            return []
-
-        # Get the original article
-        original = (
-            db.query(Article)
-            .options(joinedload(Article.feed))
-            .filter(
-                Article.id == article.duplicate_of_id,
-                Article.user_id == current_user.id,
-            )
-            .first()
+    lead_id = (
+        article.duplicate_of_id
+        if article.is_duplicate and article.duplicate_of_id
+        else article.id
+    )
+    members = (
+        db.query(Article)
+        .options(joinedload(Article.feed))
+        .filter(
+            Article.user_id == current_user.id,
+            (Article.id == lead_id) | (Article.duplicate_of_id == lead_id),
         )
-        if original and original.id != article_id:
-            related_articles.append(original)
+        .all()
+    )
+    lead = next((a for a in members if a.id == lead_id), None)
+    others = [a for a in members if a.id not in (lead_id, article_id)]
+    if lead is None or (lead_id == article_id and not others):
+        return []
 
-        # Get other duplicates of the same original
-        other_duplicates = (
-            db.query(Article)
-            .options(joinedload(Article.feed))
-            .filter(
-                Article.duplicate_of_id == article.duplicate_of_id,
-                Article.id != article_id,
-                Article.user_id == current_user.id,
-            )
-            .all()
-        )
-        related_articles.extend(other_duplicates)
+    preferences = source_preferences(db, current_user.id)
+    others.sort(key=lambda a: lead_key(a, preferences), reverse=True)
+    return [
+        ArticleSchema.model_validate(lead).model_copy(update={"leads_story": True}),
+        *(ArticleSchema.model_validate(a) for a in others),
+    ]
 
-    # If this article is the original, get all its duplicates
-    else:
-        duplicates = (
-            db.query(Article)
-            .options(joinedload(Article.feed))
-            .filter(
-                Article.duplicate_of_id == article_id,
-                Article.user_id == current_user.id,
-            )
-            .all()
-        )
-        related_articles.extend(duplicates)
 
-    return related_articles
+@router.post("/{article_id}/open", response_model=ArticleSchema)
+def open_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record that the reader clicked through to the article's source.
+
+    The article counts as read; its first open teaches Curio that the reader
+    likes its source (see ``source_preference``)."""
+    validate_positive_int(article_id, "article_id")
+
+    article = (
+        db.query(Article)
+        .filter(Article.id == article_id, Article.user_id == current_user.id)
+        .first()
+    )
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    article.is_read = True
+    if article.opened_at is None:
+        article.opened_at = utcnow()
+    db.commit()
+    db.refresh(article)
+    return article
 
 
 @router.post("/mark-all-read")

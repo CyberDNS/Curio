@@ -170,6 +170,12 @@ export const getArticlesBatch = async (
   return data;
 };
 
+/** Records that the reader clicked through to the article's source */
+export const openArticle = async (id: number): Promise<Article> => {
+  const { data } = await api.post(`/articles/${id}/open`);
+  return data;
+};
+
 export const updateArticle = async (
   id: number,
   update: Partial<Article>

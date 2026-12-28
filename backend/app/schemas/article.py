@@ -68,9 +68,12 @@ class Article(ArticleBase):
     is_duplicate: bool = False
     duplicate_of_id: int | None = None
     title_embedding: str | None = None  # JSON string of embedding vector
+    # Only in the related articles of a story: this article leads it
+    leads_story: bool = False
 
     # Metadata
     is_read: bool = False  # False = "NEW" article, True = opened
+    opened_at: UTCDateTime | None = None  # First click through to the source
     is_dismissed: bool = False
     is_shown: bool = False
     created_at: UTCDateTime

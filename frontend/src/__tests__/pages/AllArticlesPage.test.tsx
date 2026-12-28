@@ -18,6 +18,7 @@ vi.mock("../../services/api", () => ({
   getFeeds: vi.fn(),
   getRelatedArticles: vi.fn(),
   downvoteArticle: vi.fn(),
+  openArticle: vi.fn(),
   runFullUpdate: vi.fn(),
   explainScoreAdjustment: vi.fn(),
   getProxiedImageUrl: (url: string | null) => url,
@@ -323,10 +324,23 @@ describe("All Articles page", () => {
       expect(screen.queryByText("Score Adjustment Explanation")).not.toBeInTheDocument();
     });
 
-    it("shows related articles of a duplicate", async () => {
+    it("shows related articles of a duplicate, the leading source first and marked", async () => {
       setUp();
+      vi.mocked(api.openArticle).mockResolvedValue(duplicate);
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
       vi.mocked(api.getRelatedArticles).mockResolvedValue([
-        buildArticle({ id: 50, llm_title: "The original rocket story" }),
+        buildArticle({
+          id: 50,
+          llm_title: "The original rocket story",
+          feed_source_title: "Moon Daily",
+          leads_story: true,
+        }),
+        buildArticle({
+          id: 51,
+          link: "https://example.com/51",
+          llm_title: "A third rocket story",
+          feed_source_title: "Orbit Times",
+        }),
       ]);
       const { user } = await renderAllPage();
 
@@ -335,8 +349,37 @@ describe("All Articles page", () => {
       ).not.toBeInTheDocument();
       await user.click(rowOf("Another rocket story").getByTitle("View related articles"));
 
-      expect(await screen.findByText("The original rocket story")).toBeInTheDocument();
+      const lead = await screen.findByTestId("story-lead");
+      expect(within(lead).getByText("Leads · Moon Daily")).toBeInTheDocument();
+      expect(within(lead).getByText("The original rocket story")).toBeInTheDocument();
+      expect(within(lead).queryByText("A third rocket story")).not.toBeInTheDocument();
+      expect(screen.getByText(/leads this story/)).toHaveTextContent(
+        "Moon Daily leads this story"
+      );
+      const titles = screen
+        .getAllByText(/rocket story/)
+        .map((t) => t.textContent)
+        .filter((t) => t !== "Another rocket story");
+      expect(titles).toEqual(["The original rocket story", "A third rocket story"]);
       expect(api.getRelatedArticles).toHaveBeenCalledWith(2);
+
+      // Opening an article from the list counts as an open
+      await user.click(screen.getByText("A third rocket story"));
+      expect(openSpy).toHaveBeenCalledWith("https://example.com/51", "_blank");
+      await waitFor(() => expect(api.openArticle).toHaveBeenCalledWith(51));
+      openSpy.mockRestore();
+    });
+
+    it("records an open when the source is viewed from a row", async () => {
+      setUp();
+      vi.mocked(api.openArticle).mockResolvedValue(adjusted);
+      const { user } = await renderAllPage();
+
+      const view = rowOf("Rockets land on the moon").getByRole("link", { name: /View/ });
+      view.addEventListener("click", (e) => e.preventDefault());
+      await user.click(view);
+
+      await waitFor(() => expect(api.openArticle).toHaveBeenCalledWith(1));
     });
 
     it("compares selected articles", async () => {

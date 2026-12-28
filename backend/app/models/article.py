@@ -92,6 +92,9 @@ class Article(Base):
     # Metadata
     # Reading state: three separate facts per article
     is_read = Column(Boolean, default=False)  # Opened. False = "NEW" article
+    # When the reader first clicked through to the source. Unlike is_read it is
+    # never set by "mark all as read", so it tells which sources they choose.
+    opened_at = Column(DateTime, nullable=True)
     # Removed from the front page by the reader, without voting on it
     is_dismissed = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
@@ -113,9 +116,9 @@ class Article(Base):
 
     @property
     def feed_source_title(self):
-        """Dynamic property to get feed source title from relationship."""
+        """The name of the article's source: its feed's source title, else its title."""
         if self.feed:
-            return self.feed.source_title
+            return self.feed.source_title or self.feed.title
         elif self.feed_id is None:
             return "Nonexistent feed"  # Feed was deleted
         return None

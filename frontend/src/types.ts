@@ -80,10 +80,14 @@ export interface Article {
   is_duplicate: boolean;
   duplicate_of_id: number | null;
   title_embedding?: string | null; // JSON string of embedding vector - only in full article view
+  /** Only in the related articles of a story: this article leads it */
+  leads_story?: boolean;
   // Newspaper tracking
   newspaper_appearances?: Record<string, string> | null; // { "2025-11-22": "today" | "technology" | ... } - only in full article view
   // Metadata
   is_read: boolean; // false = "NEW" article, true = opened
+  /** When the reader first clicked through to the source */
+  opened_at?: string | null;
   is_dismissed: boolean; // taken off the front page by the reader, no vote
   is_shown: boolean; // was on screen; moves down on the next front page
   created_at: string;
