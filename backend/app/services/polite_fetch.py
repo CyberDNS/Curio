@@ -2,12 +2,14 @@
 
 Curio names itself in the User-Agent, reads each site's robots.txt once and
 fetches nothing it disallows, waits the crawl delay a site asks for (up to a
-limit), and stops after a fixed number of requests and bytes. Every request,
+limit), reads at most a few addresses of a site at the same time, also across
+the fetchers of one run, and stops after a fixed number of requests and bytes. Every request,
 also behind a redirect, goes through the address checks of safe_fetch.
 """
 
 import asyncio
 import time
+import weakref
 import zlib
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
@@ -32,6 +34,18 @@ MAX_ROBOTS_SIZE = 512 * 1024
 # A site that asks for more is still read, but not slower than this
 MAX_CRAWL_DELAY = 5.0
 REQUEST_TIMEOUT = httpx.Timeout(10.0)
+# Requests to one site that run at the same time, whichever fetcher makes them
+MAX_REQUESTS_PER_SITE = 2
+
+# Per event loop: the open request slots of each site
+_site_slots: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _site_slot(origin: str) -> asyncio.Semaphore:
+    slots = _site_slots.setdefault(asyncio.get_running_loop(), {})
+    if origin not in slots:
+        slots[origin] = asyncio.Semaphore(MAX_REQUESTS_PER_SITE)
+    return slots[origin]
 
 
 def user_agent() -> str:
@@ -186,10 +200,13 @@ class PoliteFetcher:
 
         A gzip file (sitemap.xml.gz) is unpacked on the fly. The unpacked body
         is limited to max_size; the caller may stop reading at any point.
+        The site's request slot is held until then (robots.txt reads take none,
+        so waiting for one cannot block a slot's holder).
         """
-        async with self._open(url, accept, True) as (response, final):
-            async with aclosing(self._body(response, max_size)) as chunks:
-                yield response, final, chunks
+        async with _site_slot(_origin(parse_url(url))):
+            async with self._open(url, accept, True) as (response, final):
+                async with aclosing(self._body(response, max_size)) as chunks:
+                    yield response, final, chunks
 
     async def _body(
         self, response: httpx.Response, max_size: int

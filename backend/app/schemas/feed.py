@@ -16,6 +16,8 @@ class FeedBase(BaseModel):
     description: str | None = None
     is_active: bool = True
     fetch_interval: int = 60
+    # Read the page of an article whose feed text is short, for the AI
+    load_full_text: bool = True
 
 
 class FeedCreate(FeedBase):
@@ -30,6 +32,7 @@ class FeedUpdate(BaseModel):
     is_active: bool | None = None
     fetch_interval: int | None = None
     is_subscribed: bool | None = None
+    load_full_text: bool | None = None
 
 
 class Feed(FeedBase):

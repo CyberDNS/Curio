@@ -64,6 +64,31 @@ describe("FeedSettings", () => {
     );
   };
 
+  describe("Long addresses", () => {
+    it("keeps all buttons and truncates a very long address", async () => {
+      const longUrl = "https://example.com/" + "a".repeat(200) + ".xml";
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        {
+          ...mockFeeds[0],
+          url: longUrl,
+          failing_since: "2024-01-01T00:00:00Z",
+          last_error: "Could not load " + longUrl,
+        },
+      ] as never);
+
+      renderComponent();
+
+      const address = await screen.findByText(longUrl);
+      expect(address).toHaveClass("truncate");
+      expect(address.parentElement).toHaveClass("min-w-0");
+      expect(screen.getByTitle("Edit feed")).toBeInTheDocument();
+      expect(screen.getByTitle("Fetch this feed")).toBeInTheDocument();
+      expect(screen.getByTitle("Delete feed").parentElement).toHaveClass(
+        "shrink-0"
+      );
+    });
+  });
+
   describe("Feed Deletion", () => {
     it("should successfully delete a feed when user confirms", async () => {
       // Setup
@@ -215,6 +240,50 @@ describe("FeedSettings", () => {
       });
 
       confirmSpy.mockRestore();
+    });
+  });
+
+  describe("Full text setting", () => {
+    it("is on for a source and can be switched off in the edit form", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.getFeeds).mockResolvedValue([mockFeeds[0]]);
+      vi.mocked(api.updateFeed).mockResolvedValue({
+        ...mockFeeds[0],
+        load_full_text: false,
+      });
+      renderComponent();
+
+      await user.click(await screen.findByTitle("Edit feed"));
+      const toggle = screen.getByRole("checkbox", {
+        name: "Load full text of short articles",
+      });
+      expect(toggle).toBeChecked();
+
+      await user.click(toggle);
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+      await waitFor(() =>
+        expect(api.updateFeed).toHaveBeenCalledWith(
+          1,
+          expect.objectContaining({ load_full_text: false })
+        )
+      );
+    });
+
+    it("shows a source switched off as off", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        { ...mockFeeds[0], load_full_text: false },
+      ]);
+      renderComponent();
+
+      await user.click(await screen.findByTitle("Edit feed"));
+
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Load full text of short articles",
+        })
+      ).not.toBeChecked();
     });
   });
 });

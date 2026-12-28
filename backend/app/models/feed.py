@@ -1,4 +1,13 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, false
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    false,
+    true,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.clock import utcnow
@@ -33,6 +42,11 @@ class Feed(Base):
     # as locked for them and rank like free ones. Personal, like the feed row.
     is_subscribed = Column(
         Boolean, nullable=False, default=False, server_default=false()
+    )
+    # When the source sends only a short text, Curio reads the article's page
+    # and gives its main text to the AI
+    load_full_text = Column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

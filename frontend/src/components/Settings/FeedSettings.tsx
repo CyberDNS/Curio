@@ -99,7 +99,7 @@ function FeedHealth({ feed }: { feed: Feed }) {
         role="status"
       >
         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-        <div>
+        <div className="min-w-0 break-words">
           <p className="font-semibold">
             Failing for {durationSince(feed.failing_since)}
             {feed.last_error && `: ${feed.last_error}`}
@@ -299,6 +299,7 @@ export default function FeedSettings() {
           description: editingFeed.description,
           is_active: editingFeed.is_active,
           fetch_interval: editingFeed.fetch_interval,
+          load_full_text: editingFeed.load_full_text ?? true,
         },
       });
     }
@@ -480,6 +481,28 @@ export default function FeedSettings() {
                       <span className="text-sm font-medium">Active</span>
                     </label>
                   </div>
+                  <div>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={editingFeed.load_full_text ?? true}
+                        onChange={(e) =>
+                          setEditingFeed({
+                            ...editingFeed,
+                            load_full_text: e.target.checked,
+                          })
+                        }
+                        className="w-4 h-4"
+                      />
+                      <span className="text-sm font-medium">
+                        Load full text of short articles
+                      </span>
+                    </label>
+                    <p className="text-xs text-newspaper-600 mt-1">
+                      When this source sends only a teaser, Curio reads the
+                      article&apos;s page so the AI can judge and summarise it
+                    </p>
+                  </div>
                   <div className="flex gap-2">
                     <button
                       type="submit"
@@ -501,11 +524,11 @@ export default function FeedSettings() {
             ) : (
               // Display mode
               <div
-                className={`flex justify-between items-center p-4 border bg-white ${
+                className={`flex justify-between items-center gap-3 p-4 border bg-white ${
                   feed.failing_since ? "border-red-300" : "border-newspaper-300"
                 }`}
               >
-                <div className="flex-1">
+                <div className="flex-1 min-w-0 break-words">
                   <h4 className="font-semibold">
                     {feed.title || "Untitled Feed"}
                   </h4>
@@ -517,7 +540,10 @@ export default function FeedSettings() {
                       Source: {feed.source_title}
                     </p>
                   )}
-                  <p className="text-sm text-newspaper-600 truncate">
+                  <p
+                    className="text-sm text-newspaper-600 truncate"
+                    title={feed.url}
+                  >
                     {feed.url}
                   </p>
                   <SubscribeSwitch feed={feed} />
@@ -528,7 +554,7 @@ export default function FeedSettings() {
                     </span>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 shrink-0">
                   <button
                     onClick={() => setEditingFeed(feed)}
                     className="p-2 text-newspaper-600 hover:bg-newspaper-100 rounded-sm transition-colors"

@@ -62,21 +62,26 @@ class ArticlePage:
     # What the publisher's structured data says: True paywalled, False free,
     # None nothing said
     paywalled: bool | None
+    # The whole page, when it was asked for and fit within MAX_PAGE_SIZE
+    html: bytes | None = None
 
 
 def _content_type(response: httpx.Response) -> str:
     return response.headers.get("content-type", "").split(";")[0].strip().lower()
 
 
-async def read_article_page(fetcher: PoliteFetcher, url: str) -> ArticlePage:
+async def read_article_page(
+    fetcher: PoliteFetcher, url: str, *, whole: bool = False
+) -> ArticlePage:
     """Read an article page as far as needed.
 
     The head is always read. Most publishers put their structured data there;
     when the head says nothing about a paywall, reading goes on through the
-    body until a script block answers or the page ends. Reading stops at
+    body until a script block answers or the page ends. With whole, the page
+    is read to its end and kept (for its main text). Reading stops at
     MAX_PAGE_SIZE: a larger page counts with what was read up to there, as
-    long as its head fit. Raises FetchError (or httpx errors) when it cannot
-    be read.
+    long as its head fit, and is not kept. Raises FetchError (or httpx
+    errors) when it cannot be read.
     """
     async with fetcher.stream(url, max_size=MAX_PAGE_SIZE, accept=PAGE_ACCEPT) as (
         response,
@@ -93,6 +98,7 @@ async def read_article_page(fetcher: PoliteFetcher, url: str) -> ArticlePage:
         head_end: int | None = None
         paywalled = None
         decided = False
+        complete = False
         try:
             async for chunk in chunks:
                 start = max(0, len(body) - 16)
@@ -103,12 +109,16 @@ async def read_article_page(fetcher: PoliteFetcher, url: str) -> ArticlePage:
                     if at < 0:
                         continue
                     head_end = start + at + len(b"</head>")
-                elif b"</script" not in new:
+                    if whole:
+                        continue
+                elif whole or b"</script" not in new:
                     continue
                 paywalled = declared_paywall(bytes(body))
                 if paywalled is not None:
                     decided = True
                     break
+            else:
+                complete = True
         except ResponseTooLargeError:
             # Past the size cap: what was read still counts once the head is in
             if head_end is None:
@@ -116,7 +126,12 @@ async def read_article_page(fetcher: PoliteFetcher, url: str) -> ArticlePage:
         if not decided:
             paywalled = declared_paywall(bytes(body))
         head = bytes(body[:head_end]) if head_end is not None else bytes(body)
-        return ArticlePage(url=str(final), head=head, paywalled=paywalled)
+        return ArticlePage(
+            url=str(final),
+            head=head,
+            paywalled=paywalled,
+            html=bytes(body) if whole and complete else None,
+        )
 
 
 @dataclass
@@ -133,8 +148,9 @@ class ArticlePages:
     def exhausted(self) -> bool:
         return self.pages_read >= self.max_pages or self.fetcher.exhausted
 
-    async def read(self, link: str) -> ArticlePage | None:
-        """The article's page, or None when it cannot be read.
+    async def read(self, link: str, *, whole: bool = False) -> ArticlePage | None:
+        """The article's page, or None when it cannot be read. With whole the
+        page is read to its end, for its main text.
 
         Raises PageLimitReachedError, without a request, when the run's limit
         is reached: the article is not to be counted as tried.
@@ -144,7 +160,7 @@ class ArticlePages:
         self.pages_read += 1
         self.links.add(link)
         try:
-            return await read_article_page(self.fetcher, link)
+            return await read_article_page(self.fetcher, link, whole=whole)
         except FetchBudgetExceededError as e:
             raise PageLimitReachedError from e
         except Exception as e:

@@ -23,6 +23,8 @@ export interface Feed {
   rediscovered_at?: string | null;
   /** The reader pays for this source: its articles carry no paywall mark */
   is_subscribed?: boolean;
+  /** When the feed sends only a short text, Curio reads the article's page for the AI */
+  load_full_text?: boolean;
   fetch_interval: number;
   created_at: string;
   updated_at: string;
