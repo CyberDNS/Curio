@@ -1,10 +1,12 @@
 """A story that develops comes back as an update
 
-An article that brings its story back as an update points to the article the
-reader had seen. Existing stories have no updates, so the column starts empty.
+An article that brings its story back as an update points to the newest
+article the story had when the update came; the story's articles up to that
+one are its earlier part. Existing stories have no updates, so the column
+starts empty.
 
 Revision ID: c4e7a9b1d3f5
-Revises: b9d4f6a2e3c7
+Revises: c1e7a9b3d5f2
 Create Date: 2026-12-28 15:00:00.000000
 
 """
@@ -15,7 +17,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c4e7a9b1d3f5"
-down_revision = "b9d4f6a2e3c7"
+down_revision = "c1e7a9b3d5f2"
 branch_labels = None
 depends_on = None
 
