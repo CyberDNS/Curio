@@ -89,7 +89,6 @@ export default function AllArticlesPage() {
         onClose={state.closeRelated}
         relatedArticles={state.relatedArticles}
         isLoading={state.loadingRelated}
-        onArticleClick={(article) => window.open(article.link, "_blank")}
         getCategoryName={state.getCategoryName}
       />
 

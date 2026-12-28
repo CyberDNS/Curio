@@ -1,5 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { getArticle, updateArticle, reprocessArticle } from "../services/api";
+import {
+  getArticle,
+  openArticle,
+  updateArticle,
+  reprocessArticle,
+} from "../services/api";
 import { patchArticleInCaches } from "./articleCache";
 
 /**
@@ -11,8 +16,10 @@ import { patchArticleInCaches } from "./articleCache";
 export function useArticleActions() {
   const queryClient = useQueryClient();
 
-  const markReadMutation = useMutation({
-    mutationFn: (id: number) => updateArticle(id, { is_read: true }),
+  // Clicking through to the source: the article is read, and Curio learns
+  // which sources the reader prefers. Being on screen is no open.
+  const openMutation = useMutation({
+    mutationFn: (id: number) => openArticle(id),
     onMutate: (id: number) =>
       patchArticleInCaches(queryClient, id, { is_read: true }),
   });
@@ -35,14 +42,11 @@ export function useArticleActions() {
       patchArticleInCaches(queryClient, article.id, article),
   });
 
-  const handleClick = (article: {
-    id: number;
-    is_read: boolean;
-    link: string;
-  }) => {
-    if (!article.is_read) {
-      markReadMutation.mutate(article.id);
-    }
+  /** For links that open the source themselves */
+  const recordOpen = (id: number) => openMutation.mutate(id);
+
+  const handleClick = (article: { id: number; link: string }) => {
+    recordOpen(article.id);
     window.open(article.link, "_blank");
   };
 
@@ -70,10 +74,11 @@ export function useArticleActions() {
   };
 
   return {
-    markReadMutation,
+    openMutation,
     dismissMutation,
     reprocessMutation,
     handleClick,
+    recordOpen,
     handleDismiss,
     handleReprocess,
   };

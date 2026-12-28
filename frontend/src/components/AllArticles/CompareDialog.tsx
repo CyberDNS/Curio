@@ -1,5 +1,6 @@
 import { ExternalLink, Info, Loader2 } from "lucide-react";
 import type { Article } from "../../types";
+import { useArticleActions } from "../../hooks/useArticleActions";
 import { articleScore } from "./articleFilters";
 import { cosineSimilarity } from "./cosineSimilarity";
 import { displayTitle } from "./rowProps";
@@ -23,6 +24,7 @@ function ArticleDetails({
   onExplain: CompareDialogProps["onExplain"];
 }) {
   const { hasAdjustment, displayScore } = articleScore(article);
+  const { recordOpen } = useArticleActions();
   const embedding = article.title_embedding
     ? JSON.parse(article.title_embedding)
     : null;
@@ -92,6 +94,7 @@ function ArticleDetails({
         href={article.link}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={() => recordOpen(article.id)}
         className="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-blue-600 hover:text-blue-800"
       >
         <ExternalLink className="w-3 h-3" />

@@ -579,8 +579,8 @@ class TestNewspaper:
         assert set(paper.structure["today"]) == {lead.id, budget.id}
 
     async def test_lead_change_keeps_the_story_once(self, db_session, reader, battery):
-        """A better article joining a story already in the edition may lead
-        it now; the story still shows once."""
+        """A better article joining a story already in the edition does not
+        take its lead (the page holds still); the story still shows once."""
         lead, other, _ = battery
         await generate(db_session, reader)
         better = make_article(
@@ -596,7 +596,7 @@ class TestNewspaper:
         paper = await generate(db_session, reader)
         listed = paper.structure["today"] + list(section_ids(paper))
         assert len({lead.id, other.id, better.id} & set(listed)) == 1
-        assert better.id in paper.structure["today"]
+        assert lead.id in paper.structure["today"]
 
     async def test_all_page_lists_every_article(
         self, client, db_session, reader, battery
@@ -613,7 +613,11 @@ class TestNewspaper:
         related = client.get(
             f"/api/articles/{lead.id}/related", headers=headers_for(reader)
         ).json()
-        assert [a["id"] for a in related] == [other.id]
+        # The lead is listed first and marked, also when asked from the lead
+        assert [(a["id"], a["leads_story"]) for a in related] == [
+            (lead.id, True),
+            (other.id, False),
+        ]
 
     async def test_another_users_article_is_never_a_source(
         self, client, db_session, reader, other_reader, battery

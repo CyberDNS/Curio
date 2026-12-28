@@ -11,6 +11,7 @@ providing better semantic matching than title-only comparison. This helps catch:
 import copy
 import json
 import logging
+from collections.abc import Mapping
 from datetime import timedelta
 
 from sqlalchemy import and_
@@ -20,18 +21,22 @@ from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.article import Article
 from app.services.llm_client import create_embedding_client
+from app.services.source_preference import preference_of, source_preferences
 
 logger = logging.getLogger(__name__)
 
 
-def lead_key(a: Article) -> tuple:
+def lead_key(a: Article, preferences: Mapping[int, int] | None = None) -> tuple:
     """Which article leads a group of duplicates: the highest key wins.
 
-    Not locked behind a paywall for the reader, then relevance score (desc),
-    published date (asc), created date (asc).
+    Not locked behind a paywall for the reader, then the reader's preference
+    for its source (``source_preferences``), then relevance score (desc),
+    published date (asc), created date (asc). Without preferences, or between
+    sources the reader likes equally, the order is score and dates alone.
     """
     return (
         not a.is_paywalled,
+        preference_of(a, preferences),
         a.relevance_score or 0.0,
         -(a.published_date.timestamp() if a.published_date else float("inf")),
         -(a.created_at.timestamp() if a.created_at else float("inf")),
@@ -42,8 +47,10 @@ def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
     """Choose the lead of the reader's groups of duplicates again.
 
     Needed when a subscription changes which articles are locked for the
-    reader. Groups whose lead already appeared in a newspaper keep it, so a
-    story does not change or show twice on a page being read.
+    reader, and before a newspaper is put together, since what the reader
+    opened and voted down changes which sources they prefer. Groups with an
+    article that already appeared in a newspaper keep their lead, so a story
+    does not change or show twice on a page being read.
     Returns the number of groups that got a new lead.
     """
     since = utcnow() - timedelta(days=days_back)
@@ -69,12 +76,15 @@ def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
         .filter(Article.user_id == user_id, Article.id.in_(groups.keys()))
         .all()
     }
+    preferences = source_preferences(db, user_id)
     changed = 0
     for lead_id, members in groups.items():
         lead = leads.get(lead_id)
-        if lead is None or lead.is_duplicate or lead.newspaper_appearances:
+        if lead is None or lead.is_duplicate:
             continue
-        best = max([lead, *members], key=lead_key)
+        if any(a.newspaper_appearances for a in [lead, *members]):
+            continue
+        best = max([lead, *members], key=lambda a: lead_key(a, preferences))
         if best is lead:
             continue
         for article in [lead, *members]:
@@ -327,7 +337,8 @@ class DuplicateDetector:
         # Only the reader's own articles, whatever the links say
         group = [a for a in members.values() if a.user_id == article.user_id]
 
-        root = max(group, key=lead_key)
+        preferences = source_preferences(self.db, article.user_id)
+        root = max(group, key=lambda a: lead_key(a, preferences))
         dismissed = any(a.is_dismissed for a in group)
         for member in group:
             if member is root:
@@ -401,9 +412,10 @@ class DuplicateDetector:
 
         Priority:
         1. Free, or from a source the reader subscribes to, before paywalled
-        2. Highest relevance score
-        3. Earliest published date
-        4. Earliest created date
+        2. From the source the reader prefers
+        3. Highest relevance score
+        4. Earliest published date
+        5. Earliest created date
 
         Args:
             article: The new article being checked
@@ -415,7 +427,8 @@ class DuplicateDetector:
         # Include the current article in consideration
         all_articles = [article] + [a for a, _ in similar_articles]
 
-        best_article = max(all_articles, key=lead_key)
+        preferences = source_preferences(self.db, article.user_id)
+        best_article = max(all_articles, key=lambda a: lead_key(a, preferences))
 
         logger.info(
             f"Selected article {best_article.id} (score: {best_article.relevance_score}) "

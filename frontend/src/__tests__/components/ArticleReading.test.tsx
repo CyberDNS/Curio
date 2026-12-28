@@ -84,9 +84,10 @@ describe("Mark as read", () => {
 
       expect(openSpy).toHaveBeenCalledWith(unread.link, "_blank");
       await waitFor(() =>
-        expect(api.updateArticle).toHaveBeenCalledWith(1, { is_read: true })
+        expect(api.openArticle).toHaveBeenCalledWith(1)
       );
-      expect(api.updateArticle).toHaveBeenCalledTimes(1);
+      expect(api.openArticle).toHaveBeenCalledTimes(1);
+      expect(api.updateArticle).not.toHaveBeenCalled();
     }
   );
 
@@ -96,17 +97,21 @@ describe("Mark as read", () => {
     await user.click(articleWith("Unread story").getByRole("button", { name: /Read Article/ }));
 
     await waitFor(() =>
-      expect(api.updateArticle).toHaveBeenCalledWith(1, { is_read: true })
+      expect(api.openArticle).toHaveBeenCalledWith(1)
     );
-    expect(api.updateArticle).toHaveBeenCalledTimes(1);
+    expect(api.openArticle).toHaveBeenCalledTimes(1);
+    expect(api.updateArticle).not.toHaveBeenCalled();
   });
 
-  it("sends nothing for an article that is already read", async () => {
+  it("records the open also for an article that is already read", async () => {
+    // "Mark all as read" is no open: the click is what tells Curio which
+    // sources the reader chooses
     const { user } = await renderFrontPage();
 
     await user.click(screen.getByText("Story already read"));
 
     expect(openSpy).toHaveBeenCalledWith(alreadyRead.link, "_blank");
+    await waitFor(() => expect(api.openArticle).toHaveBeenCalledWith(2));
     expect(api.updateArticle).not.toHaveBeenCalled();
   });
 
@@ -115,7 +120,7 @@ describe("Mark as read", () => {
 
     await user.click(screen.getByText("Unread story"));
 
-    await waitFor(() => expect(api.updateArticle).toHaveBeenCalled());
+    await waitFor(() => expect(api.openArticle).toHaveBeenCalled());
     // The opened article stays where it is, without its badge
     expect(articleWith("Unread story").queryByText("UNREAD")).not.toBeInTheDocument();
     expect(titles()).toEqual(["Unread story", "Story already read"]);
@@ -146,6 +151,7 @@ describe("Scrolling past", () => {
 
       expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
       expect(api.updateArticle).not.toHaveBeenCalled();
+      expect(api.openArticle).not.toHaveBeenCalled();
       expect(articleWith("Unread story").getByText("UNREAD")).toBeInTheDocument();
     }
   );

@@ -8,7 +8,7 @@ import { mockArticle } from "../../test/mockData";
 
 // Create a test component that uses the hook
 function TestComponent({ article }: { article: Article }) {
-  const { handleClick, handleReprocess, markReadMutation } =
+  const { handleClick, handleReprocess, openMutation } =
     useArticleActions();
 
   return (
@@ -18,7 +18,7 @@ function TestComponent({ article }: { article: Article }) {
         Reprocess
       </button>
       <span data-testid="is-loading">
-        {markReadMutation.isPending ? "Loading" : "Not Loading"}
+        {openMutation.isPending ? "Loading" : "Not Loading"}
       </span>
     </div>
   );

@@ -8,6 +8,8 @@ from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User, UserState
+from app.services.duplicate_detector import repick_leads_for_user
+from app.services.source_preference import source_preferences
 from app.services.stories import Story, load_stories, story_language
 
 logger = logging.getLogger(__name__)
@@ -68,6 +70,10 @@ class NewspaperGenerator:
             target_date = datetime.now().date()
 
         target_date_str = target_date.isoformat()
+
+        # Lead each story with the article the reader prefers now; stories
+        # already in a newspaper keep their lead (the page holds still)
+        repick_leads_for_user(self.db, user_id)
 
         # Get existing newspaper if it exists
         existing_newspaper = (
@@ -164,7 +170,8 @@ class NewspaperGenerator:
 
         Important: Stories already in today's edition stay in it for the
         day; they can only move between "today" and category sections. Their
-        lead may change when an article joins the story.
+        lead stays, also when an article joins the story or the reader's
+        preferred sources change.
         """
 
         structure = {"today": [], "categories": {}}
@@ -218,6 +225,8 @@ class NewspaperGenerator:
             user_id,
             [*recent_articles, *existing_articles],
             story_language(self.db, user_id),
+            preferences=source_preferences(self.db, user_id),
+            edition_date=target_date_str,
         )
         existing_story_ids = {a.story_id for a in existing_articles}
         logger.info(

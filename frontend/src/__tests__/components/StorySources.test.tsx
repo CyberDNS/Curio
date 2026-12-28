@@ -114,7 +114,7 @@ describe.each(["grid", "list"] as const)("A story (%s view)", (viewMode) => {
     sourcesOf("Battery plant opens").getByText("Le Quotidien").click();
 
     expect(openSpy).toHaveBeenCalledWith("https://planet.example/batterie", "_blank");
-    await waitFor(() => expect(api.updateArticle).toHaveBeenCalledWith(2, { is_read: true }));
+    await waitFor(() => expect(api.openArticle).toHaveBeenCalledWith(2));
   });
 });
 

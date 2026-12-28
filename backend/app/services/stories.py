@@ -8,7 +8,7 @@ counts for the whole story.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
@@ -54,19 +54,30 @@ def story_language(db: Session, user_id: int) -> str | None:
     return language_code(setting.value) if setting else None
 
 
-def pick_lead(members: Iterable[Article], language: str | None = None) -> Article:
+def pick_lead(
+    members: Iterable[Article],
+    language: str | None = None,
+    preferences: Mapping[int, int] | None = None,
+    placed: Article | None = None,
+) -> Article:
     """The article that leads a story for its reader.
 
-    A version in the reader's story language goes first; then the usual rule:
-    not locked behind a paywall, most relevant, earliest.
+    A version in the reader's story language goes first; then the usual rule
+    (``lead_key``): not locked behind a paywall, from the source the reader
+    prefers, most relevant, earliest. The article a story was ``placed`` with
+    in today's edition keeps the lead unless language or paywall decide.
     """
-    return max(
-        members,
-        key=lambda a: (
+
+    def key(a: Article) -> tuple:
+        free, *rest = lead_key(a, preferences)
+        return (
             language is not None and a.language == language,
-            *lead_key(a),
-        ),
-    )
+            free,
+            a is placed,
+            *rest,
+        )
+
+    return max(members, key=key)
 
 
 @dataclass
@@ -108,11 +119,15 @@ def load_stories(
     articles: Iterable[Article],
     language: str | None = None,
     processed_only: bool = True,
+    preferences: Mapping[int, int] | None = None,
+    edition_date: str | None = None,
 ) -> dict[int, Story]:
     """The reader's stories of these articles, with all their members.
 
     Only the reader's own articles take part, whatever the links say.
-    Returns the stories by story id, each with its lead chosen.
+    Returns the stories by story id, each with its lead chosen. With an
+    ``edition_date``, a story already placed in that day's edition keeps the
+    article it was placed with (``pick_lead``), so the page holds still.
     """
     articles = [a for a in articles if a.user_id == user_id]
     story_ids = {a.story_id for a in articles}
@@ -134,7 +149,15 @@ def load_stories(
         story = stories.setdefault(a.story_id, Story(id=a.story_id))
         story.members.append(a)
     for story in stories.values():
-        story.lead = pick_lead(story.members, language)
+        placed = next(
+            (
+                a
+                for a in story.members
+                if edition_date and edition_date in (a.newspaper_appearances or {})
+            ),
+            None,
+        )
+        story.lead = pick_lead(story.members, language, preferences, placed)
     return stories
 
 
