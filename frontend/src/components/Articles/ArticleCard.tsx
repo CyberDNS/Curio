@@ -10,6 +10,7 @@ import {
   ArticleMeta,
   ArticleScore,
   ArticleActions,
+  StorySources,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
 import { useRecordShown } from "../../hooks/useRecordShown";
@@ -135,6 +136,9 @@ export default function ArticleCard({
             lines={summaryLines}
           />
         )}
+
+        {/* The story's other sources */}
+        <StorySources article={article} compact={isCompact} className="mt-1" />
         </div>
 
         {/* Actions */}

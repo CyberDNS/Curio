@@ -9,8 +9,10 @@ from app.models.article import Article
 from app.models.newspaper import Newspaper
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
+from app.schemas.article import StorySource
 from app.schemas.newspaper import Newspaper as NewspaperSchema
 from app.services.newspaper_generator import NewspaperGenerator
+from app.services.stories import load_stories
 
 router = APIRouter()
 
@@ -174,11 +176,24 @@ async def get_newspaper_articles(
         .all()
     )
 
-    # Preserve the LLM's curated order from newspaper structure
-    # Create a mapping of article_id to its position in the original list
+    # Preserve the curated order from newspaper structure
     id_to_position = {aid: idx for idx, aid in enumerate(article_ids)}
-
-    # Sort by LLM's curated order only (don't move read articles)
     articles.sort(key=lambda a: id_to_position.get(a.id, float("inf")))
 
-    return articles
+    # Each listed article leads its story: the story's other articles of this
+    # reader are listed under it, and appear nowhere else on the page
+    stories = load_stories(db, current_user.id, articles)
+    result = []
+    listed_stories = set()
+    for article in articles:
+        if article.story_id in listed_stories:
+            continue
+        listed_stories.add(article.story_id)
+        story = stories[article.story_id]
+        story.lead = article  # as chosen when the edition was put together
+        data = ArticleSchema.model_validate(article)
+        data.story_sources = [StorySource.model_validate(a) for a in story.others]
+        # Opening or dismissing counts for the whole story
+        data.is_dismissed = any(a.is_dismissed for a in story.members)
+        result.append(data)
+    return result

@@ -9,7 +9,8 @@ from app.models.category import Category
 from app.models.newspaper import Newspaper
 from app.models.user import User, UserState
 from app.services.duplicate_detector import repick_leads_for_user
-from app.services.subscriptions import ranking_score
+from app.services.source_preference import source_preferences
+from app.services.stories import Story, load_stories, story_language
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class NewspaperGenerator:
 
     New approach:
     - Select articles from last 24 hours only
-    - Exclude duplicates (is_duplicate=True)
+    - One story per subject: only the lead of each story is listed
     - "Today" section: Best articles across all categories (score-based with diversity)
     - Category sections: Remaining articles by category
     - Opened or dismissed articles leave the front page and stay in their section
@@ -155,7 +156,7 @@ class NewspaperGenerator:
 
         "Today" Section Rules:
         - Best articles from each category (score-based selection)
-        - Never an article that was opened or dismissed
+        - Never a story of which an article was opened, or that was dismissed
         - Articles already shown on screen after the ones not shown yet
         - Quality-based scaling: 3-9 articles per category depending on scores
         - Higher quality categories get more articles on Today page
@@ -167,8 +168,10 @@ class NewspaperGenerator:
           shown, then score DESC
         - No article appears in both "Today" and category section
 
-        Important: Articles already in today's edition stay in it for the
-        day; they can only move between "today" and category sections.
+        Important: Stories already in today's edition stay in it for the
+        day; they can only move between "today" and category sections. Their
+        lead stays, also when an article joins the story or the reader's
+        preferred sources change.
         """
 
         structure = {"today": [], "categories": {}}
@@ -183,15 +186,13 @@ class NewspaperGenerator:
             logger.info("No categories available")
             return structure
 
-        # STEP 1: Fetch ALL eligible articles from last 24 hours
+        # STEP 1: Fetch ALL articles from last 24 hours, members of stories too
         date_threshold = utcnow() - timedelta(hours=24)
 
-        # Fetch articles from last 24 hours
         recent_articles = (
             self.db.query(Article)
             .filter(
                 Article.user_id == user_id,
-                Article.is_duplicate.is_(False),
                 Article.created_at >= date_threshold,
                 Article.summary.isnot(None),  # Must be processed
             )
@@ -217,106 +218,97 @@ class NewspaperGenerator:
                 f"Preserving {len(existing_articles)} articles already in today's edition"
             )
 
-        # Combine: recent + existing (avoid duplicates)
-        all_articles_dict = {a.id: a for a in recent_articles}
-        for a in existing_articles:
-            if a.id not in all_articles_dict:
-                all_articles_dict[a.id] = a
-
-        all_articles = list(all_articles_dict.values())
+        # One story per subject: the edition lists only the lead of each story,
+        # chosen with the reader's story language
+        stories = load_stories(
+            self.db,
+            user_id,
+            [*recent_articles, *existing_articles],
+            story_language(self.db, user_id),
+            preferences=source_preferences(self.db, user_id),
+            edition_date=target_date_str,
+        )
+        existing_story_ids = {a.story_id for a in existing_articles}
         logger.info(
-            f"Processing {len(all_articles)} total articles ({len(recent_articles)} recent + {len(existing_articles)} existing)"
+            f"Processing {len(stories)} stories ({len(recent_articles)} recent + "
+            f"{len(existing_articles)} existing articles)"
         )
 
         # STEP 2: Apply base filters
         # - Must meet minimum score threshold (OR be already in today's edition)
-        # - Exclude articles that appeared in PREVIOUS editions AND are now read
+        # - Exclude stories that appeared in PREVIOUS editions AND were opened
 
-        eligible_articles = []
-        for a in all_articles:
-            # Always include articles already in today's edition (never remove them)
-            if a.id in existing_article_ids:
-                eligible_articles.append(a)
+        def appeared_before(story: Story) -> bool:
+            return any(
+                d != target_date_str
+                for a in story.members
+                for d in (a.newspaper_appearances or {})
+            )
+
+        eligible_stories = []
+        for story in stories.values():
+            # Always include stories already in today's edition (never drop them)
+            if story.id in existing_story_ids:
+                eligible_stories.append(story)
                 continue
 
-            # For new articles: check score threshold
-            score = a.adjusted_relevance_score or a.relevance_score or 0.0
-            if score < MIN_NEWSPAPER_SCORE:
+            if story.score < MIN_NEWSPAPER_SCORE:
                 continue
 
-            # Exclude articles that appeared in PREVIOUS editions (not today) and are read
-            if a.newspaper_appearances and a.is_read:
-                # Get all dates this article appeared in (excluding today)
-                previous_dates = [
-                    d for d in a.newspaper_appearances.keys() if d != target_date_str
-                ]
-                if previous_dates:
-                    # Article appeared in previous editions and is now read - exclude it
-                    continue
+            if any(a.is_read for a in story.members) and appeared_before(story):
+                continue
 
-            eligible_articles.append(a)
+            eligible_stories.append(story)
 
         logger.info(
-            f"After filtering: {len(eligible_articles)} eligible articles "
+            f"After filtering: {len(eligible_stories)} eligible stories "
             f"(score >= {MIN_NEWSPAPER_SCORE}, not previously read)"
         )
 
-        if not eligible_articles:
+        if not eligible_stories:
             logger.info("No eligible articles for newspaper")
             return structure
 
-        # STEP 3: Group eligible articles by category
-        articles_by_category = {}
-        articles_uncategorized = []
+        # STEP 3: Group eligible stories by the category of their lead
+        stories_by_category: dict[int, list[Story]] = {}
+        stories_uncategorized: list[Story] = []
 
-        for article in eligible_articles:
-            if article.category_id:
-                if article.category_id not in articles_by_category:
-                    articles_by_category[article.category_id] = []
-                articles_by_category[article.category_id].append(article)
+        for story in eligible_stories:
+            if story.lead.category_id:
+                stories_by_category.setdefault(story.lead.category_id, []).append(story)
             else:
-                articles_uncategorized.append(article)
+                stories_uncategorized.append(story)
 
-        def left_front_page(a: Article) -> bool:
-            """Opened or dismissed: it goes to its section, not the front page."""
-            return bool(a.is_read or a.is_dismissed)
+        # Sort stories within each category by score (descending); a paywalled
+        # article the reader does not subscribe to is demoted
+        def by_ranking(story: Story) -> float:
+            return story.ranking
 
-        # Sort articles within each category by score (descending); a
-        # paywalled article the reader does not subscribe to is demoted
-        for cat_id in articles_by_category:
-            articles_by_category[cat_id] = sorted(
-                articles_by_category[cat_id], key=ranking_score, reverse=True
-            )
+        for cat_id in stories_by_category:
+            stories_by_category[cat_id].sort(key=by_ranking, reverse=True)
+        stories_uncategorized.sort(key=by_ranking, reverse=True)
 
-        # Sort uncategorized articles by score
-        articles_uncategorized = sorted(
-            articles_uncategorized, key=ranking_score, reverse=True
-        )
-
-        # STEP 4: Select articles for Today section based on quality tiers
-        today_articles = []
+        # STEP 4: Select stories for Today section based on quality tiers
+        today_stories: list[Story] = []
 
         for cat in categories:
-            if cat.id not in articles_by_category:
+            if cat.id not in stories_by_category:
                 continue
 
-            cat_articles = [
-                a for a in articles_by_category[cat.id] if not left_front_page(a)
+            cat_stories = [
+                s for s in stories_by_category[cat.id] if not s.left_front_page
             ]
-            if not cat_articles:
+            if not cat_stories:
                 continue
 
-            # Determine quality tier based on best article score
-            best_score = max(
-                (a.adjusted_relevance_score or a.relevance_score or 0.0)
-                for a in cat_articles
-            )
+            # Determine quality tier based on best story score
+            best_score = max(s.score for s in cat_stories)
 
             # Quality-based scaling:
-            # 0.9+: exceptional quality → take up to 9 articles
-            # 0.8-0.9: high quality → take up to 6 articles
-            # 0.7-0.8: good quality → take up to 4 articles
-            # 0.6-0.7: acceptable quality → take up to 3 articles
+            # 0.9+: exceptional quality → take up to 9 stories
+            # 0.8-0.9: high quality → take up to 6 stories
+            # 0.7-0.8: good quality → take up to 4 stories
+            # 0.6-0.7: acceptable quality → take up to 3 stories
             if best_score >= 0.9:
                 max_for_today = 9
             elif best_score >= 0.8:
@@ -326,72 +318,56 @@ class NewspaperGenerator:
             else:  # 0.6-0.7
                 max_for_today = 3
 
-            # Take best N articles for Today
-            num_for_today = min(max_for_today, len(cat_articles))
-            today_articles.extend(cat_articles[:num_for_today])
+            num_for_today = min(max_for_today, len(cat_stories))
+            today_stories.extend(cat_stories[:num_for_today])
 
             logger.debug(
-                f"Category '{cat.slug}': {len(cat_articles)} eligible articles, "
+                f"Category '{cat.slug}': {len(cat_stories)} eligible stories, "
                 f"best score={best_score:.2f}, taking {num_for_today} for Today"
             )
 
-        # Add top uncategorized articles to Today (up to 5)
-        articles_uncategorized = [
-            a for a in articles_uncategorized if not left_front_page(a)
+        # Add top uncategorized stories to Today (up to 5)
+        stories_uncategorized = [
+            s for s in stories_uncategorized if not s.left_front_page
         ]
-        if articles_uncategorized:
-            num_uncategorized_today = min(5, len(articles_uncategorized))
-            today_articles.extend(articles_uncategorized[:num_uncategorized_today])
+        if stories_uncategorized:
+            num_uncategorized_today = min(5, len(stories_uncategorized))
+            today_stories.extend(stories_uncategorized[:num_uncategorized_today])
             logger.debug(
-                f"Uncategorized: {len(articles_uncategorized)} articles, "
+                f"Uncategorized: {len(stories_uncategorized)} stories, "
                 f"taking {num_uncategorized_today} for Today"
             )
 
-        # Sort Today articles: not yet shown first, then by score
+        # Sort Today: not yet shown first, then by score
         # (paywalled articles the reader does not subscribe to demoted)
-        today_articles = sorted(
-            today_articles,
-            key=lambda a: (
-                bool(a.is_shown),  # False (not shown yet) sorts before True
-                -ranking_score(a),  # Descending score, paywalled demoted
-            ),
-        )
+        today_stories.sort(key=lambda s: (s.is_shown, -s.ranking))
 
-        structure["today"] = [a.id for a in today_articles]
-        logger.info(f"Today section: {len(today_articles)} articles")
+        structure["today"] = [s.lead.id for s in today_stories]
+        logger.info(f"Today section: {len(today_stories)} stories")
 
-        # STEP 5: Distribute remaining articles to category sections
-        today_article_ids = set(structure["today"])
+        # STEP 5: Distribute remaining stories to category sections
+        today_story_ids = {s.id for s in today_stories}
 
         for category in categories:
             cat_slug = category.slug
 
-            if category.id not in articles_by_category:
-                structure["categories"][cat_slug] = []
-                continue
-
-            # Get articles for this category that are NOT in Today
+            # Stories of this category that are NOT in Today
             cat_remaining = [
-                a
-                for a in articles_by_category[category.id]
-                if a.id not in today_article_ids
+                s
+                for s in stories_by_category.get(category.id, [])
+                if s.id not in today_story_ids
             ]
 
             # Sort: still open first, not yet shown first, then by score
-            cat_remaining = sorted(
-                cat_remaining,
-                key=lambda a: (
-                    left_front_page(a),
-                    bool(a.is_shown),
-                    -ranking_score(a),
-                ),
+            cat_remaining.sort(
+                key=lambda s: (s.left_front_page, s.is_shown, -s.ranking)
             )
 
-            structure["categories"][cat_slug] = [a.id for a in cat_remaining]
+            structure["categories"][cat_slug] = [s.lead.id for s in cat_remaining]
 
             if cat_remaining:
                 logger.debug(
-                    f"Category '{cat_slug}' section: {len(cat_remaining)} articles"
+                    f"Category '{cat_slug}' section: {len(cat_remaining)} stories"
                 )
 
         return structure

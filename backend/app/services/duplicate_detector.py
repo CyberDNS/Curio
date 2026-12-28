@@ -118,19 +118,16 @@ class DuplicateDetector:
 
     def _build_embedding_text(self, article: Article) -> str:
         """
-        Build the text to be embedded from article title and summary.
+        Build the text to be embedded for an article.
 
-        Using both title and summary provides much better duplicate detection:
-        - Title alone can miss duplicates with different headlines
-        - Summary captures the essence of the article content
-        - Combined text gives a richer semantic representation
-
-        Args:
-            article: Article to build embedding text for
-
-        Returns:
-            Combined text for embedding generation
+        The neutral English line about the subject comes first: it is the same
+        kind of text whatever the article's language, so stories match across
+        languages. Articles without one (processed before it existed, or when
+        the AI did not give one) use their title and summary.
         """
+        if article.subject_en and article.subject_en.strip():
+            return article.subject_en.strip()
+
         parts = [article.title]
 
         # Prefer LLM summary (more concise and semantic), fall back to original summary
@@ -196,8 +193,9 @@ class DuplicateDetector:
         # Calculate date threshold
         date_threshold = utcnow() - timedelta(days=days_back)
 
-        # Query for articles from same user, same timeframe, with embeddings
-        # Exclude the article itself and already marked duplicates
+        # Articles of the same reader (never another user's), same timeframe,
+        # with embeddings. Members of a story count too: matching any article
+        # of a story joins that story.
         candidates = (
             self.db.query(Article)
             .filter(
@@ -206,7 +204,6 @@ class DuplicateDetector:
                     Article.id != article.id,
                     Article.created_at >= date_threshold,
                     Article.title_embedding.isnot(None),
-                    Article.is_duplicate.is_(False),
                 )
             )
             .all()
@@ -297,11 +294,11 @@ class DuplicateDetector:
         self, duplicate_article: Article, original_article: Article
     ) -> None:
         """
-        Mark an article as a duplicate of another article.
+        Mark an article as a member of the story whose root is another article.
 
         Args:
             duplicate_article: Article to mark as duplicate
-            original_article: Original/best article this is a duplicate of
+            original_article: Root of the story
         """
         duplicate_article.is_duplicate = True
         duplicate_article.duplicate_of_id = original_article.id
@@ -312,31 +309,77 @@ class DuplicateDetector:
             f"as duplicate of article {original_article.id} ('{original_article.title[:50]}...')"
         )
 
+    def _story_members(self, user_id: int, story_ids: set[int]) -> list[Article]:
+        """Every article of the reader's stories with these ids."""
+        if not story_ids:
+            return []
+        return (
+            self.db.query(Article)
+            .filter(
+                Article.user_id == user_id,
+                (Article.id.in_(story_ids)) | (Article.duplicate_of_id.in_(story_ids)),
+            )
+            .all()
+        )
+
+    def join_story(self, article: Article, matches: list[Article]) -> Article:
+        """Put the article and the stories of its matches into one flat story.
+
+        The best article (``lead_key``) becomes the root and every other
+        article points straight at it. A story the reader dismissed stays
+        dismissed with the articles that join it. Returns the root.
+        """
+        story_ids = {article.story_id, *(m.story_id for m in matches)}
+        members = {a.id: a for a in self._story_members(article.user_id, story_ids)}
+        members[article.id] = article
+        for match in matches:
+            members.setdefault(match.id, match)
+        # Only the reader's own articles, whatever the links say
+        group = [a for a in members.values() if a.user_id == article.user_id]
+
+        preferences = source_preferences(self.db, article.user_id)
+        root = max(group, key=lambda a: lead_key(a, preferences))
+        dismissed = any(a.is_dismissed for a in group)
+        for member in group:
+            if member is root:
+                member.is_duplicate = False
+                member.duplicate_of_id = None
+            else:
+                member.is_duplicate = True
+                member.duplicate_of_id = root.id
+            if dismissed:
+                member.is_dismissed = True
+        self.db.commit()
+
+        logger.info(
+            f"Article {article.id} is in the story of article {root.id} "
+            f"({len(group)} articles)"
+        )
+        return root
+
     async def process_article_for_duplicates(self, article: Article) -> Article | None:
         """
         Process an article to detect and mark duplicates.
 
-        1. Generates embedding from title + summary if needed
-        2. Finds similar articles
-        3. Marks as duplicate if match found
+        1. Generates the embedding (English subject line, or title + summary)
+        2. Finds similar articles of the same reader
+        3. Joins the article and the stories of all matches into one story
 
         Args:
             article: Article to process
 
         Returns:
-            The original article if this is a duplicate, None otherwise
+            The root of the story if this article is not its root, None otherwise
         """
         if not self.embedding_model:
             logger.debug("Embeddings are turned off, skipping duplicate detection")
             return None
 
         # Generate embedding if not present
-        # Note: We use title_embedding field but it now stores title+summary embedding
         if article.title_embedding is None or (
             isinstance(article.title_embedding, str)
             and not article.title_embedding.strip()
         ):
-            # Build combined text from title and summary for better duplicate detection
             embedding_text = self._build_embedding_text(article)
             embedding = await self.generate_embedding(embedding_text)
             if embedding:
@@ -344,7 +387,7 @@ class DuplicateDetector:
                 article.title_embedding = json.dumps(embedding)
                 self.db.commit()
                 logger.debug(
-                    f"Article {article.id}: Generated embedding from title+summary "
+                    f"Article {article.id}: Generated embedding "
                     f"({len(embedding_text)} chars)"
                 )
             else:
@@ -358,19 +401,8 @@ class DuplicateDetector:
             logger.debug(f"No duplicates found for article {article.id}")
             return None
 
-        # Get the best match (highest similarity, highest score, or earliest)
-        original_article = self._select_best_original(article, similar_articles)
-
-        # Only mark as duplicate if the original is different from this article
-        if original_article.id != article.id:
-            # Mark this article as duplicate
-            self.mark_as_duplicate(article, original_article)
-            return original_article
-        else:
-            # This article is the best - mark the others as duplicates of this one
-            for similar_article, _ in similar_articles:
-                self.mark_as_duplicate(similar_article, article)
-            return None
+        root = self.join_story(article, [a for a, _ in similar_articles])
+        return root if root.id != article.id else None
 
     def _select_best_original(
         self, article: Article, similar_articles: list[tuple[Article, float]]

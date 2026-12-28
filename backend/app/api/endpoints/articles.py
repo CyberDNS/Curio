@@ -21,6 +21,7 @@ from app.schemas.article import ArticleIds, ArticleUpdate
 from app.schemas.article import ArticleList as ArticleListSchema
 from app.services.duplicate_detector import lead_key
 from app.services.source_preference import source_preferences
+from app.services.stories import load_stories, set_story_dismissed, story_language
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -270,7 +271,8 @@ def update_article(
 ):
     """Update article status (read, dismissed) for the current user.
 
-    Dismissing takes an article off the next front page; it is no vote."""
+    Dismissing takes an article's whole story off the next front page; it is
+    no vote."""
     # Validate article_id
     validate_positive_int(article_id, "article_id")
 
@@ -284,6 +286,9 @@ def update_article(
 
     update_data = article_update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
+        if key == "is_dismissed" and value is not None:
+            # Dismissing (or bringing back) counts for the whole story
+            set_story_dismissed(db, article, value)
         setattr(article, key, value)
 
     db.commit()
@@ -313,26 +318,24 @@ def get_related_articles(
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
 
-    lead_id = (
-        article.duplicate_of_id
-        if article.is_duplicate and article.duplicate_of_id
-        else article.id
-    )
-    members = (
-        db.query(Article)
-        .options(joinedload(Article.feed))
-        .filter(
-            Article.user_id == current_user.id,
-            (Article.id == lead_id) | (Article.duplicate_of_id == lead_id),
-        )
-        .all()
-    )
-    lead = next((a for a in members if a.id == lead_id), None)
-    others = [a for a in members if a.id not in (lead_id, article_id)]
-    if lead is None or (lead_id == article_id and not others):
+    # The same lead as the newspaper: story language, then the usual rule
+    # with the reader's preferred sources; a story placed in today's edition
+    # keeps the article it was placed with
+    preferences = source_preferences(db, current_user.id)
+    story = load_stories(
+        db,
+        current_user.id,
+        [article],
+        story_language(db, current_user.id),
+        processed_only=False,
+        preferences=preferences,
+        edition_date=datetime.now().date().isoformat(),
+    )[article.story_id]
+    if len(story.members) < 2:
         return []
 
-    preferences = source_preferences(db, current_user.id)
+    lead = story.lead
+    others = [a for a in story.members if a is not lead and a.id != article_id]
     others.sort(key=lambda a: lead_key(a, preferences), reverse=True)
     return [
         ArticleSchema.model_validate(lead).model_copy(update={"leads_story": True}),
