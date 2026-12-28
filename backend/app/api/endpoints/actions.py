@@ -172,6 +172,7 @@ async def reprocess_article(
     # Reset duplicate status to recalculate
     article.is_duplicate = False
     article.duplicate_of_id = None
+    article.update_of_id = None
     article.title_embedding = None
     db.commit()
 

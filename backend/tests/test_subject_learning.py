@@ -127,7 +127,7 @@ async def rate(db_session, article: Article, score: float = 0.5) -> Article:
     """Rate an unrated article the way Curio does, with the AI mocked."""
     processor = LLMProcessor(db_session)
 
-    async def detect(a):
+    async def detect(a, judge=None):
         a.title_embedding = embedding_for(a.title, a.id)
         return None
 

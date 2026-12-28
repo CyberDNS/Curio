@@ -11,6 +11,8 @@ import {
   ArticleActions,
   StorySources,
   WideningMark,
+  UpdateMark,
+  EarlierCoverage,
 } from "./sub-components";
 import { useArticleActions } from "../../hooks/useArticleActions";
 import { useRecordShown } from "../../hooks/useRecordShown";
@@ -70,6 +72,8 @@ export default function ArticleListItem({
       {/* Content */}
       <div className="flex-1 p-3 sm:p-4 flex flex-col">
         <div className={`flex-1 flex flex-col ${dimmed}`}>
+        {/* A story that developed since the reader saw it */}
+        <UpdateMark article={article} className="mb-1" />
         {/* Why a loosely related story is on Today */}
         <WideningMark article={article} className="mb-1" />
 
@@ -79,6 +83,9 @@ export default function ArticleListItem({
           className="newspaper-heading text-base sm:text-lg mb-2"
           onClick={handleClick}
         />
+
+        {/* What the reader saw of the story before its update */}
+        <EarlierCoverage article={article} className="mb-2" />
 
         {/* Meta info row */}
         <div className="flex items-center gap-2 text-xs text-newspaper-600 mb-2 flex-wrap">

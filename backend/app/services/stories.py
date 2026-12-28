@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from app.models.article import Article
 from app.models.settings import UserSettings
-from app.services.duplicate_detector import lead_key
+from app.services.duplicate_detector import (
+    current_part,
+    earlier_ids,
+    lead_key,
+    newest_update,
+    seen_before_update,
+)
 from app.services.subscriptions import ranking_score, score
 
 # The reader's setting: the language whose version of a story leads.
@@ -97,34 +103,61 @@ class Story:
     lead: Article | None = None
 
     @property
+    def current(self) -> list[Article]:
+        """The articles from the story's newest update on; all of them when
+        it never came back as an update. Only they decide the story's state
+        and importance: the earlier part is what the reader already saw."""
+        return current_part(self.members)
+
+    @property
+    def update(self) -> Article | None:
+        """The article that brought the story back as an update, if it did."""
+        return newest_update(self.members)
+
+    @property
+    def seen_before_update(self) -> Article | None:
+        """What the reader saw of the story before its newest update."""
+        return seen_before_update(self.members)
+
+    @property
+    def earlier_ids(self) -> set[int]:
+        """The ids of the articles before the story's newest update."""
+        return earlier_ids(self.members)
+
+    @property
     def others(self) -> list[Article]:
-        """Every article but the lead, best first."""
+        """Every article but the lead: the current part best first, then the
+        earlier part, best first."""
+        earlier = self.earlier_ids
         rest = [a for a in self.members if a is not self.lead]
-        return sorted(rest, key=lead_key, reverse=True)
+        return sorted(
+            rest, key=lambda a: (a.id not in earlier, *lead_key(a)), reverse=True
+        )
 
     @property
     def left_front_page(self) -> bool:
         """Opened or dismissed: any of its articles was clicked, or it was
-        dismissed. It goes to its section, not the front page."""
-        return any(a.is_read or a.is_dismissed for a in self.members)
+        dismissed. It goes to its section, not the front page. Since an
+        update, only the update and what joined it count."""
+        return any(a.is_read or a.is_dismissed for a in self.current)
 
     @property
     def is_shown(self) -> bool:
-        return any(a.is_shown for a in self.members)
+        return any(a.is_shown for a in self.current)
 
     @property
     def score(self) -> float:
-        return max(score(a) for a in self.members)
+        return max(score(a) for a in self.current)
 
     @property
     def ranking(self) -> float:
-        return max(ranking_score(a) for a in self.members)
+        return max(ranking_score(a) for a in self.current)
 
     @property
     def source_count(self) -> int:
         """How many distinct sources (feeds) cover this story; an article
         without a feed counts as a source of its own."""
-        return len({a.feed_id or -a.id for a in self.members})
+        return len({a.feed_id or -a.id for a in self.current})
 
     @property
     def importance(self) -> float:
@@ -152,9 +185,10 @@ def load_stories(
     """The reader's stories of these articles, with all their members.
 
     Only the reader's own articles take part, whatever the links say.
-    Returns the stories by story id, each with its lead chosen. With an
-    ``edition_date``, a story already placed in that day's edition keeps the
-    article it was placed with (``pick_lead``), so the page holds still.
+    Returns the stories by story id, each with its lead chosen from its
+    current part. With an ``edition_date``, a story already placed in that
+    day's edition keeps the article it was placed with (``pick_lead``), so the
+    page holds still, unless the story came back as an update since.
     """
     articles = [a for a in articles if a.user_id == user_id]
     story_ids = {a.story_id for a in articles}
@@ -176,15 +210,18 @@ def load_stories(
         story = stories.setdefault(a.story_id, Story(id=a.story_id))
         story.members.append(a)
     for story in stories.values():
+        # Since an update, the story is led from its current part: the article
+        # the reader saw gives way, also in today's edition
+        current = story.current
         placed = next(
             (
                 a
-                for a in story.members
+                for a in current
                 if edition_date and edition_date in (a.newspaper_appearances or {})
             ),
             None,
         )
-        story.lead = pick_lead(story.members, language, preferences, placed)
+        story.lead = pick_lead(current, language, preferences, placed)
     return stories
 
 

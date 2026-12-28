@@ -39,7 +39,8 @@ export default function StorySources({
   className = "",
 }: StorySourcesProps) {
   const { handleClick } = useArticleActions();
-  const sources = article.story_sources ?? [];
+  // The articles before an update are reached through the "Earlier" line
+  const sources = (article.story_sources ?? []).filter((s) => !s.earlier);
   if (sources.length === 0) return null;
 
   const open = (e: React.MouseEvent, source: StorySource) => {
