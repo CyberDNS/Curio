@@ -283,3 +283,25 @@ export interface AdminActionResult {
   message: string;
   details: Record<string, number>;
 }
+
+/** A subject Curio holds back: one article the reader voted down */
+export interface LearnedSubject {
+  article_id: number;
+  title: string;
+  source: string | null;
+  downvoted_at: string | null;
+  /** How many of the reader's articles are scored lower because of it */
+  held_back: number;
+}
+
+/** A source Curio learned to prefer (level > 0) or to put lower (level < 0) */
+export interface LearnedSource {
+  feed_id: number;
+  name: string | null;
+  level: number;
+}
+
+export interface Learned {
+  subjects: LearnedSubject[];
+  sources: LearnedSource[];
+}

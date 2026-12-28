@@ -18,6 +18,7 @@ import type {
   AdminUser,
   AdminActionResult,
   SignupMode,
+  Learned,
 } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
@@ -550,3 +551,19 @@ export const runInstanceAction = async (
 };
 
 export default api;
+
+/** What Curio learned about the signed-in reader */
+export const getLearned = async (): Promise<Learned> => {
+  const { data } = await api.get("/learned");
+  return data;
+};
+
+/** Forget a learned subject: undoes that down-vote */
+export const removeLearnedSubject = async (articleId: number): Promise<void> => {
+  await api.delete(`/learned/subjects/${articleId}`);
+};
+
+/** Make a source neutral again */
+export const resetLearnedSource = async (feedId: number): Promise<void> => {
+  await api.delete(`/learned/sources/${feedId}`);
+};

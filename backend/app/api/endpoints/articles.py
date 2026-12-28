@@ -20,6 +20,7 @@ from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import ArticleIds, ArticleUpdate, LearnedSubject
 from app.schemas.article import ArticleList as ArticleListSchema
 from app.services.duplicate_detector import lead_key
+from app.services.learned import rescore_penalised
 from app.services.source_preference import source_preferences
 from app.services.stories import load_stories, set_story_dismissed, story_language
 from app.services.subject_learning import (
@@ -470,6 +471,10 @@ def downvote_article(
         message = "Article downvoted"
 
     db.commit()
+
+    if article.user_vote != -1:
+        # Articles this down-vote held back get their score back
+        rescore_penalised(db, current_user.id)
 
     # Rebuild prototypes in background (only if we now have downvotes)
     if article.user_vote == -1:

@@ -14,6 +14,7 @@ from app.models.instance_setting import InstanceSetting
 from app.models.newspaper import Newspaper
 from app.models.saved_article import SavedArticle, Tag, saved_article_tags
 from app.models.settings import UserSettings
+from app.models.source_preference_reset import SourcePreferenceReset
 from app.models.user import User, UserState
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ def delete_user(db: Session, user_id: int) -> dict:
     )
     db.execute(delete(ArticleOpen).where(ArticleOpen.user_id == user_id))
     db.execute(delete(Article).where(Article.user_id == user_id))
-    for model in (Newspaper, UserSettings, Feed, Category):
+    for model in (Newspaper, UserSettings, SourcePreferenceReset, Feed, Category):
         db.execute(delete(model).where(model.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))
     db.commit()

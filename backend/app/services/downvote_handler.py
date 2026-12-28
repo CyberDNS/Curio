@@ -23,9 +23,16 @@ class DownvoteHandler:
     def __init__(self, db: Session, user_id: int):
         self.db = db
         self.user_id = user_id
-        self.client = create_chat_client()
+        self._client = None
         self._prototypes: list[np.ndarray] | None = None
         self._downvote_count: int = 0
+
+    @property
+    def client(self):
+        """The AI client, made only when an explanation is asked for."""
+        if self._client is None:
+            self._client = create_chat_client()
+        return self._client
 
     def _load_downvoted_articles(self) -> list[Article]:
         """Load all downvoted articles with embeddings for this user."""
@@ -199,6 +206,7 @@ class DownvoteHandler:
         if not article.relevance_score or not article.title_embedding:
             # No score or embedding to work with
             article.adjusted_relevance_score = article.relevance_score
+            article.score_adjustment_reason = None
             return False
 
         max_similarity, most_similar_article = self.find_most_similar_downvote(article)
@@ -206,6 +214,7 @@ class DownvoteHandler:
         if max_similarity is None:
             # No downvoted articles to compare against
             article.adjusted_relevance_score = article.relevance_score
+            article.score_adjustment_reason = None
             return False
 
         # Apply progressive penalty based on similarity threshold
@@ -250,6 +259,7 @@ class DownvoteHandler:
         else:
             # Below threshold, no penalty
             article.adjusted_relevance_score = article.relevance_score
+            article.score_adjustment_reason = None
             return False
 
     async def explain_adjustment(self, article: Article) -> dict:

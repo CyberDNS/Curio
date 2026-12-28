@@ -1,18 +1,36 @@
-import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import FeedSettings from '../components/Settings/FeedSettings'
 import CategorySettings from '../components/Settings/CategorySettings'
 import LLMSettings from '../components/Settings/LLMSettings'
 import AppSettings from '../components/Settings/AppSettings'
+import LearnedSettings from '../components/Settings/LearnedSettings'
 import UserSettings from '../components/Settings/UserSettings'
 import PageHeader from '../components/Layout/PageHeader'
 import { useAuth } from '../contexts/AuthContext'
 
-type Tab = 'feeds' | 'categories' | 'llm' | 'app' | 'users'
+type Tab = 'feeds' | 'categories' | 'llm' | 'app' | 'learned' | 'users'
+
+const TABS: { id: Tab; label: string; adminOnly?: boolean }[] = [
+  { id: 'feeds', label: 'RSS Feeds' },
+  { id: 'categories', label: 'Categories' },
+  { id: 'llm', label: 'AI Settings' },
+  { id: 'app', label: 'Appearance' },
+  { id: 'learned', label: 'What Curio learned' },
+  { id: 'users', label: 'Users', adminOnly: true },
+]
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<Tab>('feeds')
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const isAdmin = Boolean(user?.is_admin)
+  const tabs = TABS.filter((tab) => !tab.adminOnly || isAdmin)
+  // A tab can be linked to directly, e.g. /settings?tab=learned
+  const activeTab: Tab =
+    tabs.find((tab) => tab.id === searchParams.get('tab'))?.id ?? 'feeds'
+
+  const openTab = (tab: Tab) => {
+    setSearchParams(tab === 'feeds' ? {} : { tab }, { replace: true })
+  }
 
   return (
     <div>
@@ -24,58 +42,20 @@ export default function SettingsPage() {
       {/* Tabs */}
       <div className="border-b border-newspaper-300 mb-6">
         <div className="flex gap-4 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('feeds')}
-            className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-              activeTab === 'feeds'
-                ? 'border-newspaper-900 text-newspaper-900'
-                : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
-            }`}
-          >
-            RSS Feeds
-          </button>
-          <button
-            onClick={() => setActiveTab('categories')}
-            className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-              activeTab === 'categories'
-                ? 'border-newspaper-900 text-newspaper-900'
-                : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
-            }`}
-          >
-            Categories
-          </button>
-          <button
-            onClick={() => setActiveTab('llm')}
-            className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-              activeTab === 'llm'
-                ? 'border-newspaper-900 text-newspaper-900'
-                : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
-            }`}
-          >
-            AI Settings
-          </button>
-          <button
-            onClick={() => setActiveTab('app')}
-            className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-              activeTab === 'app'
-                ? 'border-newspaper-900 text-newspaper-900'
-                : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
-            }`}
-          >
-            Appearance
-          </button>
-          {isAdmin && (
+          {tabs.map((tab) => (
             <button
-              onClick={() => setActiveTab('users')}
+              key={tab.id}
+              onClick={() => openTab(tab.id)}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
               className={`px-4 py-2 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-                activeTab === 'users'
+                activeTab === tab.id
                   ? 'border-newspaper-900 text-newspaper-900'
                   : 'border-transparent text-newspaper-600 hover:text-newspaper-900'
               }`}
             >
-              Users
+              {tab.label}
             </button>
-          )}
+          ))}
         </div>
       </div>
 
@@ -85,6 +65,7 @@ export default function SettingsPage() {
         {activeTab === 'categories' && <CategorySettings />}
         {activeTab === 'llm' && <LLMSettings />}
         {activeTab === 'app' && <AppSettings />}
+        {activeTab === 'learned' && <LearnedSettings />}
         {activeTab === 'users' && isAdmin && <UserSettings />}
       </div>
     </div>

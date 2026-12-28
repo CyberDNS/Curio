@@ -19,6 +19,7 @@ from app.api.endpoints import (
     auth,
     categories,
     feeds,
+    learned,
     newspapers,
     proxy,
     saved_articles,
@@ -202,6 +203,7 @@ app.include_router(
 app.include_router(tags.router, prefix="/api/tags", tags=["tags"])
 app.include_router(status.router, prefix="/api/status", tags=["status"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
+app.include_router(learned.router, prefix="/api/learned", tags=["learned"])
 
 # Mount media files for serving downloaded images
 media_path = Path(settings.MEDIA_ROOT)
