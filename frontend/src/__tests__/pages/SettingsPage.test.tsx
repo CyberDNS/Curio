@@ -394,6 +394,15 @@ describe("What Curio learned", () => {
           held_back: 0,
         },
       ],
+      opened: [
+        {
+          open_ids: [5, 6],
+          opens: 2,
+          last_opened_at: new Date(Date.now() - 3600000).toISOString(),
+          example_titles: ["Battery breakthrough", "New battery plant"],
+          sources: ["Tech Source", "Gossip Daily"],
+        },
+      ],
       sources: [
         { feed_id: 1, name: "Tech Source", level: 2 },
         { feed_id: 2, name: "Gossip Daily", level: -1 },
@@ -464,8 +473,29 @@ describe("What Curio learned", () => {
     expect(screen.getByRole("list", { name: "Put lower" })).toBeInTheDocument();
   });
 
+  it("lists the subjects the reader reads more of and removes one", async () => {
+    vi.mocked(api.removeOpenedSubject).mockImplementation(async () => {
+      learned = { ...learned, opened: [] };
+    });
+    const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+
+    const list = await screen.findByRole("list", { name: "Subjects you read more of" });
+    expect(within(list).getByText("Battery breakthrough")).toBeInTheDocument();
+    expect(within(list).getByText("New battery plant")).toBeInTheDocument();
+    expect(within(list).getByText(/2 articles opened/)).toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(firstArg(api.removeOpenedSubject)).toEqual([5, 6]));
+    await waitFor(() =>
+      expect(screen.queryByText("Battery breakthrough")).not.toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(/Curio learns this from articles on a subject you opened more than once/)
+    ).toBeInTheDocument();
+  });
+
   it("says how Curio learns when nothing is learned yet", async () => {
-    learned = { subjects: [], sources: [] };
+    learned = { subjects: [], opened: [], sources: [] };
     renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
 
     expect(
@@ -476,5 +506,75 @@ describe("What Curio learned", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+});
+
+describe("Tab row on a narrow screen", () => {
+  let scrollLeft: number;
+  const scrollTo = vi.fn();
+  const sizes = { client: 300, scroll: 700 };
+  const prototypeValue = (name: string, get: () => number) =>
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get });
+
+  beforeEach(() => {
+    scrollLeft = 0;
+    scrollTo.mockClear();
+    sizes.client = 300;
+    sizes.scroll = 700;
+    prototypeValue("clientWidth", () => sizes.client);
+    prototypeValue("scrollWidth", () => sizes.scroll);
+    prototypeValue("scrollLeft", () => scrollLeft);
+    prototypeValue("offsetLeft", () => 500);
+    prototypeValue("offsetWidth", () => 160);
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: scrollTo });
+  });
+
+  afterEach(() => {
+    for (const name of ["clientWidth", "scrollWidth", "scrollLeft", "offsetLeft", "offsetWidth", "scrollTo"])
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  });
+
+  it("scrolls the row, not the page, to the active tab of a direct link", async () => {
+    renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+    expect(screen.getByRole("button", { name: "What Curio learned" })).toHaveAttribute("aria-current", "page");
+    // centred would be 430; the row ends at 400
+    expect(scrollTo).toHaveBeenCalledWith({ left: 400, behavior: "auto" });
+  });
+
+  it("scrolls to a tab that is tapped", async () => {
+    const { user } = await openSettings();
+    scrollTo.mockClear();
+    await user.click(screen.getByRole("button", { name: "AI Settings" }));
+    expect(scrollTo).toHaveBeenCalledWith({ left: 400, behavior: "smooth" });
+  });
+
+  it("does not animate for a reader who prefers reduced motion", async () => {
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList
+    );
+    const { user } = await openSettings();
+    await user.click(screen.getByRole("button", { name: "AI Settings" }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 400, behavior: "auto" });
+  });
+
+  it("fades the right edge while more tabs follow, the left once scrolled", async () => {
+    const { user } = await openSettings();
+    expect(screen.getByTestId("tabs-fade-right")).toBeInTheDocument();
+    expect(screen.queryByTestId("tabs-fade-left")).toBeNull();
+
+    scrollLeft = 400;
+    fireEvent.scroll(screen.getByRole("button", { name: "RSS Feeds" }).parentElement!);
+    expect(await screen.findByTestId("tabs-fade-left")).toBeInTheDocument();
+    expect(screen.queryByTestId("tabs-fade-right")).toBeNull();
+    // a tab under a fade can still be tapped
+    await user.click(screen.getByRole("button", { name: "Categories" }));
+    expect(screen.getByRole("button", { name: "Categories" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows no fade when every tab fits", async () => {
+    sizes.scroll = 300;
+    await openSettings();
+    expect(screen.queryByTestId("tabs-fade-left")).toBeNull();
+    expect(screen.queryByTestId("tabs-fade-right")).toBeNull();
   });
 });

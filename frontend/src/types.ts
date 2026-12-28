@@ -303,7 +303,18 @@ export interface LearnedSource {
   level: number;
 }
 
+/** A subject the reader opens often: a group of similar opened articles */
+export interface OpenedSubject {
+  /** The remembered opens in the group, sent back to forget them */
+  open_ids: number[];
+  opens: number;
+  last_opened_at: string;
+  example_titles: string[];
+  sources: string[];
+}
+
 export interface Learned {
   subjects: LearnedSubject[];
+  opened: OpenedSubject[];
   sources: LearnedSource[];
 }

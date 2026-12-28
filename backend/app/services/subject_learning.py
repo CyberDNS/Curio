@@ -197,11 +197,12 @@ def is_boost(article: Article) -> bool:
     )
 
 
-def learned_subjects(db: Session, user_id: int) -> list[dict]:
+def learned_subjects(db: Session, user_id: int, min_opens: int = 1) -> list[dict]:
     """The subjects the reader opened, grouped by similarity.
 
     Each subject has the number of opened stories, when the last one was
-    opened, a few example titles and their sources; the most opened first.
+    opened, a few example titles, their sources and the ids of its opens; the
+    most opened first. Subjects with fewer than ``min_opens`` opens are left out.
     """
     groups: list[dict] = []
     for signal in _recent_opens(db, user_id):
@@ -227,6 +228,8 @@ def learned_subjects(db: Session, user_id: int) -> list[dict]:
     subjects = []
     for group in groups:
         opens = group["opens"]  # newest first
+        if len(opens) < min_opens:
+            continue
         sources = []
         for signal in opens:
             if signal.source_name and signal.source_name not in sources:
@@ -237,10 +240,22 @@ def learned_subjects(db: Session, user_id: int) -> list[dict]:
                 "last_opened_at": opens[0].opened_at,
                 "example_titles": [s.title for s in opens[:EXAMPLE_TITLES]],
                 "sources": sources,
+                "open_ids": [s.id for s in opens],
             }
         )
     subjects.sort(key=lambda s: (s["opens"], s["last_opened_at"]), reverse=True)
     return subjects
+
+
+def forget_opens(db: Session, user_id: int, open_ids: list[int]) -> int:
+    """Delete some of the reader's own opens by id. Commits. Returns how many."""
+    removed = db.execute(
+        delete(ArticleOpen).where(
+            ArticleOpen.user_id == user_id, ArticleOpen.id.in_(open_ids)
+        )
+    ).rowcount
+    db.commit()
+    return removed
 
 
 def prune_opens(db: Session) -> int:

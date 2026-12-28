@@ -8,10 +8,12 @@ import pytest
 
 from app.core.clock import utcnow
 from app.models.article import Article
+from app.models.article_open import ArticleOpen
 from app.models.source_preference_reset import SourcePreferenceReset
 from app.services.downvote_handler import DownvoteHandler
 from app.services.duplicate_detector import DuplicateDetector
 from app.services.source_preference import source_preferences
+from app.services.subject_learning import OpenBoost
 from app.services.users import delete_user
 from tests.test_source_preference import Reader, headers_for
 
@@ -232,7 +234,7 @@ class TestIsolation:
         downvote(anna, ROCKETS)
         anna.opened(anna.beta, 3)
 
-        assert learned(client, ben) == {"subjects": [], "sources": []}
+        assert learned(client, ben) == {"subjects": [], "opened": [], "sources": []}
         mine = learned(client, anna)
         assert len(mine["subjects"]) == 1
         assert len(mine["sources"]) == 1
@@ -290,3 +292,145 @@ def test_rescoring_leaves_articles_raised_for_opened_subjects_alone(
     anna.db.refresh(raised)
     assert raised.adjusted_relevance_score == pytest.approx(0.7)
     assert raised.score_adjustment_reason.startswith("You opened")
+
+
+def opened(reader: Reader, vector, title="Rocket news", ago=timedelta(hours=1)):
+    signal = ArticleOpen(
+        user_id=reader.id,
+        title=title,
+        source_name="Alpha",
+        embedding=embedded(vector),
+        opened_at=utcnow() - ago,
+    )
+    reader.db.add(signal)
+    reader.db.commit()
+    return signal
+
+
+def raised(reader: Reader, vector, score=0.6) -> Article:
+    """A new article, scored against the reader's opens as processing does"""
+    article = reader.article(reader.beta, score=score, title_embedding=embedded(vector))
+    OpenBoost(reader.db, reader.id).apply(article)
+    reader.db.commit()
+    return article
+
+
+def remove_opened(client, reader: Reader, ids):
+    return client.post(
+        "/api/learned/opened/remove",
+        json={"open_ids": list(ids)},
+        headers=headers_for(reader.user),
+    )
+
+
+class TestOpenedSubjects:
+    def test_lists_subjects_opened_more_than_once_most_opened_first(self, client, anna):
+        opened(anna, GARDENS, "Garden one", ago=timedelta(days=3))
+        opened(anna, GARDENS, "Garden two", ago=timedelta(days=2))
+        opened(anna, ROCKETS, "Rocket one", ago=timedelta(days=5))
+        opened(anna, ROCKETS_AGAIN, "Rocket two", ago=timedelta(days=4))
+        newest = opened(anna, ROCKETS, "Rocket three", ago=timedelta(days=1))
+        opened(anna, [0.0, 0.0, 1.0], "Lonely open")
+
+        subjects = learned(client, anna)["opened"]
+
+        assert [s["opens"] for s in subjects] == [3, 2]
+        assert subjects[0]["example_titles"] == [
+            "Rocket three",
+            "Rocket two",
+            "Rocket one",
+        ]
+        assert subjects[0]["sources"] == ["Alpha"]
+        assert subjects[0]["last_opened_at"]
+        assert newest.id in subjects[0]["open_ids"]
+        assert len(subjects[0]["open_ids"]) == 3
+        assert "Lonely open" not in str(subjects)
+
+    def test_a_reader_sees_only_their_own_opens(self, client, anna, ben):
+        opened(ben, ROCKETS)
+        opened(ben, ROCKETS)
+        opened(anna, GARDENS)
+
+        assert learned(client, anna)["opened"] == []
+        assert len(learned(client, ben)["opened"]) == 1
+
+    def test_opens_past_the_retention_do_not_count(self, client, anna):
+        opened(anna, ROCKETS, ago=timedelta(days=1))
+        opened(anna, ROCKETS, ago=timedelta(days=4000))
+
+        assert learned(client, anna)["opened"] == []
+
+    def test_removing_forgets_only_that_subjects_opens(self, client, anna, no_ai):
+        rockets = [opened(anna, ROCKETS), opened(anna, ROCKETS_AGAIN)]
+        gardens = [opened(anna, GARDENS), opened(anna, GARDENS)]
+        ids = [s.id for s in rockets]
+
+        response = remove_opened(client, anna, ids)
+
+        assert response.status_code == 200
+        left = {o.id for o in anna.db.query(ArticleOpen).all()}
+        assert left == {s.id for s in gardens}
+        assert len(learned(client, anna)["opened"]) == 1
+
+    def test_removing_someone_elses_open_is_not_found_and_changes_nothing(
+        self, client, anna, ben
+    ):
+        mine = opened(anna, ROCKETS)
+        theirs = opened(ben, ROCKETS)
+
+        assert remove_opened(client, anna, [theirs.id]).status_code == 404
+        assert remove_opened(client, anna, [mine.id, theirs.id]).status_code == 404
+        assert remove_opened(client, anna, [99999]).status_code == 404
+        assert remove_opened(client, anna, []).status_code == 422
+        assert anna.db.query(ArticleOpen).count() == 2
+
+    def test_a_boosted_article_drops_back_to_its_relevance_score(
+        self, client, anna, no_ai
+    ):
+        signals = [opened(anna, ROCKETS), opened(anna, ROCKETS_AGAIN)]
+        article = raised(anna, ROCKETS)
+        assert article.adjusted_relevance_score > article.relevance_score
+        assert article.score_adjustment_reason.startswith("You opened 2")
+
+        remove_opened(client, anna, [s.id for s in signals])
+
+        anna.db.refresh(article)
+        assert article.adjusted_relevance_score == pytest.approx(0.6)
+        assert article.score_adjustment_reason is None
+
+    def test_a_partly_supported_article_keeps_a_smaller_boost(
+        self, client, anna, no_ai
+    ):
+        # Two subjects whose opens both raise the new article
+        first = opened(anna, ROCKETS)
+        second = opened(anna, ROCKETS_AGAIN)
+        third = opened(anna, [0.9, 0.3, 0.0])
+        article = raised(anna, ROCKETS)
+        before = article.adjusted_relevance_score
+        assert article.score_adjustment_reason.startswith("You opened 3")
+
+        # Forget one open; two are enough for the minimum, so the boost stays
+        # but is worked out from fewer opens
+        remove_opened(client, anna, [third.id])
+
+        anna.db.refresh(article)
+        assert article.relevance_score < article.adjusted_relevance_score < before
+        assert article.score_adjustment_reason.startswith("You opened 2")
+        assert {first.id, second.id} <= {o.id for o in anna.db.query(ArticleOpen)}
+
+    def test_penalised_articles_and_downvotes_are_left_alone(self, client, anna, no_ai):
+        vote = downvote(anna, GARDENS)
+        penalised = scored(anna, GARDENS)
+        before = (penalised.adjusted_relevance_score, penalised.score_adjustment_reason)
+        assert before[0] < penalised.relevance_score
+        signals = [opened(anna, ROCKETS), opened(anna, ROCKETS)]
+
+        remove_opened(client, anna, [s.id for s in signals])
+
+        anna.db.refresh(penalised)
+        anna.db.refresh(vote)
+        assert (
+            penalised.adjusted_relevance_score,
+            penalised.score_adjustment_reason,
+        ) == before
+        assert vote.user_vote == -1
