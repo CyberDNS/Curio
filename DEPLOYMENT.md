@@ -1,5 +1,7 @@
 # Deployment Guide
 
+The quickest install, the all-in-one image with its database in one compose file, is in the [README](README.md#option-1-docker-compose-recommended).
+
 ## Table of Contents
 
 - [Docker Compose](#docker-compose)
