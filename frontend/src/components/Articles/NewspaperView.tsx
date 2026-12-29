@@ -27,6 +27,10 @@ export const RETURN_AFTER_HIDDEN_MS = 10 * 60 * 1000;
 /** How often the open front page asks whether a newer edition exists */
 export const NEWER_EDITION_CHECK_MS = 60 * 1000;
 
+// Dismissing takes an article off the front page: a section keeps it, so its
+// cards have no Dismiss
+const SECTION_CONFIG = { showActions: { dismiss: false } };
+
 interface NewspaperViewProps {
   /** Category slug for filtering, or null for "today" (all categories) */
   categorySlug?: string | null;
@@ -211,7 +215,11 @@ export default function NewspaperView({
 
       {/* View toggle and articles */}
       {displayArticles.length > 0 && (
-        <ArticleLayoutView articles={displayArticles} viewMode={viewMode} />
+        <ArticleLayoutView
+          articles={displayArticles}
+          viewMode={viewMode}
+          config={categorySlug ? SECTION_CONFIG : undefined}
+        />
       )}
 
       {/* No articles message - Newspaper-style centered text */}

@@ -1,7 +1,13 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   getArticles,
+  getArticleStateCounts,
   getArticlesBatch,
   reprocessArticle,
   getCategories,
@@ -11,7 +17,7 @@ import {
   runFullUpdate,
 } from "../../services/api";
 import { limitReachedText } from "../../utils/aiUsage";
-import type { Article } from "../../types";
+import type { Article, ReaderState } from "../../types";
 import {
   PAGE_SIZE,
   articleStats,
@@ -28,6 +34,10 @@ const withoutId = (prev: Set<number>, id: number) => {
 /** State, queries and actions of the All Articles page */
 export function useAllArticles() {
   const queryClient = useQueryClient();
+  // What the reader did with an article; filtered by the server, which only
+  // knows the signed-in reader's own state
+  const [readerState, setReaderState] = useState<ReaderState | null>(null);
+  // How far processing got, among the loaded articles
   const [filter, setFilter] = useState<FilterType>("all");
   const [daysBack, setDaysBack] = useState<number>(30);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
@@ -54,17 +64,43 @@ export function useAllArticles() {
   >(new Set());
   const [showCompareDialog, setShowCompareDialog] = useState(false);
 
+  const scope = () => {
+    const params: { days_back: number; category_id?: number; feed_id?: number } =
+      { days_back: daysBack };
+    if (selectedCategoryId) params.category_id = selectedCategoryId;
+    if (selectedFeedId) params.feed_id = selectedFeedId;
+    return params;
+  };
+
   const { data: allArticles = [], isLoading } = useQuery({
-    queryKey: ["articles", "all", daysBack, selectedCategoryId, selectedFeedId],
-    queryFn: () => {
-      const params: Record<string, unknown> = {
+    queryKey: [
+      "articles",
+      "all",
+      daysBack,
+      selectedCategoryId,
+      selectedFeedId,
+      readerState,
+    ],
+    queryFn: () =>
+      getArticles({
         limit: 5000,
-        days_back: daysBack,
-      };
-      if (selectedCategoryId) params.category_id = selectedCategoryId;
-      if (selectedFeedId) params.feed_id = selectedFeedId;
-      return getArticles(params);
-    },
+        ...scope(),
+        ...(readerState ? { state: readerState } : {}),
+      }),
+    // The page stays while another filter's list loads
+    placeholderData: keepPreviousData,
+    refetchInterval: 30000,
+  });
+
+  const { data: stateCounts } = useQuery({
+    queryKey: [
+      "articles",
+      "state-counts",
+      daysBack,
+      selectedCategoryId,
+      selectedFeedId,
+    ],
+    queryFn: () => getArticleStateCounts(scope()),
     refetchInterval: 30000,
   });
 
@@ -217,6 +253,10 @@ export function useAllArticles() {
   const closeCompare = () => setShowCompareDialog(false);
 
   // Every filter change starts again at the first page
+  const changeReaderState = (value: ReaderState | null) => {
+    setReaderState(value);
+    setPage(0);
+  };
   const changeFilter = (value: FilterType) => {
     setFilter(value);
     setPage(0);
@@ -252,6 +292,9 @@ export function useAllArticles() {
     feeds,
     getCategoryName,
 
+    readerState,
+    changeReaderState,
+    stateCounts,
     filter,
     changeFilter,
     daysBack,

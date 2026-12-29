@@ -76,6 +76,18 @@ export interface StorySource {
   image_url?: string | null; // the source's main picture
 }
 
+/** What the reader did with an article, as the All page filters by it */
+export type ReaderState =
+  | "not_seen"
+  | "opened"
+  | "dismissed"
+  | "saved"
+  | "downvoted"
+  | "waiting";
+
+/** How many articles each reader state matches; `all` counts them all */
+export type ReaderStateCounts = Record<ReaderState | "all", number>;
+
 export interface Article {
   id: number;
   feed_id: number;

@@ -1,6 +1,8 @@
 import axios from "axios";
 import type {
   Article,
+  ReaderState,
+  ReaderStateCounts,
   Category,
   Feed,
   UserSettings,
@@ -162,8 +164,19 @@ export const getArticles = async (params?: {
   unread_only?: boolean;
   days_back?: number;
   balanced?: boolean;
+  state?: ReaderState;
 }): Promise<Article[]> => {
   const { data } = await api.get("/articles/", { params });
+  return data;
+};
+
+/** How many of the reader's articles each reader state matches */
+export const getArticleStateCounts = async (params?: {
+  category_id?: number;
+  feed_id?: number;
+  days_back?: number;
+}): Promise<ReaderStateCounts> => {
+  const { data } = await api.get("/articles/state-counts", { params });
   return data;
 };
 
