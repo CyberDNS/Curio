@@ -40,6 +40,15 @@ export function mockApiDefaults() {
   vi.mocked(api.getTags).mockResolvedValue([]);
   vi.mocked(api.getRelatedArticles).mockResolvedValue([]);
   vi.mocked(api.getArticles).mockResolvedValue([]);
+  vi.mocked(api.getArticleStateCounts).mockResolvedValue({
+    all: 0,
+    not_seen: 0,
+    opened: 0,
+    dismissed: 0,
+    saved: 0,
+    downvoted: 0,
+    waiting: 0,
+  });
   vi.mocked(api.getCategories).mockResolvedValue([]);
   vi.mocked(api.getWorthSubscribing).mockResolvedValue(null);
   vi.mocked(api.markArticlesShown).mockResolvedValue();

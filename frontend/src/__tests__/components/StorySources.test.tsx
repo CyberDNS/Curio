@@ -128,7 +128,7 @@ describe("Dismissing a story", () => {
     );
   });
 
-  it("is offered on a section page", async () => {
+  it("is not offered on a section page, which keeps dismissed stories", async () => {
     vi.mocked(api.getCategories).mockResolvedValue([
       buildCategory({ id: 1, slug: "science", name: "Science" }),
     ]);
@@ -136,7 +136,7 @@ describe("Dismissing a story", () => {
     await screen.findByText("Battery plant opens");
     expect(vi.mocked(api.getNewspaperArticles)).toHaveBeenCalledWith(5, "science");
     const story = screen.getByText("Battery plant opens").closest("article") as HTMLElement;
-    expect(within(story).getByRole("button", { name: /dismiss/i })).toBeInTheDocument();
+    expect(within(story).queryByRole("button", { name: /dismiss/i })).not.toBeInTheDocument();
     expect(within(story).getByLabelText("Other sources")).toBeInTheDocument();
   });
 });

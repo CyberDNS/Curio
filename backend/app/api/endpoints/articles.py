@@ -1,8 +1,9 @@
 import logging
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import desc
+from sqlalchemy import and_, desc, exists
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.validation import (
@@ -15,6 +16,7 @@ from app.core.auth import get_current_user
 from app.core.clock import utcnow
 from app.core.database import get_db
 from app.models.article import Article
+from app.models.saved_article import SavedArticle
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import ArticleIds, ArticleUpdate, LearnedSubject
@@ -34,6 +36,59 @@ from app.services.subject_learning import (
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# What the reader did with an article, as the All page filters by it
+ReaderState = Literal[
+    "not_seen", "opened", "dismissed", "saved", "downvoted", "waiting"
+]
+READER_STATES: tuple[str, ...] = ReaderState.__args__
+
+
+def _state_condition(state: str, user_id: int):
+    """The condition for one reader state, on the reader's own copies.
+
+    Opened is a click through to the source (or into Curio's reading view);
+    being scrolled past or "mark all as read" is only seen. Articles marked
+    read before opening was recorded apart count as seen, not opened."""
+    if state == "opened":
+        return Article.opened_at.isnot(None)
+    if state == "dismissed":
+        return Article.is_dismissed.is_(True)
+    if state == "saved":
+        return exists().where(
+            SavedArticle.article_id == Article.id,
+            SavedArticle.user_id == user_id,
+        )
+    if state == "downvoted":
+        return Article.user_vote == -1
+    if state == "waiting":
+        return Article.summary.is_(None)
+    # Not yet seen: not opened, read, scrolled past or dismissed
+    return and_(
+        Article.opened_at.is_(None),
+        Article.is_read.isnot(True),
+        Article.is_shown.is_(False),
+        Article.is_dismissed.is_(False),
+    )
+
+
+def _reader_articles(
+    db: Session,
+    user_id: int,
+    days_back: int | None,
+    category_id: int | None,
+    feed_id: int | None,
+):
+    """The reader's own articles, limited by date, section and source."""
+    query = db.query(Article).filter(Article.user_id == user_id)
+    if days_back is not None:
+        cutoff_date = utcnow() - timedelta(days=days_back)
+        query = query.filter(Article.published_date >= cutoff_date)
+    if category_id:
+        query = query.filter(Article.category_id == category_id)
+    if feed_id:
+        query = query.filter(Article.feed_id == feed_id)
+    return query
+
 
 @router.get("/", response_model=list[ArticleListSchema])
 def get_articles(
@@ -46,6 +101,7 @@ def get_articles(
     unread_only: bool = False,
     days_back: int | None = Query(3, ge=0, le=365),
     balanced: bool = False,
+    state: ReaderState | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -56,23 +112,17 @@ def get_articles(
     Set balanced=True for Today page algorithm (top articles from all categories).
     Filter by tags using the tags query parameter (can pass multiple).
     Filter by feed_id to show articles from a specific source.
+    Filter by state to find what the reader did with an article (opened,
+    dismissed, saved, voted down), did not see yet, or what waits for rating.
     """
-    query = (
-        db.query(Article)
-        .options(joinedload(Article.feed))
-        .filter(Article.user_id == current_user.id)
-    )
-
-    # Filter by date - only show articles from last N days
+    query = _reader_articles(
+        db, current_user.id, days_back, category_id, feed_id
+    ).options(joinedload(Article.feed))
     if days_back is not None:
         cutoff_date = utcnow() - timedelta(days=days_back)
-        query = query.filter(Article.published_date >= cutoff_date)
 
-    if category_id:
-        query = query.filter(Article.category_id == category_id)
-
-    if feed_id:
-        query = query.filter(Article.feed_id == feed_id)
+    if state is not None:
+        query = query.filter(_state_condition(state, current_user.id))
 
     # Filter by tags - article must have ALL specified tags
     if tags:
@@ -147,6 +197,24 @@ def get_articles(
     articles = query.offset(skip).limit(limit).all()
 
     return articles
+
+
+@router.get("/state-counts")
+def get_state_counts(
+    category_id: int | None = CategoryIdParam,
+    feed_id: int | None = Query(None, ge=1),
+    days_back: int | None = Query(3, ge=0, le=365),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, int]:
+    """How many of the reader's articles each reader state matches, with the
+    same date, section and source limits as the article list. ``all`` counts
+    them all."""
+    base = _reader_articles(db, current_user.id, days_back, category_id, feed_id)
+    counts = {"all": base.count()}
+    for state in READER_STATES:
+        counts[state] = base.filter(_state_condition(state, current_user.id)).count()
+    return counts
 
 
 @router.get("/unread-counts")

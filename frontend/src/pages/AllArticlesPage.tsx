@@ -4,7 +4,6 @@ import RelatedArticlesDialog from "../components/Articles/RelatedArticlesDialog"
 import DownvoteExplanationDialog from "../components/Articles/DownvoteExplanationDialog";
 import { useAllArticles } from "../components/AllArticles/useAllArticles";
 import PageActions from "../components/AllArticles/PageActions";
-import ArticleStatistics from "../components/AllArticles/ArticleStatistics";
 import ArticleFilters from "../components/AllArticles/ArticleFilters";
 import ArticleTable from "../components/AllArticles/ArticleTable";
 import ArticleMobileList from "../components/AllArticles/ArticleMobileList";
@@ -42,7 +41,7 @@ export default function AllArticlesPage() {
       {/* Header */}
       <PageHeader
         title="All Articles"
-        subtitle="View and manage all articles • Processing status and AI selections"
+        subtitle="Everything that came in, newest first, including what you have already seen"
       />
 
       <PageActions
@@ -53,12 +52,13 @@ export default function AllArticlesPage() {
         onClearSelection={state.clearSelection}
       />
 
-      <ArticleStatistics stats={state.stats} />
-
       <ArticleFilters
         stats={state.stats}
         categories={state.categories}
         feeds={state.feeds}
+        readerState={state.readerState}
+        onReaderStateChange={state.changeReaderState}
+        stateCounts={state.stateCounts}
         filter={state.filter}
         onFilterChange={state.changeFilter}
         daysBack={state.daysBack}

@@ -12,6 +12,7 @@ import type { Article } from "../../types";
 
 vi.mock("../../services/api", () => ({
   getArticles: vi.fn(),
+  getArticleStateCounts: vi.fn(),
   getArticlesBatch: vi.fn(),
   reprocessArticle: vi.fn(),
   getCategories: vi.fn(),
@@ -74,8 +75,19 @@ const pending = buildArticle({
 
 const fixedArticles = [adjusted, duplicate, pending];
 
+const counts = {
+  all: 3,
+  not_seen: 1,
+  opened: 1,
+  dismissed: 1,
+  saved: 0,
+  downvoted: 1,
+  waiting: 1,
+};
+
 function setUp(articles: Article[] = fixedArticles) {
   vi.mocked(api.getArticles).mockResolvedValue(articles);
+  vi.mocked(api.getArticleStateCounts).mockResolvedValue(counts);
   vi.mocked(api.getCategories).mockResolvedValue([technology, science]);
   vi.mocked(api.getFeeds).mockResolvedValue([feedA, feedB]);
 }
@@ -119,6 +131,7 @@ describe("All Articles page", () => {
       setUp();
       const { container } = await renderAllPage();
       await screen.findByRole("option", { name: "Feed B" });
+      await screen.findByRole("button", { name: "Dismissed (1)" });
       expect(container).toMatchSnapshot();
     });
 
@@ -127,6 +140,7 @@ describe("All Articles page", () => {
       vi.mocked(api.getArticlesBatch).mockResolvedValue([adjusted, duplicate]);
       const { user } = await renderAllPage();
       await screen.findByRole("option", { name: "Feed B" });
+      await screen.findByRole("button", { name: "Dismissed (1)" });
 
       await user.click(rowOf("Rockets land on the moon").getByRole("checkbox"));
       await user.click(rowOf("Another rocket story").getByRole("checkbox"));
@@ -137,13 +151,75 @@ describe("All Articles page", () => {
     });
   });
 
-  describe("statistics and status filter", () => {
+  describe("reader filters", () => {
+    it("offers what the reader did, with counts, in the main row", async () => {
+      setUp();
+      await renderAllPage();
+      for (const name of [
+        "All (3)",
+        "Not yet seen (1)",
+        "Opened (1)",
+        "Dismissed (1)",
+        "Saved (0)",
+        "Voted down (1)",
+        "Waiting to be rated (1)",
+      ]) {
+        expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+      }
+      expect(screen.getByRole("button", { name: "All (3)" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      // How far processing got is folded away, closed at first
+      const details = screen.getByText("Details").closest("details")!;
+      expect(details).not.toHaveAttribute("open");
+      expect(within(details).getByText("Total Articles")).toBeInTheDocument();
+      expect(within(details).getByRole("button", { name: /Duplicates/ })).toBeInTheDocument();
+      expect(screen.getByText(/including what you have already seen/)).toBeInTheDocument();
+      expect(screen.queryByText(/AI selections/)).not.toBeInTheDocument();
+    });
+
+    it("asks the server for the reader's own state and lists what comes back", async () => {
+      setUp();
+      const { user } = await renderAllPage();
+      await screen.findByRole("button", { name: "Dismissed (1)" });
+      expect(api.getArticleStateCounts).toHaveBeenCalledWith({ days_back: 30 });
+
+      vi.mocked(api.getArticles).mockResolvedValue([duplicate]);
+      await user.click(screen.getByRole("button", { name: "Dismissed (1)" }));
+      await waitFor(() =>
+        expect(api.getArticles).toHaveBeenLastCalledWith({
+          limit: 5000,
+          days_back: 30,
+          state: "dismissed",
+        })
+      );
+      await waitFor(() =>
+        expect(table().queryByText("Rockets land on the moon")).not.toBeInTheDocument()
+      );
+      expect(table().getByText("Another rocket story")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dismissed (1)" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      vi.mocked(api.getArticles).mockResolvedValue(fixedArticles);
+      await user.click(screen.getByRole("button", { name: "All (3)" }));
+      await waitFor(() =>
+        expect(api.getArticles).toHaveBeenLastCalledWith({ limit: 5000, days_back: 30 })
+      );
+      expect(await table().findByText("Rockets land on the moon")).toBeInTheDocument();
+    });
+  });
+
+  describe("statistics and processing filter", () => {
     it("counts the articles and narrows the list by status", async () => {
       setUp();
       const { user } = await renderAllPage();
+      await user.click(screen.getByText("Details"));
 
       expect(screen.getByText("Total Articles").previousSibling).toHaveTextContent("3");
-      expect(screen.getByRole("button", { name: "All (3)" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Any (3)" })).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Unprocessed (1)" }));
       expect(table().getByText("Raw headline")).toBeInTheDocument();
@@ -169,6 +245,7 @@ describe("All Articles page", () => {
     it("says so when no article matches", async () => {
       setUp([adjusted]);
       const { user } = await renderAllPage();
+      await user.click(screen.getByText("Details"));
       await user.click(screen.getByRole("button", { name: "Duplicates (0)" }));
       expect(screen.getAllByText("No articles found")).toHaveLength(2);
     });
@@ -186,7 +263,7 @@ describe("All Articles page", () => {
       const { user } = await renderAllPage();
       await screen.findByRole("option", { name: "Feed B" });
 
-      await user.selectOptions(filterSelect("Days Back"), "7");
+      await user.selectOptions(filterSelect("Date"), "7");
       await waitFor(() =>
         expect(api.getArticles).toHaveBeenLastCalledWith({ limit: 5000, days_back: 7 })
       );
@@ -250,6 +327,7 @@ describe("All Articles page", () => {
       setUp(many);
       const { user } = await renderAllPage();
       await user.click(screen.getByRole("button", { name: "Next" }));
+      await user.click(screen.getByText("Details"));
       await user.click(screen.getByRole("button", { name: "Processed (60)" }));
       expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
     });
