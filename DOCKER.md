@@ -1,6 +1,6 @@
 # Docker Deployment Guide
 
-This guide explains how to deploy Curio using Docker images from GitHub Container Registry.
+The quickest install, the all-in-one image with its database in one compose file, is in the [README](README.md#option-1-docker-compose-recommended). This guide explains how to deploy Curio using Docker images from GitHub Container Registry.
 
 ## Available Images
 
