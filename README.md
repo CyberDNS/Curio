@@ -85,8 +85,6 @@ You need:
 
 Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one container). It needs a PostgreSQL database with the pgvector extension; the compose file below starts one for you.
 
-> `DEV_MODE` turns sign-in off and is only for development. Never use it on an instance that others can reach.
-
 ### Option 1: Docker Compose (Recommended)
 
 1. **Download the compose file** into a new directory:
@@ -142,7 +140,7 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
      curio-media:
    ```
 
-2. **Create a `.env` file** next to it with your secrets:
+2. **Create a `.env` file** next to it with your secrets. Every value below is a placeholder: replace each one with your own.
 
    ```bash
    # Database password and the key that signs sessions
@@ -178,7 +176,17 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
 
    The database migrations run by themselves when the container starts. Follow them with `docker compose logs -f curio`.
 
-4. **Open Curio** at your host name (or `http://localhost:8080` if you only try it: then also set `COOKIE_SECURE=false` and `CORS_ORIGINS=http://localhost:8080`, see [Cookies and HTTPS](#cookies-and-https)). You should see the sign-in page.
+4. **Open Curio** at your host name. You should see the sign-in page.
+
+   **Only trying it on this computer, without HTTPS?** Then open Curio at `http://localhost:8080`. Change these three lines in `.env`, register the same redirect URI with your login provider, and run `docker compose up -d` again:
+
+   ```bash
+   OAUTH_REDIRECT_URI=http://localhost:8080/api/auth/callback
+   CORS_ORIGINS=http://localhost:8080
+   COOKIE_SECURE=false
+   ```
+
+   `COOKIE_SECURE=false` lets the browser keep the sign-in cookie over plain HTTP. Use it only on your own network, see [Cookies and HTTPS](#cookies-and-https).
 
 ### Option 2: Unraid
 
