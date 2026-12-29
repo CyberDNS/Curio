@@ -64,6 +64,10 @@ class Feed(Base):
     # article, "links": one article per linked item) and the sender's
     # unsubscribe link (https or mailto) from its last issue
     newsletter_mode = Column(String, nullable=True)
+    # The reader's own address for a source they pay for, holding their token:
+    # a secret. Fetched for this reader alone, never shown again in full and
+    # never logged (see services/personal_feeds.py). Its articles are free.
+    is_personal = Column(Boolean, nullable=False, default=False, server_default=false())
     unsubscribe_url = Column(String, nullable=True)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
@@ -77,3 +81,17 @@ class Feed(Base):
     @property
     def is_newsletter(self) -> bool:
         return self.source_type == NEWSLETTER
+
+    @property
+    def safe_url(self) -> str:
+        """The address as it may be shown or logged: shortened when personal."""
+        if self.is_personal:
+            from app.services.personal_feeds import shortened
+
+            return shortened(self.url)
+        return self.url
+
+    @property
+    def display_name(self) -> str:
+        """The source's name for the reader, never a personal address."""
+        return self.source_title or self.title or self.safe_url

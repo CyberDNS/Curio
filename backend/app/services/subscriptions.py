@@ -76,7 +76,7 @@ def worth_subscribing(db: Session, user_id: int) -> WorthSubscribing | None:
     feeds = {f.id: f for f in db.query(Feed).filter(Feed.id.in_(counts.keys())).all()}
 
     def name(feed: Feed) -> str:
-        return feed.source_title or feed.title or feed.url
+        return feed.display_name
 
     feed_id = min(
         counts, key=lambda fid: (-counts[fid], name(feeds[fid]).casefold(), fid)

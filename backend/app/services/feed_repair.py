@@ -98,6 +98,8 @@ async def repair_failing_feeds(db: Session) -> int:
             Feed.is_active.is_(True),
             # Newsletters and topics have no site to search for a new address
             Feed.source_type.notin_((NEWSLETTER, TOPIC)),
+            # A personal address is renewed at its site, never replaced
+            Feed.is_personal.is_(False),
             Feed.failing_since.isnot(None),
             Feed.failing_since <= now - FAILING_FOR,
             or_(

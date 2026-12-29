@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.schemas.types import UTCDateTime
 
@@ -29,7 +29,8 @@ class FeedBase(BaseModel):
 
 
 class FeedCreate(FeedBase):
-    pass
+    # The reader's own address for a source they pay for: a secret
+    is_personal: bool = False
 
 
 class FeedUpdate(BaseModel):
@@ -62,10 +63,23 @@ class Feed(FeedBase):
     rediscovered_at: UTCDateTime | None = None
     # The reader pays for this source
     is_subscribed: bool = False
+    # The reader's personal address for a paid source: url is then only the
+    # site's host with a marker, never the address itself
+    is_personal: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _hide_personal_address(self):
+        if self.is_personal:
+            from app.services.personal_feeds import shortened
+
+            self.url = shortened(self.url)
+            self.suggested_url = None
+            self.suggested_source_type = None
+        return self
 
 
 class DiscoverRequest(BaseModel):

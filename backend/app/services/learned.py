@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 def feed_name(feed: Feed | None) -> str | None:
     if feed is None:
         return None
-    return feed.source_title or feed.title or feed.url
+    return feed.display_name
 
 
 def _embedding(article: Article) -> np.ndarray | None:

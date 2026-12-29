@@ -63,7 +63,7 @@ async def fetch_feeds(
             raise HTTPException(status_code=400, detail="Newsletters arrive by email")
 
         result = await fetcher.fetch_single_feed(feed, days_back=days_back)
-        name = feed.source_title or feed.title or feed.url
+        name = feed.display_name
 
         if result.error:
             return {

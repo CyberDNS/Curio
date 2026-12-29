@@ -29,6 +29,11 @@ export interface Feed {
   rediscovered_at?: string | null;
   /** The reader pays for this source: its articles carry no paywall mark */
   is_subscribed?: boolean;
+  /**
+   * The reader's own secret address for a paid source. url is then only the
+   * site's host with a marker: the address itself is never sent back.
+   */
+  is_personal?: boolean;
   /** When the feed sends only a short text, Curio reads the article's page for the AI */
   load_full_text?: boolean;
   fetch_interval: number;
@@ -168,6 +173,8 @@ export interface FeedCreate {
   description?: string;
   is_active?: boolean;
   fetch_interval?: number;
+  /** The reader's own secret address for a source they pay for */
+  is_personal?: boolean;
 }
 
 export interface CategoryCreate {
