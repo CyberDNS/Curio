@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.clock import to_naive_utc, utcnow
+from app.core.secret_redaction import add_secret_url
 from app.models.article import Article
 from app.models.feed import NEWSLETTER, TOPIC, Feed
 from app.models.user import User, UserState
@@ -36,6 +37,7 @@ from app.services.full_text import (
 )
 from app.services.image_storage import IMAGE_URL_PREFIX, ImageStorage
 from app.services.news_sitemap import SitemapParseError
+from app.services.personal_feeds import load_secret_urls, shortened
 from app.services.polite_fetch import RobotsDisallowedError
 from app.services.safe_fetch import (
     BlockedAddressError,
@@ -325,7 +327,7 @@ class RSSFetcher:
 
     def _record_feed_failure(self, feed: Feed, error: BaseException) -> None:
         reason = describe_fetch_error(error)
-        logger.error(f"Error fetching feed {feed.url}: {reason}: {error!r}")
+        logger.error(f"Error fetching feed {feed.safe_url}: {reason}: {error!r}")
         now = utcnow()
         feed.last_error = reason
         feed.last_error_at = now
@@ -336,7 +338,7 @@ class RSSFetcher:
         try:
             self.db.commit()
         except Exception as e:
-            logger.error(f"Error saving the state of feed {feed.url}: {e!r}")
+            logger.error(f"Error saving the state of feed {feed.safe_url}: {e!r}")
             self.db.rollback()
 
     def _update_moved_feed_url(
@@ -356,13 +358,18 @@ class RSSFetcher:
             old_url = feed.url
             if new_url == old_url:
                 return
+            if feed.is_personal:
+                # The new address holds the token too: never log it
+                add_secret_url(new_url)
+            old_label = feed.safe_url
+            new_label = shortened(new_url) if feed.is_personal else new_url
 
             if old_url.lower().startswith("https://") and new_url.lower().startswith(
                 "http://"
             ):
                 logger.info(
-                    f"Not updating address of feed {feed.id} from {old_url} to "
-                    f"{new_url}: redirect downgrades https to http"
+                    f"Not updating address of feed {feed.id} from {old_label} to "
+                    f"{new_label}: redirect downgrades https to http"
                 )
                 return
 
@@ -377,15 +384,15 @@ class RSSFetcher:
             )
             if duplicate:
                 logger.info(
-                    f"Not updating address of feed {feed.id} from {old_url} to "
-                    f"{new_url}: another feed of this user already uses it"
+                    f"Not updating address of feed {feed.id} from {old_label} to "
+                    f"{new_label}: another feed of this user already uses it"
                 )
                 return
 
             feed.url = new_url
             logger.info(
                 f"Feed {feed.id} moved permanently: address changed from "
-                f"{old_url} to {new_url}"
+                f"{old_label} to {new_label}"
             )
         except Exception as e:
             logger.warning(f"Could not process redirect of feed {feed.id}: {e}")
@@ -395,7 +402,7 @@ class RSSFetcher:
     ) -> FeedFetchResult:
         """Fetch a single feed and store articles with image caching."""
         [result] = await self._fetch_feeds([feed], days_back)
-        logger.info(f"Fetched {result.new_articles} new articles from {feed.url}")
+        logger.info(f"Fetched {result.new_articles} new articles from {feed.safe_url}")
         return result
 
     async def fetch_all_feeds(
@@ -449,19 +456,29 @@ class RSSFetcher:
         self._run_clean_links = {}
         self._topic_links = {}
 
-        groups: dict[tuple[str, str], list[Feed]] = {}
+        # The personal addresses of all readers are masked in every log line
+        load_secret_urls(self.db)
+
+        # Key: address, source type, and for a personal feed its id: a
+        # personal feed is fetched for its reader alone, never grouped
+        groups: dict[tuple[str, str, int | None], list[Feed]] = {}
         # Newsletters come by email; they are never fetched, nor grouped
         newsletters = [feed for feed in feeds if feed.source_type == NEWSLETTER]
         feeds_to_fetch = [feed for feed in feeds if feed.source_type != NEWSLETTER]
         for feed in feeds_to_fetch:
-            groups.setdefault((feed.url, feed.source_type or "rss"), []).append(feed)
+            key = (
+                feed.url,
+                feed.source_type or "rss",
+                feed.id if feed.is_personal else None,
+            )
+            groups.setdefault(key, []).append(feed)
         semaphore = asyncio.Semaphore(max(1, settings.FEED_FETCH_CONCURRENCY))
 
         # Redirects are followed by hand, each hop checked (safe_fetch)
         async with httpx.AsyncClient(timeout=30.0) as client:
 
-            async def fetch_one(key: tuple[str, str], group: list[Feed]):
-                url, source_type = key
+            async def fetch_one(key: tuple[str, str, int | None], group: list[Feed]):
+                url, source_type, _ = key
                 async with semaphore:
                     if source_type == TOPIC:
                         return await self._fetch_and_store_topic(
@@ -482,9 +499,9 @@ class RSSFetcher:
         by_feed: dict[int, FeedFetchResult] = {
             id(feed): FeedFetchResult() for feed in newsletters
         }
-        for ((url, _), group), result in zip(groups.items(), results, strict=True):
+        for group, result in zip(groups.values(), results, strict=True):
             if isinstance(result, BaseException):
-                logger.error(f"Error fetching feed {url}: {result!r}")
+                logger.error(f"Error fetching feed {group[0].safe_url}: {result!r}")
                 error = FeedFetchResult(error=describe_fetch_error(result))
                 result = [error] * len(group)
             for feed, outcome in zip(group, result, strict=True):

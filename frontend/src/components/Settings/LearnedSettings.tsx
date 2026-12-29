@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Newspaper, ThumbsDown, Ticket } from "lucide-react";
 import {
+  createFeed,
+  deleteFeed,
   getFeeds,
   getLearned,
   getWorthSubscribing,
@@ -38,6 +40,13 @@ function heldBackWords(count: number): string {
   return count === 1 ? "holds back 1 article" : `holds back ${count} articles`;
 }
 
+/** The server's reason when it has one, else a general message */
+function apiMessage(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response
+    ?.data?.detail;
+  return typeof detail === "string" ? detail : "That did not work. Please try again.";
+}
+
 function feedName(feed: Feed): string {
   return feed.source_title || feed.title || feed.url;
 }
@@ -53,6 +62,177 @@ const SUBSCRIPTION_KEYS = [
   "relatedArticles",
   "savedArticles",
 ];
+
+const inputClass =
+  "min-w-0 w-full px-2 py-1.5 text-sm border border-newspaper-900 bg-white";
+
+/** A subscription through the reader's personal feed address: renew or remove */
+function PersonalRow({
+  feed,
+  busy,
+  onRenew,
+  onRemove,
+}: {
+  feed: Feed;
+  busy: boolean;
+  onRenew: (url: string) => Promise<unknown>;
+  onRemove: () => void;
+}) {
+  const [renewing, setRenewing] = useState(false);
+  const [url, setUrl] = useState("");
+  const name = feedName(feed);
+  return (
+    <li
+      aria-label={name}
+      className="py-3 border-b border-newspaper-200 last:border-b-0"
+    >
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold break-words">{name}</p>
+          <p className="text-xs text-newspaper-600 break-words">
+            Through your personal address ({feed.url})
+          </p>
+          {feed.failing_since && (
+            <p className="text-xs text-red-700 mt-1">
+              It stopped working: the address may have expired. Get a new one
+              from the site and renew it here.
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          className={actionButton}
+          disabled={busy}
+          onClick={() => setRenewing((value) => !value)}
+        >
+          Renew address
+        </button>
+        <button
+          type="button"
+          className={actionButton}
+          disabled={busy}
+          onClick={() => {
+            if (
+              confirm(
+                `Remove your personal address for ${name}? Articles you already received stay yours.`
+              )
+            ) {
+              onRemove();
+            }
+          }}
+        >
+          Remove
+        </button>
+      </div>
+      {renewing && (
+        <form
+          className="mt-2 flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onRenew(url.trim()).then(
+              () => {
+                setUrl("");
+                setRenewing(false);
+              },
+              () => {} // The section shows the error
+            );
+          }}
+        >
+          <input
+            type="url"
+            required
+            aria-label={`New personal address for ${name}`}
+            placeholder="https://…"
+            autoComplete="off"
+            className={inputClass}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button type="submit" className={actionButton} disabled={busy || !url.trim()}>
+            Save
+          </button>
+        </form>
+      )}
+    </li>
+  );
+}
+
+/** Add the personal feed address a paid site gave the reader */
+function PersonalAddressForm({
+  busy,
+  onAdd,
+}: {
+  busy: boolean;
+  onAdd: (name: string, url: string) => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className={`${actionButton} mt-3`}
+        onClick={() => setOpen(true)}
+      >
+        Add a personal feed address
+      </button>
+    );
+  }
+  return (
+    <form
+      aria-label="Your address from a paid site"
+      className="mt-4 border-t border-newspaper-200 pt-3 space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onAdd(name.trim(), url.trim()).then(
+          () => {
+            setName("");
+            setUrl("");
+            setOpen(false);
+          },
+          () => {} // The section shows the error
+        );
+      }}
+    >
+      <p className="text-sm text-newspaper-600">
+        Many paid sites give their subscribers a feed address of their own. Curio
+        keeps it secret: after saving it shows only the site, also to you, and its
+        articles are yours alone.
+      </p>
+      <label className="block text-sm">
+        <span className="font-semibold">Source name</span>
+        <input
+          type="text"
+          className={inputClass}
+          placeholder="The site's name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <label className="block text-sm">
+        <span className="font-semibold">Personal feed address</span>
+        <input
+          type="url"
+          required
+          autoComplete="off"
+          className={inputClass}
+          placeholder="https://…"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </label>
+      <div className="flex gap-2">
+        <button type="submit" className={actionButton} disabled={busy || !url.trim()}>
+          Add personal address
+        </button>
+        <button type="button" className={actionButton} onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
 
 const actionButton =
   "shrink-0 px-3 py-1.5 text-sm border border-newspaper-900 font-semibold hover:bg-newspaper-900 hover:text-white transition-colors disabled:opacity-50";
@@ -167,11 +347,37 @@ export default function LearnedSettings() {
       }
     },
   });
+  const afterSubscriptionChange = {
+    onMutate: () => setError(null),
+    onError: (e: unknown) => setError(apiMessage(e)),
+    onSettled: () => {
+      for (const key of SUBSCRIPTION_KEYS) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  };
+  const addPersonal = useMutation({
+    mutationFn: ({ name, url }: { name: string; url: string }) =>
+      createFeed({ url, is_personal: true, source_title: name || undefined }),
+    ...afterSubscriptionChange,
+  });
+  const renewPersonal = useMutation({
+    mutationFn: ({ feedId, url }: { feedId: number; url: string }) =>
+      updateFeed(feedId, { url }),
+    ...afterSubscriptionChange,
+  });
+  const removePersonal = useMutation({
+    mutationFn: (feedId: number) => deleteFeed(feedId),
+    ...afterSubscriptionChange,
+  });
   const busy =
     removeSubject.isPending ||
     removeOpened.isPending ||
     resetSource.isPending ||
-    subscribe.isPending;
+    subscribe.isPending ||
+    addPersonal.isPending ||
+    renewPersonal.isPending ||
+    removePersonal.isPending;
 
   const subscribed = feeds.filter((f) => f.is_subscribed);
   const available = feeds.filter((f) => !f.is_subscribed);
@@ -370,7 +576,18 @@ export default function LearnedSettings() {
               </p>
             ) : (
               <ul aria-label="Subscriptions" className="mt-2">
-                {subscribed.map((feed) => (
+                {subscribed.map((feed) =>
+                  feed.is_personal ? (
+                    <PersonalRow
+                      key={feed.id}
+                      feed={feed}
+                      busy={busy}
+                      onRenew={(url) =>
+                        renewPersonal.mutateAsync({ feedId: feed.id, url })
+                      }
+                      onRemove={() => removePersonal.mutate(feed.id)}
+                    />
+                  ) : (
                   <Row
                     key={feed.id}
                     label={feedName(feed)}
@@ -382,7 +599,8 @@ export default function LearnedSettings() {
                   >
                     <p className="font-semibold break-words">{feedName(feed)}</p>
                   </Row>
-                ))}
+                  )
+                )}
               </ul>
             )}
             {available.length > 0 && (
@@ -412,6 +630,10 @@ export default function LearnedSettings() {
                 </button>
               </div>
             )}
+            <PersonalAddressForm
+              busy={busy}
+              onAdd={(name, url) => addPersonal.mutateAsync({ name, url })}
+            />
           </section>
         </>
       )}

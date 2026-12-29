@@ -629,6 +629,115 @@ describe("What Curio learned", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("That did not work");
       expect(row("Subscriptions", "Tech Source").getByRole("button", { name: "Remove" })).toBeEnabled();
     });
+
+    describe("Personal feed address", () => {
+      const personal = () =>
+        buildFeed({
+          id: 3,
+          url: "paper.example · personal address",
+          source_title: "Paper",
+          is_subscribed: true,
+          is_personal: true,
+        });
+
+      it("adds a personal address and then shows only the site", async () => {
+        vi.mocked(api.createFeed).mockImplementation(async () => {
+          paid = [...paid, personal()];
+          return personal();
+        });
+        const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+        await screen.findByRole("list", { name: "Subscriptions" });
+
+        await user.click(screen.getByRole("button", { name: "Add a personal feed address" }));
+        await user.type(screen.getByLabelText("Source name"), "Paper");
+        await user.type(
+          screen.getByLabelText("Personal feed address"),
+          "https://paper.example/feed?token=s3cr3t"
+        );
+        await user.click(screen.getByRole("button", { name: "Add personal address" }));
+
+        expect(api.createFeed).toHaveBeenCalledWith({
+          url: "https://paper.example/feed?token=s3cr3t",
+          is_personal: true,
+          source_title: "Paper",
+        });
+        const paper = await waitFor(() => row("Subscriptions", "Paper"));
+        expect(paper.getByText("Through your personal address (paper.example · personal address)")).toBeInTheDocument();
+        expect(screen.queryByText(/s3cr3t/)).toBeNull();
+        expect(screen.queryByLabelText("Personal feed address")).toBeNull();
+        // Not offered again in the picker
+        const picker = screen.getByRole("combobox", { name: "Source to subscribe to" });
+        expect(within(picker).queryByRole("option", { name: "Paper" })).toBeNull();
+      });
+
+      it("shows why the server refused the address", async () => {
+        vi.mocked(api.createFeed).mockRejectedValue({
+          response: { data: { detail: "Enter the full feed address the site gave you, with https://" } },
+        });
+        const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+        await screen.findByRole("list", { name: "Subscriptions" });
+        await user.click(screen.getByRole("button", { name: "Add a personal feed address" }));
+        await user.type(screen.getByLabelText("Personal feed address"), "https://paper.example");
+        await user.click(screen.getByRole("button", { name: "Add personal address" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Enter the full feed address");
+        expect(screen.getByLabelText("Personal feed address")).toHaveValue("https://paper.example");
+      });
+
+      it("renews the address", async () => {
+        paid = [personal()];
+        const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+        await screen.findByRole("list", { name: "Subscriptions" });
+
+        await user.click(row("Subscriptions", "Paper").getByRole("button", { name: "Renew address" }));
+        await user.type(
+          screen.getByLabelText("New personal address for Paper"),
+          "https://paper.example/feed?token=new"
+        );
+        await user.click(row("Subscriptions", "Paper").getByRole("button", { name: "Save" }));
+
+        expect(api.updateFeed).toHaveBeenCalledWith(3, {
+          url: "https://paper.example/feed?token=new",
+        });
+        await waitFor(() => expect(screen.queryByLabelText("New personal address for Paper")).toBeNull());
+      });
+
+      it("removes the personal address after a confirmation", async () => {
+        paid = [personal()];
+        vi.mocked(api.deleteFeed).mockImplementation(async () => {
+          paid = [];
+        });
+        const { user } = renderPage(<SettingsPage />, { route: "/settings?tab=learned" });
+        await screen.findByRole("list", { name: "Subscriptions" });
+
+        confirmSpy.mockReturnValueOnce(false);
+        await user.click(row("Subscriptions", "Paper").getByRole("button", { name: "Remove" }));
+        expect(api.deleteFeed).not.toHaveBeenCalled();
+
+        await user.click(row("Subscriptions", "Paper").getByRole("button", { name: "Remove" }));
+        expect(confirmSpy).toHaveBeenLastCalledWith(expect.stringContaining("Remove your personal address for Paper"));
+        expect(api.deleteFeed).toHaveBeenCalledWith(3);
+        expect(api.updateFeed).not.toHaveBeenCalled();
+        expect(await section().findByText("You subscribe to no source yet.")).toBeInTheDocument();
+      });
+    });
+  });
+
+  it("the Feeds tab shows a personal address shortened, with a renewal note when it fails", async () => {
+    vi.mocked(api.getFeeds).mockResolvedValue([
+      buildFeed({
+        id: 3,
+        url: "paper.example · personal address",
+        source_title: "Paper",
+        is_personal: true,
+        is_subscribed: true,
+        failing_since: "2026-12-28T10:00:00",
+        last_error: "HTTP 401",
+      }),
+    ]);
+    await openSettings();
+    expect(await screen.findByText("paper.example · personal address")).toBeInTheDocument();
+    expect(screen.getByText(/Your personal address may have expired/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Search the site/ })).toBeNull();
   });
 
   it("the Feeds tab has no subscription switch or hint", async () => {

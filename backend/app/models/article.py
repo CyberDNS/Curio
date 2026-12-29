@@ -177,6 +177,8 @@ class Article(Base):
         """Paywalled for this article's reader: not when they subscribe to the source."""
         if self.feed and self.feed.is_newsletter:
             return False  # A newsletter came to the reader: nothing to pay for
+        if self.feed and self.feed.is_personal:
+            return False  # It came through the reader's own paid address
         return bool(self.paywalled) and not (self.feed and self.feed.is_subscribed)
 
     @property

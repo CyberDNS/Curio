@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+from app.core import secret_redaction
 from app.core.clock import utcnow
 
 # Context variable for correlation ID (thread-safe)
@@ -108,6 +109,13 @@ def setup_security_logging():
     uvicorn_error.handlers.clear()
     uvicorn_error.addHandler(console_handler)
     uvicorn_error.propagate = False
+
+    # The HTTP client logs every request with its full address at INFO, and
+    # some feed addresses hold a reader's personal token
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    # Known personal feed addresses are masked in every record
+    secret_redaction.install()
 
     # Create security audit logger
     security_logger = logging.getLogger("security.audit")

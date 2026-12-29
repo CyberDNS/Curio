@@ -100,6 +100,7 @@ function FeedRepair({ feed }: { feed: Feed }) {
 
 function FeedHealth({ feed }: { feed: Feed }) {
   const topic = feed.source_type === "topic";
+  const personal = !!feed.is_personal;
   if (feed.failing_since) {
     return (
       <div
@@ -118,9 +119,11 @@ function FeedHealth({ feed }: { feed: Feed }) {
               : "Never fetched successfully. "}
             {topic
               ? "Curio tries again at the next update. Check the search words, or delete the topic."
-              : "Check the feed URL, or delete the feed if the site no longer offers it."}
+              : personal
+                ? "Your personal address may have expired. Get a new one from the site and renew it under What Curio learned › Subscriptions."
+                : "Check the feed URL, or delete the feed if the site no longer offers it."}
           </p>
-          {!topic && <FeedRepair feed={feed} />}
+          {!topic && !personal && <FeedRepair feed={feed} />}
         </div>
       </div>
     );
@@ -252,7 +255,9 @@ export default function FeedSettings() {
               topic_region: editingFeed.topic_region ?? null,
               topic_site: editingFeed.topic_site ?? null,
             }
-          : { url: editingFeed.url };
+          : editingFeed.is_personal
+            ? {} // Renewed under Subscriptions; the shortened form is no address
+            : { url: editingFeed.url };
       updateMutation.mutate({
         id: editingFeed.id,
         data: {
@@ -418,6 +423,12 @@ export default function FeedSettings() {
                       />
                       <SearchServiceNote options={topicOptions} />
                     </>
+                  ) : editingFeed.is_personal ? (
+                    <p className="text-sm text-newspaper-600">
+                      {editingFeed.url}. Your personal address is kept
+                      secret; renew it under What Curio learned ›
+                      Subscriptions.
+                    </p>
                   ) : (
                     <div>
                       <label className="block text-sm font-medium mb-1">

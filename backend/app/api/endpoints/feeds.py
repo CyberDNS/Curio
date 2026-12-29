@@ -21,7 +21,13 @@ from app.schemas.feed import (
     WorthSubscribing,
 )
 from app.schemas.feed import Feed as FeedSchema
-from app.services import feed_repair, source_discovery, subscriptions, topic_search
+from app.services import (
+    feed_repair,
+    personal_feeds,
+    source_discovery,
+    subscriptions,
+    topic_search,
+)
 from app.services.duplicate_detector import repick_leads_for_user
 from app.services.safe_fetch import (
     BlockedAddressError,
@@ -65,6 +71,27 @@ def _apply_topic(feed: Feed, topic: topic_search.Topic) -> None:
     feed.topic_language = topic.language
     feed.topic_region = topic.region
     feed.topic_site = topic.site
+
+
+def _personal_address(url: str | None) -> str:
+    """A personal address as entered: a full http(s) feed address."""
+    url = (url or "").strip()
+    if not url.lower().startswith(("http://", "https://")) or not (
+        personal_feeds.site_host(url)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the full feed address the site gave you, with https://",
+        )
+    # Masked in every log line from now on, before anything can log it
+    personal_feeds.remember(url)
+    return url
+
+
+def _set_site_subscribed(db: Session, feed: Feed, subscribed: bool) -> None:
+    """The reader's other feeds of a personal feed's site follow it."""
+    for other in personal_feeds.same_site_feeds(db, feed):
+        other.is_subscribed = subscribed
 
 
 def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
@@ -136,8 +163,17 @@ async def create_feed(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new feed, news sitemap or topic for the current user."""
+    """Create a new feed, news sitemap or topic for the current user.
+
+    With is_personal the address is the reader's own address for a source
+    they pay for: it is kept secret, and the source counts as subscribed."""
     topic = None
+    if feed.is_personal:
+        if feed.source_type != "rss":
+            raise HTTPException(
+                status_code=400, detail="A personal address must be a feed address"
+            )
+        feed.url = _personal_address(feed.url)
     if feed.source_type == TOPIC:
         topic = _topic(
             feed.topic_words, feed.topic_language, feed.topic_region, feed.topic_site
@@ -167,8 +203,18 @@ async def create_feed(
         db_feed.title = db_feed.title or topic.words
     else:
         await refuse_internal_address(feed.url)
+    if db_feed.is_personal:
+        db_feed.is_subscribed = True
+        _set_site_subscribed(db, db_feed, True)
+    elif topic is None and personal_feeds.has_personal_feed_for(
+        db, current_user.id, url
+    ):
+        db_feed.is_subscribed = True
     db.add(db_feed)
     db.commit()
+    if db_feed.is_personal:
+        # Its site's articles became free: stories may get another lead
+        repick_leads_for_user(db, current_user.id)
     db.refresh(db_feed)
     return db_feed
 
@@ -342,6 +388,32 @@ async def update_feed(
     else:
         for key in topic_fields:
             update_data.pop(key, None)
+    if feed.is_personal:
+        if update_data.get("is_subscribed") is False:
+            raise HTTPException(
+                status_code=400,
+                detail="Remove the personal address to end this subscription",
+            )
+        if update_data.get("url") is None:
+            update_data.pop("url", None)
+        else:
+            # A renewed address, for example with a new token
+            update_data["url"] = _personal_address(update_data["url"])
+            if update_data["url"] != feed.url:
+                duplicate = (
+                    db.query(Feed.id)
+                    .filter(
+                        Feed.user_id == current_user.id,
+                        Feed.url == update_data["url"],
+                        Feed.id != feed.id,
+                    )
+                    .first()
+                )
+                if duplicate:
+                    raise HTTPException(status_code=400, detail="Feed already exists")
+                feed.last_error = None
+                feed.last_error_at = None
+                feed.failing_since = None
     if update_data.get("url") and update_data["url"] != feed.url:
         await refuse_internal_address(update_data["url"])
     subscription_changed = (
@@ -379,6 +451,10 @@ def delete_feed(
     )
     if not feed:
         raise HTTPException(status_code=404, detail="Feed not found")
+    personal = feed.is_personal
+    if personal:
+        # The site is no longer a subscription through this address
+        _set_site_subscribed(db, feed, False)
 
     # Set feed_id to None for all articles from this feed
     db.query(Article).filter(Article.feed_id == feed_id).update(
@@ -390,6 +466,8 @@ def delete_feed(
 
     db.delete(feed)
     db.commit()
+    if personal:
+        repick_leads_for_user(db, current_user.id)
     return {"message": "Feed deleted successfully"}
 
 
@@ -405,6 +483,11 @@ async def rediscover_feed(
     feed = _user_feed(db, current_user, feed_id)
     if feed.source_type == TOPIC:
         raise HTTPException(status_code=400, detail="A topic has no site to search")
+    if feed.is_personal:
+        raise HTTPException(
+            status_code=400,
+            detail="A personal address is renewed at the site that gave it",
+        )
     await feed_repair.rediscover_feed(db, feed)
     db.refresh(feed)
     return feed
@@ -418,7 +501,7 @@ def accept_suggestion(
 ):
     """Switch a feed to the address Curio suggested; its settings and articles stay."""
     feed = _user_feed(db, current_user, feed_id)
-    if not feed.suggested_url:
+    if feed.is_personal or not feed.suggested_url:
         raise HTTPException(status_code=400, detail="No new address to accept")
     duplicate = (
         db.query(Feed)

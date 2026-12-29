@@ -97,6 +97,19 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 
+def _load_secret_urls() -> None:
+    from app.core.database import SessionLocal
+    from app.services.personal_feeds import load_secret_urls
+
+    db = SessionLocal()
+    try:
+        load_secret_urls(db)
+    except Exception as e:
+        logger.error(f"Could not load the personal feed addresses to mask: {e!r}")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup and shutdown events."""
@@ -131,6 +144,9 @@ async def lifespan(app: FastAPI):
         )
 
     # The tables come from the migrations (app.core.migrate runs before the app)
+
+    # Personal feed addresses are masked in every log line from the start
+    _load_secret_urls()
 
     # Start scheduler
     scheduler.start()
