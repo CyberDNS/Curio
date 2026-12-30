@@ -45,10 +45,12 @@ export default function NewspaperView({
   showFallback = false,
   viewMode = "grid",
 }: NewspaperViewProps) {
-  const { selectedDate } = useNewspaper();
+  const { selectedDate, followsToday, catchUpWithToday } = useNewspaper();
   const status = useAppStatus();
   const dateKey = format(selectedDate, "yyyy-MM-dd");
-  const isToday = dateKey === format(new Date(), "yyyy-MM-dd");
+  // Today stays Today past midnight until the reader comes back: a re-render
+  // never swaps the page for the stored edition of that date
+  const isToday = followsToday;
   const isFrontPage = isToday && !categorySlug;
 
   // Today's edition is put together again whenever a page with it opens
@@ -94,6 +96,13 @@ export default function NewspaperView({
     rebuildNewspaper();
     window.scrollTo?.({ top: 0 });
   }, [rebuildNewspaper]);
+
+  /** Shows the newer edition; after midnight that is the new day's one */
+  const showNewer = useCallback(() => {
+    // A new date has its own cache entry, which is built fresh anyway
+    if (catchUpWithToday()) window.scrollTo?.({ top: 0 });
+    else comeBack();
+  }, [catchUpWithToday, comeBack]);
 
   // Coming back to a tab that was hidden for a while counts as a return
   useEffect(() => {
@@ -201,7 +210,7 @@ export default function NewspaperView({
         <div className="fixed bottom-6 inset-x-0 z-30 flex justify-center pointer-events-none">
           <button
             type="button"
-            onClick={comeBack}
+            onClick={showNewer}
             className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full border border-newspaper-300 bg-white/95 shadow-md text-sm font-serif text-newspaper-800 hover:bg-newspaper-50"
           >
             New articles
