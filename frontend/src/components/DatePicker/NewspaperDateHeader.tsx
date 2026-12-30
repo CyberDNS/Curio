@@ -3,12 +3,15 @@ import { format, parseISO, subDays, startOfDay, isSameDay } from "date-fns";
 
 interface NewspaperDateHeaderProps {
   currentDate: Date;
+  /** Whether the shown edition is Today's (it stays so past midnight) */
+  isToday: boolean;
   availableDates: string[];
   onDateChange: (date: Date) => void;
 }
 
 export default function NewspaperDateHeader({
   currentDate,
+  isToday,
   availableDates,
   onDateChange,
 }: NewspaperDateHeaderProps) {
@@ -30,8 +33,6 @@ export default function NewspaperDateHeader({
   const isDateAvailable = (date: Date) => {
     return availableDateObjects.some((d) => isSameDay(d, date));
   };
-
-  const isToday = isSameDay(currentDate, new Date());
 
   return (
     <div className="relative inline-block">

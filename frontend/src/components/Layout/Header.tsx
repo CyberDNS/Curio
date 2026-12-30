@@ -8,7 +8,7 @@ import NewspaperDateHeader from "../DatePicker/NewspaperDateHeader";
 
 export default function Header() {
   const { user, login, logout } = useAuth();
-  const { selectedDate, setSelectedDate } = useNewspaper();
+  const { selectedDate, setSelectedDate, followsToday } = useNewspaper();
 
   const { data: titleSetting } = useQuery({
     queryKey: ["settings", "newspaper_title"],
@@ -90,6 +90,7 @@ export default function Header() {
         <div className="flex justify-between items-center border-t border-b border-newspaper-300 py-2">
           <NewspaperDateHeader
             currentDate={selectedDate}
+            isToday={followsToday}
             availableDates={availableDates}
             onDateChange={setSelectedDate}
           />
