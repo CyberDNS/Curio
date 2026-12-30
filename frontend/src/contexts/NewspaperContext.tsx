@@ -1,5 +1,13 @@
-import { createContext, useContext, useState, ReactNode } from "react";
-import { startOfDay } from "date-fns";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  ReactNode,
+} from "react";
+import { isSameDay, startOfDay } from "date-fns";
 
 interface NewspaperContextType {
   selectedDate: Date;
@@ -11,7 +19,28 @@ const NewspaperContext = createContext<NewspaperContextType | undefined>(
 );
 
 export function NewspaperProvider({ children }: { children: ReactNode }) {
-  const [selectedDate, setSelectedDate] = useState(startOfDay(new Date()));
+  const [selectedDate, setDate] = useState(startOfDay(new Date()));
+  // A date picked by hand stays; Today follows the calendar
+  const followsToday = useRef(true);
+
+  const setSelectedDate = useCallback((date: Date) => {
+    followsToday.current = isSameDay(date, new Date());
+    setDate(date);
+  }, []);
+
+  // Coming back to the tab after the date changed shows today's edition
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible" || !followsToday.current) {
+        return;
+      }
+      const today = startOfDay(new Date());
+      setDate((current) => (isSameDay(current, today) ? current : today));
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
 
   return (
     <NewspaperContext.Provider value={{ selectedDate, setSelectedDate }}>
