@@ -14,10 +14,11 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import time
-import weakref
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
@@ -28,6 +29,22 @@ from app.services.polite_fetch import user_agent
 logger = logging.getLogger(__name__)
 
 SEARCH_TIMEOUT = httpx.Timeout(30.0)
+# Longest wait for one search, in seconds: a preview waits about as long as
+# a reader does, a background run longer
+PREVIEW_WAIT = 45.0
+RUN_WAIT = 180.0
+# Answers "busy" one search takes before it gives up
+MAX_ATTEMPTS = 3
+# After a "busy" answer without Retry-After, the service rests a few seconds
+# longer each time, up to a ceiling
+BUSY_STEP = 10.0
+BUSY_CEILING = 60.0
+# A Retry-After longer than this is not believed
+RETRY_AFTER_CEILING = 3600.0
+# A request is only sent with at least this many seconds left to answer
+MIN_REQUEST_TIME = 10.0
+# The reason a topic records while the service asks to search less often
+BUSY = "the search service is busy and asks to search less often"
 # Largest answer read from a search service
 MAX_RESPONSE_SIZE = 5 * 1024 * 1024
 
@@ -99,6 +116,42 @@ _SITE = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 
 class TopicSearchError(Exception):
     """A search failed; the message is a short reason for the reader."""
+
+    # busy, unreachable, refused (the search words) or failed
+    kind = "failed"
+
+
+class SearchBusyError(TopicSearchError):
+    """The service asks to search less often; temporary, tried again later."""
+
+    kind = "busy"
+
+    def __init__(self, message: str = BUSY, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class SearchUnreachableError(TopicSearchError):
+    """The service cannot be reached or does not answer in time."""
+
+    kind = "unreachable"
+
+    def __init__(self, message: str, timed_out: bool = False):
+        super().__init__(message)
+        self.timed_out = timed_out
+
+
+class SearchRefusedError(TopicSearchError):
+    """The service does not accept the search words; the message says what
+    to change."""
+
+    kind = "refused"
+
+    def __init__(self, advice: str = "try other words"):
+        super().__init__(
+            f"the search service did not accept the search words: {advice}"
+        )
+        self.advice = advice
 
 
 class InvalidTopicError(ValueError):
@@ -244,43 +297,145 @@ def _item(title, link, publisher, published, image) -> TopicItem | None:
 
 
 class _Pacing:
-    """Spaces the requests to one service, across all topics of a run."""
+    """Spaces the requests to one service across the whole server process:
+    previews, scheduled runs and "fetch all" of every reader, whatever event
+    loop or thread they run in.
+
+    One request at a time; the next one starts at least `interval` seconds
+    after the last one ended. After a "busy" answer the service rests for
+    its Retry-After, or else a few seconds longer each time, up to a ceiling.
+    """
+
+    # Seconds between two looks while another request is under way
+    POLL = 0.25
+    # Replaced in tests: no real seconds are waited there
+    clock = staticmethod(time.monotonic)
+    sleep = staticmethod(asyncio.sleep)
 
     def __init__(self, interval: float):
         self.interval = interval
-        # Per event loop: a lock and the time of the last request
-        self._state: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+        self._lock = threading.Lock()
+        self._in_flight = False
+        self._last: float | None = None
+        self._rest_until = 0.0
+        self._busy_count = 0
 
-    async def wait(self) -> None:
-        loop = asyncio.get_running_loop()
-        state = self._state.setdefault(loop, {"lock": asyncio.Lock(), "last": None})
-        async with state["lock"]:
-            if state["last"] is not None:
-                delay = state["last"] + self.interval - time.monotonic()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-            state["last"] = time.monotonic()
+    def _ready_at(self) -> float:
+        ready = self._rest_until
+        if self._last is not None:
+            ready = max(ready, self._last + self.interval)
+        return ready
+
+    def retry_in(self) -> float:
+        """Seconds until the service may be asked again."""
+        with self._lock:
+            return max(0.0, self._ready_at() - self.clock())
+
+    async def wait(self, deadline: float | None = None) -> None:
+        """Wait for this request's turn; raises SearchBusyError when the turn
+        would come after the deadline (a clock() time)."""
+        while True:
+            with self._lock:
+                now = self.clock()
+                ready = self._ready_at()
+                if self._in_flight:
+                    ready = max(ready, now + self.POLL)
+                if deadline is not None and ready + MIN_REQUEST_TIME > deadline:
+                    if ready > now or self._in_flight:
+                        raise SearchBusyError()
+                if not self._in_flight and ready <= now:
+                    self._in_flight = True
+                    self._last = now
+                    return
+                delay = ready - now
+            await self.sleep(delay)
+
+    def done(self, busy: bool = False, retry_after: float | None = None) -> None:
+        """A request ended: the next waits `interval` from now; after a
+        "busy" answer the service rests too."""
+        with self._lock:
+            now = self.clock()
+            self._in_flight = False
+            self._last = now
+            if not busy:
+                self._busy_count = 0
+                return
+            self._busy_count += 1
+            if retry_after is not None:
+                rest = min(max(retry_after, 0.0), RETRY_AFTER_CEILING)
+            else:
+                rest = min(BUSY_STEP * self._busy_count, BUSY_CEILING)
+            self._rest_until = max(self._rest_until, now + rest)
+
+
+@dataclass
+class _Answer:
+    status: int
+    body: bytes
+    content_type: str
+    retry_after: float | None
+
+
+def _retry_after(value: str | None) -> float | None:
+    """Seconds from a Retry-After header (seconds or an HTTP date)."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
 async def _get(
-    client: httpx.AsyncClient, url: str, params: dict
-) -> tuple[int, bytes, str]:
-    """Status, body (at most MAX_RESPONSE_SIZE) and content type of a search."""
+    client: httpx.AsyncClient,
+    url: str,
+    params: dict,
+    answer_within: float | None = None,
+) -> _Answer:
+    """The answer to a search: its body is at most MAX_RESPONSE_SIZE."""
     try:
         async with client.stream(
-            "GET", url, params=params, headers={"User-Agent": user_agent()}
+            "GET",
+            url,
+            params=params,
+            headers={"User-Agent": user_agent()},
+            timeout=(
+                httpx.Timeout(answer_within)
+                if answer_within
+                else httpx.USE_CLIENT_DEFAULT
+            ),
         ) as response:
             body = b""
             async for chunk in response.aiter_bytes():
                 body += chunk
                 if len(body) > MAX_RESPONSE_SIZE:
                     raise TopicSearchError("the search service answered too much")
-            content_type = response.headers.get("content-type", "")
-            return response.status_code, body, content_type
+            return _Answer(
+                status=response.status_code,
+                body=body,
+                content_type=response.headers.get("content-type", ""),
+                retry_after=_retry_after(response.headers.get("retry-after")),
+            )
     except httpx.TimeoutException as e:
-        raise TopicSearchError("the search service did not answer in time") from e
+        raise SearchUnreachableError(
+            "the search service did not answer in time", timed_out=True
+        ) from e
     except httpx.RequestError as e:
-        raise TopicSearchError("the search service cannot be reached") from e
+        raise SearchUnreachableError("the search service cannot be reached") from e
+
+
+def _log_unusable(service: str, answer: _Answer) -> None:
+    """The status and the start of an answer that cannot be used."""
+    logger.warning(
+        f"{service} answered HTTP {answer.status} ({answer.content_type or '-'}): "
+        f"{answer.body[:200]!r}"
+    )
 
 
 class SearchService:
@@ -297,17 +452,84 @@ class SearchService:
         """The address the search words are sent to, for the add form."""
         raise NotImplementedError
 
-    async def search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
-        await self.pacing.wait()
-        return await self._search(topic, client)
+    async def search(
+        self, topic: Topic, client: httpx.AsyncClient, wait: float = RUN_WAIT
+    ) -> list[TopicItem]:
+        """Search, waiting at most `wait` seconds for the service's turn:
+        a "busy" answer is tried again after the service has rested, until
+        the time is up or MAX_ATTEMPTS answers were "busy"."""
+        deadline = self.pacing.clock() + wait
+        attempts = 0
+        while True:
+            await self.pacing.wait(deadline)
+            answer_within = max(
+                1.0, min(SEARCH_TIMEOUT.read, deadline - self.pacing.clock())
+            )
+            try:
+                items = await self._search(topic, client, answer_within)
+            except SearchBusyError as e:
+                self.pacing.done(busy=True, retry_after=e.retry_after)
+                attempts += 1
+                logger.info(
+                    f"{self.name} asks to search less often; "
+                    f"next search in {self.pacing.retry_in():.0f} s"
+                )
+                if attempts >= MAX_ATTEMPTS:
+                    raise
+                continue
+            except BaseException:
+                self.pacing.done()
+                raise
+            self.pacing.done()
+            return items
 
-    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
+    async def _search(
+        self,
+        topic: Topic,
+        client: httpx.AsyncClient,
+        answer_within: float | None = None,
+    ) -> list[TopicItem]:
         raise NotImplementedError
+
+
+# What GDELT says about search words it refuses, and what to change
+_GDELT_REFUSALS = (
+    (
+        "too short",
+        "use words of at least three letters, or put a short one in a phrase in quotes",
+    ),
+    ("too common", "add a less common word"),
+    ("too long", "use fewer search words"),
+    ("or'd", "put words joined by OR in parentheses"),
+    ("parenthes", "check the parentheses"),
+    ("quot", "check the quotation marks"),
+)
+
+
+def _gdelt_refusal(text: str) -> str:
+    lowered = text.lower()
+    for clue, advice in _GDELT_REFUSALS:
+        if clue in lowered:
+            return advice
+    return "try other words"
+
+
+_BAD_ESCAPE = re.compile(rb'\\(?!["\\/bfnrtu])')
+
+
+def _gdelt_json(body: bytes):
+    """GDELT's JSON, which at times holds control characters or stray
+    backslashes in headlines; raises ValueError for anything else."""
+    try:
+        return json.loads(body, strict=False)
+    except ValueError:
+        return json.loads(_BAD_ESCAPE.sub(rb"\\\\", body), strict=False)
 
 
 class GdeltSearch(SearchService):
     """The GDELT DOC 2.0 API: free, no key, the publisher's own links,
-    headlines only. It asks for one request every five seconds."""
+    headlines only. It asks for one request every five seconds per address,
+    and answers more often with HTTP 429 and a plain text."""
 
     key = "gdelt"
     name = "GDELT"
@@ -330,8 +552,13 @@ class GdeltSearch(SearchService):
             parts.append(f"domain:{topic.site}")
         return " ".join(parts)
 
-    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
-        status, body, _ = await _get(
+    async def _search(
+        self,
+        topic: Topic,
+        client: httpx.AsyncClient,
+        answer_within: float | None = None,
+    ) -> list[TopicItem]:
+        answer = await _get(
             client,
             self.endpoint,
             {
@@ -342,23 +569,34 @@ class GdeltSearch(SearchService):
                 "timespan": "1d",
                 "sort": "DateDesc",
             },
+            answer_within,
         )
-        if status == 429:
-            raise TopicSearchError("the search service asks to search less often")
-        if status >= 400:
-            raise TopicSearchError(f"the search service answered HTTP {status}")
-        if not body.strip():
+        text = answer.body[:2000].decode("utf-8", "replace").strip()
+        if answer.status == 429 or "limit requests" in text.lower():
+            _log_unusable(self.name, answer)
+            raise SearchBusyError(retry_after=answer.retry_after)
+        if answer.status >= 400:
+            _log_unusable(self.name, answer)
+            raise TopicSearchError(f"the search service answered HTTP {answer.status}")
+        if not text:
             return []
         try:
-            data = json.loads(body)
+            data = _gdelt_json(answer.body)
         except ValueError as e:
+            _log_unusable(self.name, answer)
+            if "html" in answer.content_type.lower() or text.startswith("<"):
+                raise TopicSearchError(
+                    "the search service gave an answer Curio cannot read"
+                ) from e
             # GDELT explains a query it refuses in plain text
-            logger.info(f"GDELT refused the search: {body[:200]!r}")
+            raise SearchRefusedError(_gdelt_refusal(text)) from e
+        if not isinstance(data, dict):
+            _log_unusable(self.name, answer)
             raise TopicSearchError(
-                "the search service did not accept the search words"
-            ) from e
+                "the search service gave an answer Curio cannot read"
+            )
         items = []
-        for entry in (data or {}).get("articles") or []:
+        for entry in data.get("articles") or []:
             if not isinstance(entry, dict):
                 continue
             item = _item(
@@ -412,19 +650,27 @@ class SearxngSearch(SearchService):
             "time_range": "day",
         }
 
-    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
-        status, body, _ = await _get(
-            client, f"{self.base_url}/search", self.params(topic)
+    async def _search(
+        self,
+        topic: Topic,
+        client: httpx.AsyncClient,
+        answer_within: float | None = None,
+    ) -> list[TopicItem]:
+        answer = await _get(
+            client, f"{self.base_url}/search", self.params(topic), answer_within
         )
-        if status == 403:
+        if answer.status == 403:
             raise TopicSearchError("SearXNG refuses JSON: switch on its json format")
-        if status == 429:
-            raise TopicSearchError("the search service asks to search less often")
-        if status >= 400:
-            raise TopicSearchError(f"the search service answered HTTP {status}")
+        if answer.status == 429:
+            _log_unusable(self.name, answer)
+            raise SearchBusyError(retry_after=answer.retry_after)
+        if answer.status >= 400:
+            _log_unusable(self.name, answer)
+            raise TopicSearchError(f"the search service answered HTTP {answer.status}")
         try:
-            data = json.loads(body)
+            data = json.loads(answer.body)
         except ValueError as e:
+            _log_unusable(self.name, answer)
             raise TopicSearchError(
                 "SearXNG did not answer with JSON: switch on its json format"
             ) from e
@@ -491,15 +737,23 @@ async def search(
     topic: Topic,
     client: httpx.AsyncClient | None = None,
     service: SearchService | None = None,
+    wait: float = RUN_WAIT,
 ) -> list[TopicItem]:
-    """Search the instance's service for a topic; raises TopicSearchError."""
+    """Search the instance's service for a topic, waiting at most `wait`
+    seconds while it is busy; raises TopicSearchError."""
     service = service or search_service()
     if service is None:
         raise TopicSearchError("topics are switched off on this server")
     if client is not None:
-        return await service.search(topic, client)
+        return await service.search(topic, client, wait)
     async with search_client() as own:
-        return await service.search(topic, own)
+        return await service.search(topic, own, wait)
+
+
+def retry_in() -> float | None:
+    """Seconds until the instance's service may be asked again."""
+    service = search_service()
+    return service.pacing.retry_in() if service else None
 
 
 def site_name(head: bytes) -> str | None:

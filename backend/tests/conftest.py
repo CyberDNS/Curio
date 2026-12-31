@@ -359,10 +359,35 @@ def fake_dns(monkeypatch):
     return records
 
 
+class SearchClock:
+    """A clock for the spacing of topic searches: waiting moves it on at
+    once, and remembers how long it waited."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.waits: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        import asyncio
+
+        self.waits.append(seconds)
+        self.now += max(seconds, 0.0)
+        await asyncio.sleep(0)
+
+
+@pytest.fixture
+def search_clock():
+    return SearchClock()
+
+
 @pytest.fixture(autouse=True)
-def no_real_topic_searches(monkeypatch):
+def no_real_topic_searches(monkeypatch, search_clock):
     """Topic searches never reach a real search service: every search answers
-    503 unless a test serves a fake one, and searches are not spaced out."""
+    503 unless a test serves a fake one, and no real seconds are waited
+    between searches."""
     import httpx
 
     from app.services import topic_search
@@ -378,8 +403,7 @@ def no_real_topic_searches(monkeypatch):
         lambda: real_client(transport=httpx.MockTransport(unavailable)),
     )
 
-    async def no_wait(self):
-        return None
-
-    monkeypatch.setattr(topic_search._Pacing, "wait", no_wait)
+    # The searches' clock: waiting moves it on at once
+    monkeypatch.setattr(topic_search._Pacing, "clock", staticmethod(search_clock))
+    monkeypatch.setattr(topic_search._Pacing, "sleep", staticmethod(search_clock.sleep))
     monkeypatch.setattr(topic_search, "_services", {})

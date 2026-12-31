@@ -119,6 +119,62 @@ describe("Following a topic", () => {
     expect(api.createFeed).toHaveBeenCalled();
   });
 
+  it("cannot follow search words the service refuses", async () => {
+    vi.mocked(api.previewTopic).mockResolvedValue({
+      status: "refused",
+      message:
+        "GDELT did not accept the search words. Use words of at least three letters.",
+      already_added: false,
+      articles: [],
+    });
+    const { user } = await openTopicForm();
+    await user.type(screen.getByLabelText("Search words *"), "EU");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/at least three letters/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Follow topic" })).toBeDisabled();
+  });
+
+  it("can follow a topic when the search service is busy", async () => {
+    vi.mocked(api.previewTopic).mockResolvedValue({
+      status: "busy",
+      message:
+        "GDELT is busy and asks to search less often. Curio waited, but it is still busy. You can still follow the topic: Curio searches it at the next update.",
+      already_added: false,
+      articles: [],
+    });
+    const { user } = await openTopicForm();
+    await user.type(screen.getByLabelText("Search words *"), "battery");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/GDELT is busy/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Follow topic" })).toBeEnabled();
+  });
+
+  it("can follow a topic when the preview request itself failed", async () => {
+    vi.mocked(api.previewTopic).mockRejectedValue(new Error("Network Error"));
+    vi.mocked(api.createFeed).mockImplementation(async () => topicFeed());
+    const { user } = await openTopicForm();
+    await user.type(screen.getByLabelText("Search words *"), "battery");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/The preview failed/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Follow topic" }));
+    expect(api.createFeed).toHaveBeenCalled();
+  });
+
+  it("says it is still searching while the service makes Curio wait", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(api.previewTopic).mockReturnValue(new Promise(() => {}));
+      const { user } = await openTopicForm();
+      await user.type(screen.getByLabelText("Search words *"), "battery");
+      await user.click(screen.getByRole("button", { name: "Preview" }));
+      expect(screen.queryByText(/Still searching/)).not.toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await screen.findByText(/Still searching/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when topics are switched off", async () => {
     vi.mocked(api.getTopicOptions).mockResolvedValue({
       ...topicOptions,
@@ -152,6 +208,38 @@ describe("A topic in the feed list", () => {
     expect(
       screen.queryByRole("button", { name: "Search the site for a new address" })
     ).not.toBeInTheDocument();
+  });
+
+  it("says when a new topic is searched for the first time", async () => {
+    feeds = [topicFeed({ last_fetched: null, next_search_at: null })];
+    renderPage(<FeedSettings />);
+    expect(
+      await screen.findByText(/Not searched yet: Curio searches this topic at the next update/)
+    ).toBeInTheDocument();
+  });
+
+  it("says when the search service is busy, and when Curio tries again", async () => {
+    feeds = [
+      topicFeed({
+        last_fetched: null,
+        search_busy: true,
+        last_error: "the search service is busy and asks to search less often",
+        last_error_at: hoursAgo(0),
+        next_search_at: new Date(Date.now() + 3600000).toISOString(),
+      }),
+    ];
+    renderPage(<FeedSettings />);
+    const status = await screen.findByText(/The search service is busy/);
+    expect(status).toHaveTextContent(/at the next update, around \d/);
+    expect(status).toHaveTextContent("Not searched successfully yet.");
+    // Busy is not a failure
+    expect(screen.queryByText(/Failing for/)).not.toBeInTheDocument();
+  });
+
+  it("says when a working topic was last searched", async () => {
+    feeds = [topicFeed({ last_fetched: hoursAgo(2) })];
+    renderPage(<FeedSettings />);
+    expect(await screen.findByText(/Last searched about 2 hours ago/)).toBeInTheDocument();
   });
 
   it("edits the words, language, region and site", async () => {

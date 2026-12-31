@@ -4,7 +4,7 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -57,6 +57,7 @@ from app.services.sitemap_source import (
 )
 from app.services.topic_search import (
     HeadlineIndex,
+    SearchBusyError,
     TopicSearchError,
     clean_link,
     site_name,
@@ -103,7 +104,7 @@ class FeedFetchResult:
 
 def describe_fetch_error(error: BaseException) -> str:
     """A short reason for a failed fetch, without URLs or response bodies."""
-    if isinstance(error, FeedFetchError):
+    if isinstance(error, FeedFetchError | TopicSearchError):
         return str(error)
     if isinstance(error, RobotsDisallowedError):
         return "not allowed by the site's robots.txt"
@@ -302,6 +303,9 @@ class RSSFetcher:
         """Search the news for a topic; the items carry their publisher."""
         try:
             items = await topic_search.search(topic_of(feed))
+        except SearchBusyError:
+            # Temporary: recorded apart from real failures
+            raise
         except TopicSearchError as e:
             raise FeedFetchError(str(e)) from e
         cutoff = utcnow() - timedelta(days=days_back) if days_back is not None else None
@@ -326,6 +330,9 @@ class RSSFetcher:
         feed.failing_since = None
 
     def _record_feed_failure(self, feed: Feed, error: BaseException) -> None:
+        if isinstance(error, SearchBusyError):
+            self._record_topic_busy(feed)
+            return
         reason = describe_fetch_error(error)
         logger.error(f"Error fetching feed {feed.safe_url}: {reason}: {error!r}")
         now = utcnow()
@@ -333,6 +340,15 @@ class RSSFetcher:
         feed.last_error_at = now
         if feed.failing_since is None:
             feed.failing_since = now
+
+    @staticmethod
+    def _record_topic_busy(feed: Feed) -> None:
+        """The search service asked to search less often: the topic is
+        searched again at the next run. Only temporary, so it does not count
+        as failing (failing_since stays as it was)."""
+        logger.info(f"Topic {feed.id} waits for the next run: {topic_search.BUSY}")
+        feed.last_error = topic_search.BUSY
+        feed.last_error_at = utcnow()
 
     def _commit(self, feed: Feed) -> None:
         try:
@@ -479,11 +495,12 @@ class RSSFetcher:
 
             async def fetch_one(key: tuple[str, str, int | None], group: list[Feed]):
                 url, source_type, _ = key
+                if source_type == TOPIC:
+                    # Waiting for the search service's turn holds no slot
+                    return await self._fetch_and_store_topic(
+                        group, client, days_back, semaphore
+                    )
                 async with semaphore:
-                    if source_type == TOPIC:
-                        return await self._fetch_and_store_topic(
-                            group, client, days_back
-                        )
                     if source_type == "news_sitemap":
                         async with NewsSitemapReader() as reader:
                             return await self._fetch_and_store(
@@ -572,6 +589,7 @@ class RSSFetcher:
         feeds: list[Feed],
         client: httpx.AsyncClient,
         days_back: int | None,
+        semaphore: asyncio.Semaphore | None = None,
     ) -> list[FeedFetchResult]:
         """Search the news once for all readers who follow the same topic,
         record each topic's health, and store each reader's new articles.
@@ -593,6 +611,12 @@ class RSSFetcher:
             self._apply_download(feed, download)
             self._commit(feed)
 
+        async with semaphore or nullcontext():
+            return await self._store_topic_articles(feeds, download, client)
+
+    async def _store_topic_articles(
+        self, feeds: list[Feed], download: FeedDownload, client: httpx.AsyncClient
+    ) -> list[FeedFetchResult]:
         new_by_feed = [
             self._claim_topic_articles(feed, download.articles) for feed in feeds
         ]

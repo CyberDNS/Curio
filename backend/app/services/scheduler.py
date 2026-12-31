@@ -135,6 +135,18 @@ class FeedScheduler:
             f"Scheduler started with interval: {settings.RSS_FETCH_INTERVAL} minutes"
         )
 
+    def next_fetch_at(self):
+        """When the next scheduled fetch starts (naive UTC); None when the
+        scheduler does not run."""
+        from app.core.clock import to_naive_utc
+
+        try:
+            job = self.scheduler.get_job("fetch_feeds")
+        except Exception:
+            return None
+        when = getattr(job, "next_run_time", None) if job else None
+        return to_naive_utc(when) if when else None
+
     def shutdown(self):
         """Shutdown the scheduler."""
         self.scheduler.shutdown()

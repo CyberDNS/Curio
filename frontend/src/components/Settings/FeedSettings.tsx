@@ -128,6 +128,7 @@ function FeedHealth({ feed }: { feed: Feed }) {
       </div>
     );
   }
+  if (topic) return <TopicHealth feed={feed} />;
   if (feed.last_fetched) {
     return (
       <p
@@ -139,6 +140,54 @@ function FeedHealth({ feed }: { feed: Feed }) {
     );
   }
   return null;
+}
+
+/** "at the next update, around 14:00" */
+function nextSearch(feed: Feed): string {
+  if (!feed.next_search_at) return "at the next update";
+  const at = parseServerDate(feed.next_search_at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `at the next update, around ${at}`;
+}
+
+/** Why a topic that is not failing has no articles yet, or when it was last searched */
+function TopicHealth({ feed }: { feed: Feed }) {
+  const lastSearched = feed.last_fetched
+    ? `Last searched ${durationSince(feed.last_fetched)} ago.`
+    : "Not searched successfully yet.";
+  if (feed.search_busy) {
+    return (
+      <p
+        className="mt-1 text-xs text-amber-800"
+        role="status"
+        title={
+          feed.last_error_at
+            ? parseServerDate(feed.last_error_at).toLocaleString()
+            : undefined
+        }
+      >
+        The search service is busy and asks to search less often. Curio searches again{" "}
+        {nextSearch(feed)}. {lastSearched}
+      </p>
+    );
+  }
+  if (!feed.last_fetched) {
+    return (
+      <p className="mt-1 text-xs text-newspaper-600" role="status">
+        Not searched yet: Curio searches this topic {nextSearch(feed)}.
+      </p>
+    );
+  }
+  return (
+    <p
+      className="text-xs text-newspaper-500 mt-1"
+      title={parseServerDate(feed.last_fetched).toLocaleString()}
+    >
+      {lastSearched}
+    </p>
+  );
 }
 
 function FetchResult({ result }: { result: FetchFeedsResult }) {
