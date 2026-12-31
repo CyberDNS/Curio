@@ -1,17 +1,27 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import LoginPage from "../../pages/LoginPage";
 
+const auth = vi.hoisted(() => ({
+  user: null as null | { id: number; single_user?: boolean },
+}));
 vi.mock("../../contexts/AuthContext", () => ({
-  useAuth: () => ({ user: null, isLoading: false, login: vi.fn() }),
+  useAuth: () => ({ user: auth.user, isLoading: false, login: vi.fn() }),
 }));
 
 const renderAt = (url: string) =>
   render(
     <MemoryRouter initialEntries={[url]}>
-      <LoginPage />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<p>The newspaper</p>} />
+      </Routes>
     </MemoryRouter>
   );
+
+beforeEach(() => {
+  auth.user = null;
+});
 
 describe("LoginPage", () => {
   it("explains that the login service did not respond", () => {
@@ -34,5 +44,12 @@ describe("LoginPage", () => {
   it("shows no error on a normal visit", () => {
     renderAt("/login");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leads to the newspaper in single-user mode", async () => {
+    auth.user = { id: 1, single_user: true };
+    renderAt("/login");
+    expect(await screen.findByText("The newspaper")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
   });
 });

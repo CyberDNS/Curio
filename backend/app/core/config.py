@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     DEBUG: bool = False
     DEV_MODE: bool = False  # Enables development authentication bypass (INSECURE)
+    # One reader without sign-in: everybody who can reach Curio can read and
+    # change everything and cause AI costs. Only for a home network or behind
+    # a proxy with its own sign-in. A configured login provider wins.
+    SINGLE_USER_MODE: bool = False
     CORS_ORIGINS: list[str] | str = ["http://localhost:3000"]
 
     @field_validator("CORS_ORIGINS", mode="before")
@@ -156,11 +160,11 @@ class Settings(BaseSettings):
         "image/avif",
     ]  # Raster types only; SVG is never accepted (see safe_image_fetch)
 
-    # OAuth2 / OpenID Connect
-    OAUTH_CLIENT_ID: str
-    OAUTH_CLIENT_SECRET: str
-    OAUTH_SERVER_METADATA_URL: str
-    OAUTH_REDIRECT_URI: str
+    # OAuth2 / OpenID Connect; all four, or none in single-user mode
+    OAUTH_CLIENT_ID: str = ""
+    OAUTH_CLIENT_SECRET: str = ""
+    OAUTH_SERVER_METADATA_URL: str = ""
+    OAUTH_REDIRECT_URI: str = ""
 
     # Cookie Security
     COOKIE_SECURE: bool = True  # Set to False for local development without HTTPS

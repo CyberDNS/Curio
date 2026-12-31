@@ -7,6 +7,7 @@
 #   compose_install_ci.sh version           the version Curio reports
 #   compose_install_ci.sh write-data        a user row and an image file, before an update
 #   compose_install_ci.sh check-data        both still there, the user readable on port 8080
+#   compose_install_ci.sh check-single-user the newspaper without sign-in; other sites refused
 #   compose_install_ci.sh logs              state and logs of the stack
 set -euo pipefail
 
@@ -113,6 +114,39 @@ check_data() {
   echo "$URL/media/$MARKER_FILE is still there"
 }
 
+check_single_user() {
+  if ! docker compose logs --no-color curio | grep -q "SINGLE-USER MODE"; then
+    echo "::error::The log does not warn that Curio runs without sign-in"
+    return 1
+  fi
+  local body code
+  body=$(curl -fsS "$URL/")
+  grep -q '<div id="root">' <<<"$body" || {
+    echo "::error::$URL/ is not Curio's web app"
+    return 1
+  }
+  echo "$URL/ serves the web app"
+
+  # No cookie, a LAN-style address over plain HTTP: the one reader answers
+  body=$(curl -fsS "$URL/api/auth/me")
+  grep -q '"single_user":true' <<<"$body" || {
+    echo "::error::$URL/api/auth/me without a session does not answer as the reader"
+    echo "$body"
+    return 1
+  }
+  echo "$URL/api/auth/me without a session: the reader"
+
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Origin: https://evil.example' -H 'Sec-Fetch-Site: cross-site' \
+    -H 'Content-Type: application/json' -d '{"name":"Evil","slug":"evil"}' \
+    "$URL/api/categories/")
+  echo "cross-site POST: $code"
+  [ "$code" = 403 ] || {
+    echo "::error::A request of another website was not refused"
+    return 1
+  }
+}
+
 logs() {
   docker compose ps -a || true
   docker compose logs --no-color || true
@@ -124,9 +158,10 @@ case ${1:-} in
   version) version ;;
   write-data) write_data ;;
   check-data) check_data ;;
+  check-single-user) check_single_user ;;
   logs) logs ;;
   *)
-    sed -n '2,10p' "$0"
+    sed -n '2,11p' "$0"
     exit 2
     ;;
 esac

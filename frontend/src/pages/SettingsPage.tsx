@@ -127,7 +127,9 @@ export default function SettingsPage() {
         {activeTab === 'llm' && <LLMSettings />}
         {activeTab === 'app' && <AppSettings />}
         {activeTab === 'learned' && <LearnedSettings />}
-        {activeTab === 'users' && isAdmin && <UserSettings />}
+        {activeTab === 'users' && isAdmin && (
+          <UserSettings singleUser={Boolean(user?.single_user)} />
+        )}
       </div>
     </div>
   )

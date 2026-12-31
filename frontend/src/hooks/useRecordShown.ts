@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { markArticlesShown } from "../services/api";
+import { markArticlesShown, markArticlesShownOnLeave } from "../services/api";
 
 /** How long an article must be on screen before it counts as shown */
 export const SHOWN_AFTER_MS = 1000;
@@ -10,7 +10,7 @@ const queued = new Set<number>();
 const recorded = new Set<number>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-function flush() {
+function flush(leaving = false) {
   if (flushTimer) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -18,7 +18,8 @@ function flush() {
   if (queued.size === 0) return;
   const ids = [...queued];
   queued.clear();
-  markArticlesShown(ids).catch(() => {
+  const send = leaving ? markArticlesShownOnLeave : markArticlesShown;
+  send(ids).catch(() => {
     // Not worth bothering the reader: they stay unshown and are sent again
     ids.forEach((id) => recorded.delete(id));
   });
@@ -28,14 +29,16 @@ function queueShown(id: number) {
   if (recorded.has(id)) return;
   recorded.add(id);
   queued.add(id);
-  flushTimer ??= setTimeout(flush, SHOWN_BATCH_MS);
+  flushTimer ??= setTimeout(() => flush(), SHOWN_BATCH_MS);
 }
 
 if (typeof document !== "undefined") {
-  // Send what is waiting before the reader leaves the tab
+  // Send what is waiting before the reader leaves the tab, with a request
+  // that survives a reload or close
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flush();
+    if (document.visibilityState === "hidden") flush(true);
   });
+  window.addEventListener("pagehide", () => flush(true));
 }
 
 /** Forgets what was recorded; for tests */

@@ -52,6 +52,7 @@ export function mockApiDefaults() {
   vi.mocked(api.getCategories).mockResolvedValue([]);
   vi.mocked(api.getWorthSubscribing).mockResolvedValue(null);
   vi.mocked(api.markArticlesShown).mockResolvedValue();
+  vi.mocked(api.markArticlesShownOnLeave).mockResolvedValue();
   vi.mocked(api.openArticle).mockImplementation(
     async (id) => ({ id, is_read: true }) as never
   );

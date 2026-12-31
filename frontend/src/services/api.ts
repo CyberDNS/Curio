@@ -37,6 +37,9 @@ const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
+    // Marks Curio's own page: another website cannot add this header without
+    // the server's consent (the backend's site guard relies on it)
+    "X-Curio-Client": "web",
   },
   withCredentials: true, // Include cookies in requests
 });
@@ -209,6 +212,19 @@ export const updateArticle = async (
 /** Records that articles were on screen; they stay unread */
 export const markArticlesShown = async (articleIds: number[]): Promise<void> => {
   await api.post("/articles/mark-shown", { article_ids: articleIds });
+};
+
+/** Same as markArticlesShown, but the request survives the page going away
+ * (reload, close). Authentication is the cookie, so no header is needed. */
+export const markArticlesShownOnLeave = async (articleIds: number[]): Promise<void> => {
+  const response = await fetch(`${API_BASE_URL}/articles/mark-shown`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ article_ids: articleIds }),
+    credentials: "include",
+    keepalive: true,
+  });
+  if (!response.ok) throw new Error(`mark-shown failed: ${response.status}`);
 };
 
 export const markAllRead = async (category_id?: number): Promise<void> => {

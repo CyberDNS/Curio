@@ -95,7 +95,7 @@ export default function Header() {
             onDateChange={setSelectedDate}
           />
           <div className="flex gap-2 items-center">
-            {user && (
+            {user && !user.single_user && (
               <div className="flex items-center gap-2 text-xs text-newspaper-700">
                 {user.picture && (
                   <img
@@ -118,7 +118,7 @@ export default function Header() {
               <span className="hidden md:inline">Settings</span>
             </Link>
 
-            {user ? (
+            {user?.single_user ? null : user ? (
               <button
                 onClick={logout}
                 className="flex items-center gap-1 px-3 py-1 text-xs md:text-sm bg-red-600 text-white hover:bg-red-700 transition-colors"
