@@ -185,7 +185,11 @@ check_data() {
 }
 
 check_single_user() {
-  if ! docker compose logs --no-color curio | grep -q "SINGLE-USER MODE"; then
+  # Read the log first: grep -q ends early, and with pipefail the writer's
+  # SIGPIPE would make a found line count as missing
+  local log
+  log=$(docker compose logs --no-color curio)
+  if ! grep -q "SINGLE-USER MODE" <<<"$log"; then
     echo "::error::The log does not warn that Curio runs without sign-in"
     return 1
   fi
