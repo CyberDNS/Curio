@@ -174,6 +174,18 @@ describe("Scrolling past", () => {
     expect(vi.mocked(api.markArticlesShown).mock.calls[0][0].sort()).toEqual([1, 3]);
   });
 
+  it("sends waiting marks with a request that survives leaving when the page is hidden", async () => {
+    renderPage(<ArticleCard article={unread} />);
+    showElement(articleElement("Unread story"));
+    await act(() => vi.advanceTimersByTimeAsync(SHOWN_AFTER_MS + 100));
+    expect(api.markArticlesShown).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(api.markArticlesShownOnLeave).toHaveBeenCalledWith([1]);
+    expect(api.markArticlesShown).not.toHaveBeenCalled();
+  });
+
   it("does not record a card that left the screen before a second", async () => {
     renderPage(<ArticleCard article={unread} />);
     const card = articleElement("Unread story");
