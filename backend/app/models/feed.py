@@ -68,6 +68,11 @@ class Feed(Base):
     # a secret. Fetched for this reader alone, never shown again in full and
     # never logged (see services/personal_feeds.py). Its articles are free.
     is_personal = Column(Boolean, nullable=False, default=False, server_default=false())
+    # An ordinary feed that was already subscribed when its site's personal
+    # address was added: it stays subscribed when that address is removed.
+    subscribed_before_personal = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     unsubscribe_url = Column(String, nullable=True)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

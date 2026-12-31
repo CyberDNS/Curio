@@ -88,10 +88,37 @@ def _personal_address(url: str | None) -> str:
     return url
 
 
-def _set_site_subscribed(db: Session, feed: Feed, subscribed: bool) -> None:
-    """The reader's other feeds of a personal feed's site follow it."""
+def _follow_personal_feed(db: Session, feed: Feed) -> None:
+    """The reader's other feeds of a new personal feed's site become subscribed.
+
+    Those that already were are marked, so they stay when it is removed."""
+    if personal_feeds.has_personal_feed_for(db, feed.user_id, feed.url):
+        return  # Another personal address of the site already did this
     for other in personal_feeds.same_site_feeds(db, feed):
-        other.is_subscribed = subscribed
+        other.subscribed_before_personal = bool(other.is_subscribed)
+        other.is_subscribed = True
+
+
+def _release_personal_feed(db: Session, feed: Feed) -> None:
+    """A personal feed goes: its site's other feeds return to what they were."""
+    host = personal_feeds.site_host(feed.url)
+    remaining = [
+        url
+        for (url,) in db.query(Feed.url)
+        .filter(
+            Feed.user_id == feed.user_id,
+            Feed.id != feed.id,
+            Feed.is_personal.is_(True),
+        )
+        .all()
+        if personal_feeds.site_host(url) == host
+    ]
+    if remaining:
+        return  # Another personal address still covers the site
+    for other in personal_feeds.same_site_feeds(db, feed):
+        if not other.subscribed_before_personal:
+            other.is_subscribed = False
+        other.subscribed_before_personal = False
 
 
 def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
@@ -205,7 +232,7 @@ async def create_feed(
         await refuse_internal_address(feed.url)
     if db_feed.is_personal:
         db_feed.is_subscribed = True
-        _set_site_subscribed(db, db_feed, True)
+        _follow_personal_feed(db, db_feed)
     elif topic is None and personal_feeds.has_personal_feed_for(
         db, current_user.id, url
     ):
@@ -388,6 +415,17 @@ async def update_feed(
     else:
         for key in topic_fields:
             update_data.pop(key, None)
+    if (
+        not feed.is_personal
+        and update_data.get("is_subscribed") is False
+        and feed.is_subscribed
+        and feed.source_type not in (NEWSLETTER, TOPIC)
+        and personal_feeds.has_personal_feed_for(db, current_user.id, feed.url)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Remove the personal address to end this subscription",
+        )
     if feed.is_personal:
         if update_data.get("is_subscribed") is False:
             raise HTTPException(
@@ -454,7 +492,7 @@ def delete_feed(
     personal = feed.is_personal
     if personal:
         # The site is no longer a subscription through this address
-        _set_site_subscribed(db, feed, False)
+        _release_personal_feed(db, feed)
 
     # Set feed_id to None for all articles from this feed
     db.query(Article).filter(Article.feed_id == feed_id).update(
