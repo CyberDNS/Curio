@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="assets/Curio Logo.png" alt="Curio Logo" width="200"/>
+<img src="assets/curio-logo.png" alt="Curio Logo" width="200"/>
 
 **Turn your RSS feeds into a personal newspaper**
 
@@ -62,15 +62,23 @@ Curio is a self-hosted news aggregator that brings back the joy of reading a mor
 
 ### The Front Page
 
-<img src="assets/SCR-20251122-jhgq.png" alt="Curio Main View" width="800"/>
+<img src="assets/screenshot-today.png" alt="Today, the front page: a large headline for a story that came back as an update, with the earlier story it follows, and two more stories below it" width="800"/>
 
-### Reading Articles
+*Today: the day's stories in columns, sized by importance. The big one is an update to a story you have already seen.*
 
-<img src="assets/SCR-20251122-jhne.png" alt="Article View" width="800"/>
+### A Section
+
+<img src="assets/screenshot-section.png" alt="The Technology section: stories that left the front page, with the other sources that cover the same subject listed under each" width="800"/>
+
+*A section holds the stories that left Today. Under each story, the other sources that cover the same subject.*
 
 ### Settings
 
-<img src="assets/SCR-20251122-jhrv.png" alt="Settings View" width="800"/>
+<img src="assets/screenshot-settings.png" alt="Settings, the RSS Feeds tab: the list of sources with their addresses and when each was last fetched" width="800"/>
+
+*Settings: the sources of your newspaper, with the other tabs for categories, the AI, your taste and what Curio learned.*
+
+*The screenshots show the development setup with made-up news sites.*
 
 </div>
 
@@ -86,7 +94,7 @@ You need:
 
 Curio is the image `ghcr.io/cyberdns/curio`: the web app, the backend and the database in one container. It needs no database server; it keeps its data in a file in the folder `/app/data`. Map that folder to a folder on a **local disk** of your server (not a network share such as NFS or SMB): otherwise the data is lost with the next update, or the database may break.
 
-Updating from Curio 1.x, which used PostgreSQL? See [Moving from Curio 1.x](#-moving-from-curio-1x).
+Updating from Curio 1.x? See [Moving from Curio 1.x](#-moving-from-curio-1x).
 
 ### Option 1: Docker Compose (Recommended)
 
@@ -203,10 +211,6 @@ Updating from Curio 1.x, which used PostgreSQL? See [Moving from Curio 1.x](#-mo
    For yourself alone, in your home network, leave out the `OAUTH_*`, `CORS_ORIGINS` and `OPERATOR_EMAILS` variables and set `SINGLE_USER_MODE` = `true` instead, after reading [Single-user mode](#single-user-mode).
 
 4. **Apply**, then open Curio at your host name. See [Sign-in provider](#-sign-in-provider) for HTTPS. In single-user mode open the WebUI, e.g. `http://192.168.1.10:8080`.
-
-### Option 3: Separate Containers (Advanced)
-
-For more control, you can run backend and frontend separately. See [DOCKER.md](DOCKER.md) for instructions.
 
 ## 🔐 Sign-in provider
 
@@ -538,7 +542,7 @@ Do not copy `curio.db` itself while Curio runs: it may be in the middle of a wri
 1. Ensure all required environment variables are set: `SECRET_KEY`, `OPENAI_API_KEY`, and either the four `OAUTH_*` values or `SINGLE_USER_MODE=true`. The log says which one is missing
 2. Check `docker compose logs curio`; a failed migration or a failed copy from Curio 1.x is reported there
 3. Check that port 8080 isn't in use by another application
-4. `POSTGRES_PASSWORD` is set but there is no database file yet: Curio tries to copy the data of Curio 1.x and does not start until that works, see [Moving from Curio 1.x](#-moving-from-curio-1x). For a new installation, take the `POSTGRES_` lines out
+4. Curio says in its log that it is copying the data of Curio 1.x and does not start until that works: see [Moving from Curio 1.x](#-moving-from-curio-1x). For a new installation, take the lines of the old database out of `.env`
 5. The database file must be on a local disk; on a network share (NFS, SMB) SQLite may report `database is locked` or a damaged database
 
 ### Warning that the data folder is not mapped?
