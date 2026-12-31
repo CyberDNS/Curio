@@ -136,14 +136,15 @@ class Story:
 
     @property
     def left_front_page(self) -> bool:
-        """Opened or dismissed: any of its articles was clicked, or it was
-        dismissed. It goes to its section, not the front page. Since an
-        update, only the update and what joined it count."""
-        return any(a.is_read or a.is_dismissed for a in self.current)
+        """Seen, opened or dismissed: any of its articles was on screen for a
+        moment, clicked, or dismissed. It goes to the bottom of its section,
+        not the front page. Since an update, only the update and what joined
+        it count."""
+        return self.opened_or_dismissed or any(a.is_shown for a in self.current)
 
     @property
-    def is_shown(self) -> bool:
-        return any(a.is_shown for a in self.current)
+    def opened_or_dismissed(self) -> bool:
+        return any(a.is_read or a.is_dismissed for a in self.current)
 
     @property
     def score(self) -> float:

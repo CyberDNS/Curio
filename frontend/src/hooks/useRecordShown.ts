@@ -46,10 +46,21 @@ export function resetShownRecorder() {
   recorded.clear();
 }
 
+/** Whether enough of an article is on screen to be noticed: half of it, or
+ * for a card taller than the screen, half of the screen */
+function isNoticed(entry: IntersectionObserverEntry): boolean {
+  if (!entry.isIntersecting) return false;
+  if (entry.intersectionRatio >= 0.5) return true;
+  const screen = entry.rootBounds?.height ?? window.innerHeight;
+  return screen > 0 && entry.intersectionRect.height >= screen / 2;
+}
+
+const THRESHOLDS = [0, 0.1, 0.2, 0.3, 0.4, 0.5];
+
 /**
- * Records that an article was on screen (half visible for a second). It
- * stays unread and keeps its "New" badge; it only moves down the next time
- * the front page is put together.
+ * Records that an article was seen (noticed on screen for a second). It
+ * stays unread and keeps its "New" badge, and nothing on the page changes;
+ * the next time the front page is put together it leaves it for its section.
  */
 export function useRecordShown(
   ref: RefObject<HTMLElement | null>,
@@ -70,15 +81,15 @@ export function useRecordShown(
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            stop();
-            timer = setTimeout(() => queueShown(article.id), SHOWN_AFTER_MS);
+          if (isNoticed(entry)) {
+            // Already counting: a scroll within the card does not restart it
+            timer ??= setTimeout(() => queueShown(article.id), SHOWN_AFTER_MS);
           } else {
             stop();
           }
         });
       },
-      { threshold: 0.5 }
+      { threshold: THRESHOLDS }
     );
     observer.observe(element);
 

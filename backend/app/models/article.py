@@ -132,7 +132,8 @@ class Article(Base):
     is_dismissed = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
     )
-    # Was on screen for a while (scrolled past); moves down on the front page
+    # Seen: was on screen on Today or a section for a moment, or was opened
+    # (read implies seen). It leaves the next front page for its section.
     is_shown = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
     )
