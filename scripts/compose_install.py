@@ -16,12 +16,18 @@
         Print the README's .env, with KEY set to VALUE: replaced where the README
         has it, added at the end where it does not.
 
+    compose_install.py last-1x [--building TAG] [--repo DIR]
+        Print the last 1.x release: the newest v1.* tag whose compose.yaml still
+        runs the PostgreSQL service "db", never TAG (the tag being built). A 1.x
+        tag that holds the 2.0 code has no such service and is skipped.
+
 Only the standard library: the CI job runs it with the runner's python3.
 """
 
 import argparse
 import difflib
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -140,6 +146,25 @@ def parse_overrides(pairs: list[str]) -> dict[str, str]:
     return overrides
 
 
+def version_key(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", tag))
+
+
+def last_1x_release(tags, compose_of, building: str = "") -> str:
+    """The newest v1.* tag, other than `building`, whose compose.yaml has a db service."""
+    candidates = [t for t in tags if re.fullmatch(r"v1\.\d+\.\d+", t) and t != building]
+    for tag in sorted(candidates, key=version_key, reverse=True):
+        if re.search(r"^  db:", compose_of(tag), re.MULTILINE):
+            return tag
+    raise ReadmeError("no 1.x release with a PostgreSQL db service found")
+
+
+def git_output(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--readme", type=Path, default=README)
@@ -150,10 +175,23 @@ def main(argv: list[str] | None = None) -> int:
     block_cmd.add_argument("--contains", required=True)
     env_cmd = commands.add_parser("env")
     env_cmd.add_argument("overrides", nargs="*", metavar="KEY=VALUE")
+    last_cmd = commands.add_parser("last-1x")
+    last_cmd.add_argument("--building", default="")
+    last_cmd.add_argument("--repo", type=Path, default=ROOT)
     args = parser.parse_args(argv)
 
-    readme = args.readme.read_text()
     try:
+        if args.command == "last-1x":
+            tags = git_output(args.repo, "tag", "--list", "v1.*").split()
+            print(
+                last_1x_release(
+                    tags,
+                    lambda tag: git_output(args.repo, "show", f"{tag}:compose.yaml"),
+                    args.building,
+                )
+            )
+            return 0
+        readme = args.readme.read_text()
         if args.command == "check-readme":
             diff = check_readme(readme, COMPOSE.read_text())
             if diff:

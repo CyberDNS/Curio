@@ -128,5 +128,34 @@ class ReadmeTest(unittest.TestCase):
         )
 
 
+class Last1xRelease(unittest.TestCase):
+    WITH_DB = "services:\n  db:\n    image: pgvector/pgvector:pg17\n"
+    NO_DB = "services:\n  curio:\n    image: ghcr.io/cyberdns/curio:2\n"
+    TAGS = ["v1.9.0", "v1.10.0", "v1.16.0", "v1.17.0"]
+
+    def pick(self, building="", tags=None, **composes):
+        by_tag = {t: self.WITH_DB for t in (tags or self.TAGS)}
+        by_tag.update({k.replace("_", "."): v for k, v in composes.items()})
+        return compose_install.last_1x_release(
+            tags or self.TAGS, by_tag.__getitem__, building
+        )
+
+    def test_building_a_1x_tag_never_picks_itself(self):
+        self.assertEqual(self.pick("v1.17.0"), "v1.16.0")
+
+    def test_1x_tag_with_the_2_0_code_is_skipped(self):
+        self.assertEqual(self.pick(v1_17_0=self.NO_DB), "v1.16.0")
+
+    def test_building_a_2x_tag(self):
+        self.assertEqual(self.pick("v2.0.0", v1_17_0=self.NO_DB), "v1.16.0")
+
+    def test_newest_by_version_not_by_name(self):
+        self.assertEqual(self.pick(tags=["v1.9.0", "v1.10.0"]), "v1.10.0")
+
+    def test_no_release_with_db(self):
+        with self.assertRaises(ReadmeError):
+            self.pick(tags=["v1.1.0"], v1_1_0=self.NO_DB)
+
+
 if __name__ == "__main__":
     unittest.main()
