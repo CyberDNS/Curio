@@ -1,6 +1,7 @@
 """Tests for topics: sources that are a news search (GDELT, SearXNG)."""
 
 import asyncio
+import itertools
 import json
 from datetime import timedelta
 
@@ -23,6 +24,9 @@ class FakeService:
         self.requests: list[httpx.Request] = []
         self.status = 200
         self.body: bytes = b""
+        self.headers: dict[str, str] = {}
+        # Answers given before the standing one: (status, body, headers)
+        self.first: list[tuple[int, bytes, dict]] = []
         monkeypatch.setattr(topic_search, "search_client", self.client)
 
     def gdelt(self, articles: list[dict]) -> None:
@@ -31,12 +35,23 @@ class FakeService:
     def searxng(self, results: list[dict]) -> None:
         self.body = json.dumps({"results": results}).encode()
 
+    def busy_first(self, times: int = 1, retry_after: str | None = None) -> None:
+        """Answer "search less often" (as GDELT does) before the results."""
+        headers = {"Retry-After": retry_after} if retry_after else {}
+        self.first += [(429, GDELT_BUSY, headers)] * times
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return httpx.Response(self.status, content=self.body)
+        if self.first:
+            status, body, headers = self.first.pop(0)
+            return httpx.Response(status, content=body, headers=headers)
+        return httpx.Response(self.status, content=self.body, headers=self.headers)
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+
+GDELT_BUSY = b"Please limit requests to one every 5 seconds or contact us."
 
 
 @pytest.fixture
@@ -108,15 +123,124 @@ async def test_gdelt_items_carry_publisher_link_and_name(service):
 
 async def test_gdelt_refusal_in_plain_text_is_a_short_reason(service):
     service.body = b"The specified phrase is too short."
-    with pytest.raises(topic_search.TopicSearchError, match="did not accept"):
+    with pytest.raises(topic_search.SearchRefusedError, match="did not accept") as e:
         await topic_search.search(
             topic_search.make_topic("ab"), service=topic_search.GdeltSearch()
         )
+    assert "three letters" in e.value.advice
     service.status = 429
-    with pytest.raises(topic_search.TopicSearchError, match="less often"):
+    with pytest.raises(topic_search.SearchBusyError, match="less often"):
         await topic_search.search(
             topic_search.make_topic("ab"), service=topic_search.GdeltSearch()
         )
+
+
+async def test_gdelt_html_or_broken_json_is_not_blamed_on_the_words(service, caplog):
+    service.body = b"<html><body>Internal error</body></html>"
+    service.headers = {"content-type": "text/html"}
+    with pytest.raises(topic_search.TopicSearchError) as e:
+        await topic_search.search(
+            topic_search.make_topic("climbing"), service=topic_search.GdeltSearch()
+        )
+    assert e.value.kind == "failed"
+    # The log has the status and the start of the answer, not the words
+    assert "HTTP 200" in caplog.text and "Internal error" in caplog.text
+    assert "climbing" not in caplog.text
+
+    # A stray backslash in a headline does not lose the whole answer
+    service.headers = {}
+    service.body = (
+        b'{"articles": [{"url": "https://a.example/1", "title": "Up \\x and \\q",'
+        b' "seendate": "20261231T100000Z"}]}'
+    )
+    [item] = await topic_search.search(
+        topic_search.make_topic("climbing"), service=topic_search.GdeltSearch()
+    )
+    assert item.link == "https://a.example/1"
+
+
+# --- Waiting when the service is busy ----------------------------------------
+
+
+async def test_busy_answer_is_tried_again_after_a_rest(service, search_clock):
+    service.gdelt([gdelt_article(1)])
+    service.busy_first()
+    gdelt = topic_search.GdeltSearch()
+
+    [item] = await topic_search.search(
+        topic_search.make_topic("climbing"), service=gdelt
+    )
+
+    assert item.link == "https://www.news1.example/story-1"
+    assert len(service.requests) == 2
+    assert sum(search_clock.waits) >= topic_search.BUSY_STEP
+
+
+async def test_busy_answer_honours_retry_after(service, search_clock):
+    service.gdelt([gdelt_article(1)])
+    service.busy_first(retry_after="30")
+
+    await topic_search.search(
+        topic_search.make_topic("climbing"), service=topic_search.GdeltSearch()
+    )
+
+    assert len(service.requests) == 2
+    assert sum(search_clock.waits) >= 30
+
+
+async def test_rest_grows_after_each_busy_answer_and_gives_up(service, search_clock):
+    service.status = 429
+    service.body = GDELT_BUSY
+    gdelt = topic_search.GdeltSearch()
+
+    with pytest.raises(topic_search.SearchBusyError):
+        await topic_search.search(topic_search.make_topic("climbing"), service=gdelt)
+
+    assert len(service.requests) == topic_search.MAX_ATTEMPTS
+    assert search_clock.waits == [
+        topic_search.BUSY_STEP,
+        2 * topic_search.BUSY_STEP,
+    ]
+    # The next search, too, waits for the rest; it does not go straight away
+    assert gdelt.pacing.retry_in() >= 3 * topic_search.BUSY_STEP
+    service.status = 200
+    service.gdelt([])
+    search_clock.waits.clear()
+    await topic_search.search(topic_search.make_topic("climbing"), service=gdelt)
+    assert sum(search_clock.waits) >= 3 * topic_search.BUSY_STEP
+    # A success ends the rests
+    assert gdelt.pacing.retry_in() <= gdelt.interval
+
+
+async def test_search_that_cannot_wait_long_enough_gives_up(service, search_clock):
+    service.status = 429
+    service.body = GDELT_BUSY
+    service.headers = {"Retry-After": "300"}
+    gdelt = topic_search.GdeltSearch()
+
+    with pytest.raises(topic_search.SearchBusyError):
+        await topic_search.search(
+            topic_search.make_topic("climbing"),
+            service=gdelt,
+            wait=topic_search.PREVIEW_WAIT,
+        )
+
+    # One request; the rest of 300 seconds is not waited
+    assert len(service.requests) == 1
+    assert sum(search_clock.waits) < topic_search.PREVIEW_WAIT
+
+
+async def test_searxng_busy_is_handled_the_same_way(service, search_clock):
+    service.searxng([{"url": "https://wort.lu/a", "title": "Politik heute"}])
+    service.first = [(429, b"Too Many Requests", {"Retry-After": "12"})]
+
+    [item] = await topic_search.search(
+        topic_search.make_topic("Politik"),
+        service=topic_search.SearxngSearch("https://search.example"),
+    )
+
+    assert item.link == "https://wort.lu/a"
+    assert sum(search_clock.waits) >= 12
 
 
 async def test_searxng_translates_the_same_topic(service):
@@ -167,13 +291,39 @@ def test_service_is_chosen_in_the_environment(monkeypatch):
     assert topic_search.search_service() is None
 
 
-async def test_searches_are_spaced_out(monkeypatch):
-    monkeypatch.undo()  # the real pacing
-    pacing = topic_search._Pacing(0.05)
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    await asyncio.gather(pacing.wait(), pacing.wait(), pacing.wait())
-    assert loop.time() - start >= 0.1
+async def test_searches_are_spaced_out(search_clock):
+    pacing = topic_search._Pacing(6.0)
+    starts = []
+
+    async def one():
+        await pacing.wait()
+        starts.append(search_clock())
+        await asyncio.sleep(0)
+        pacing.done()
+
+    await asyncio.gather(one(), one(), one())
+
+    assert len(starts) == 3
+    assert all(b - a >= 6.0 for a, b in itertools.pairwise(starts))
+
+
+async def test_spacing_holds_across_event_loops(search_clock):
+    """A preview (the app's event loop) and a run in another loop share it."""
+    pacing = topic_search._Pacing(6.0)
+    await pacing.wait()
+    pacing.done()
+    first = search_clock()
+
+    def in_another_loop():
+        async def other():
+            await pacing.wait()
+            pacing.done()
+            return search_clock()
+
+        return asyncio.run(other())
+
+    second = await asyncio.to_thread(in_another_loop)
+    assert second - first >= 6.0
 
 
 def test_topic_key_is_independent_of_the_service_and_of_spelling():
@@ -362,6 +512,74 @@ async def test_failing_service_marks_only_the_topic(
     assert test_feed.last_error is None
 
 
+async def test_busy_service_does_not_mark_the_topic_as_broken(
+    db_session, test_user, service, no_image_downloads, authenticated_client
+):
+    service.status = 429
+    service.body = GDELT_BUSY
+    topic = add_topic(db_session, test_user)
+
+    result = await RSSFetcher(db_session).fetch_single_feed(topic)
+
+    db_session.refresh(topic)
+    assert result.new_articles == 0
+    assert topic.last_error == topic_search.BUSY
+    assert topic.failing_since is None
+    assert topic.last_fetched is None
+    [listed] = [
+        f for f in authenticated_client.get("/api/feeds").json() if f["id"] == topic.id
+    ]
+    assert listed["search_busy"] is True
+    assert listed["failing_since"] is None
+
+    # At the next run the topic brings its articles, up to the daily number
+    service.status = 200
+    service.gdelt(
+        [
+            gdelt_article(n, title=f"Headline {n} about unrelated thing {n}")
+            for n in range(1, 31)
+        ]
+    )
+    result = await RSSFetcher(db_session).fetch_single_feed(topic)
+    db_session.refresh(topic)
+    assert result.new_articles == 20
+    assert topic.last_error is None and topic.last_fetched is not None
+
+
+async def test_busy_answer_in_a_run_is_tried_again_in_the_same_run(
+    db_session, test_user, service, no_image_downloads, search_clock
+):
+    service.gdelt([gdelt_article(1)])
+    service.busy_first()
+    topic = add_topic(db_session, test_user)
+
+    await RSSFetcher(db_session).fetch_all_feeds()
+
+    db_session.refresh(topic)
+    assert len(service.requests) == 2
+    assert topic.last_error is None
+    assert len(articles_of(db_session, topic)) == 1
+
+
+async def test_previews_and_runs_share_the_spacing(
+    db_session,
+    test_user,
+    service,
+    no_image_downloads,
+    search_clock,
+    authenticated_client,
+):
+    service.gdelt([gdelt_article(1)])
+    add_topic(db_session, test_user, words="climbing")
+    authenticated_client.post("/api/feeds/topic-preview", json={"words": "sailing"})
+    after_preview = search_clock()
+
+    await RSSFetcher(db_session).fetch_all_feeds()
+
+    assert len(service.requests) == 2
+    assert search_clock() - after_preview >= topic_search.GdeltSearch.interval
+
+
 async def test_switching_the_service_keeps_stored_topics(
     db_session, test_user, service, no_image_downloads, monkeypatch
 ):
@@ -532,6 +750,78 @@ def test_topic_preview(authenticated_client, service):
     ).json()
     assert failed["status"] == "failed"
     assert "HTTP 503" in failed["message"]
+    assert "still follow" in failed["message"]
+
+
+def test_preview_waits_while_busy_then_shows_headlines(authenticated_client, service):
+    service.gdelt([gdelt_article(1)])
+    service.busy_first(retry_after="20")
+
+    body = authenticated_client.post(
+        "/api/feeds/topic-preview", json={"words": "climbing"}
+    ).json()
+
+    assert body["status"] == "found"
+    assert len(service.requests) == 2
+
+
+def test_preview_that_gives_up_says_why(authenticated_client, service, search_clock):
+    service.status = 429
+    service.body = GDELT_BUSY
+    busy = authenticated_client.post(
+        "/api/feeds/topic-preview", json={"words": "climbing"}
+    ).json()
+    assert busy["status"] == "busy"
+    assert "GDELT is busy" in busy["message"]
+    assert "still follow" in busy["message"]
+    # It gave up within the time a reader waits
+    assert sum(search_clock.waits) <= topic_search.PREVIEW_WAIT
+
+    service.status = 200
+    service.body = b"Your search contained a keyword that was too short."
+    refused = authenticated_client.post(
+        "/api/feeds/topic-preview", json={"words": "EU vote"}
+    ).json()
+    assert refused["status"] == "refused"
+    assert "did not accept the search words" in refused["message"]
+    assert "three letters" in refused["message"]
+    assert "still follow" not in refused["message"]
+
+
+def test_preview_when_the_service_cannot_be_reached(authenticated_client, monkeypatch):
+    def unreachable(request):
+        raise httpx.ConnectError("no route", request=request)
+
+    monkeypatch.setattr(
+        topic_search,
+        "search_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(unreachable)),
+    )
+    body = authenticated_client.post(
+        "/api/feeds/topic-preview", json={"words": "battery"}
+    ).json()
+    assert body["status"] == "unreachable"
+    assert "GDELT cannot be reached" in body["message"]
+    assert "still follow" in body["message"]
+
+
+def test_feed_list_says_when_a_new_topic_is_searched(
+    authenticated_client, db_session, test_user, monkeypatch
+):
+    from datetime import datetime
+
+    from app.services.scheduler import scheduler
+
+    at = datetime(2027, 1, 1, 12, 0)
+    monkeypatch.setattr(scheduler, "next_fetch_at", lambda: at)
+    topic = add_topic(db_session, test_user)
+
+    [listed] = [
+        f for f in authenticated_client.get("/api/feeds").json() if f["id"] == topic.id
+    ]
+    assert listed["search_busy"] is False
+    assert listed["last_fetched"] is None
+    assert listed["next_search_at"].startswith("2027-01-01T12:00")
 
 
 def test_migrations_have_one_head():

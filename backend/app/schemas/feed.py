@@ -68,8 +68,26 @@ class Feed(FeedBase):
     is_personal: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
+    # A topic whose search service asked to search less often: temporary,
+    # not a failure
+    search_busy: bool = False
+    # When a topic that is busy or not searched yet is searched next
+    next_search_at: UTCDateTime | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _topic_state(self):
+        if self.source_type != "topic":
+            return self
+        from app.services.topic_search import BUSY
+
+        self.search_busy = self.last_error == BUSY
+        if self.search_busy or self.last_fetched is None:
+            from app.services.scheduler import scheduler
+
+            self.next_search_at = scheduler.next_fetch_at()
+        return self
 
     @model_validator(mode="after")
     def _hide_personal_address(self):

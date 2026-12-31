@@ -1,3 +1,4 @@
+import logging
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -39,6 +40,7 @@ from app.services.safe_fetch import (
 from app.services.stories import story_language
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 async def refuse_internal_address(url: str) -> None:
@@ -299,19 +301,41 @@ async def preview_topic(
         .first()
         is not None
     )
+    service = topic_search.search_service()
+    name = service.name if service else "The search service"
+    follow = "You can still follow the topic: Curio searches it at the next update."
     try:
-        items = await topic_search.search(topic)
+        items = await topic_search.search(topic, wait=topic_search.PREVIEW_WAIT)
     except topic_search.TopicSearchError as e:
+        if e.kind == "busy":
+            message = (
+                f"{name} is busy and asks to search less often. Curio waited, "
+                f"but it is still busy. {follow}"
+            )
+        elif e.kind == "unreachable":
+            if getattr(e, "timed_out", False):
+                message = f"{name} did not answer in time. {follow}"
+            else:
+                message = f"{name} cannot be reached at the moment. {follow}"
+        elif e.kind == "refused":
+            advice = getattr(e, "advice", "try other words")
+            message = (
+                f"{name} did not accept the search words. "
+                f"{advice[:1].upper()}{advice[1:]}."
+            )
+        else:
+            message = f"The search did not work: {e}. {follow}"
         return TopicPreviewResponse(
-            status="failed",
-            message=f"The search did not work: {e}.",
+            status=e.kind,
+            message=message,
             articles=[],
             already_added=already,
         )
     except Exception:
+        logger.exception("Topic preview failed")
         return TopicPreviewResponse(
             status="failed",
-            message="The search did not work.",
+            message=f"The search did not work. {follow}",
             articles=[],
             already_added=already,
         )

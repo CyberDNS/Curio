@@ -22,6 +22,10 @@ export interface Feed {
   last_error_at?: string | null;
   /** Since when the feed has been failing without a success */
   failing_since?: string | null;
+  /** A topic whose search service asks to search less often (temporary) */
+  search_busy?: boolean;
+  /** When a topic that is busy or not searched yet is searched next */
+  next_search_at?: string | null;
   /** A working address Curio found on the site while the feed was failing */
   suggested_url?: string | null;
   suggested_source_type?: SourceType | null;
@@ -360,7 +364,9 @@ export interface TopicPreviewArticle {
 }
 
 export interface TopicPreview {
-  status: "found" | "nothing_found" | "failed";
+  /** busy, unreachable: the topic can still be followed; refused: the search
+   * service does not accept the search words */
+  status: "found" | "nothing_found" | "busy" | "unreachable" | "refused" | "failed";
   message: string;
   articles: TopicPreviewArticle[];
   already_added: boolean;
