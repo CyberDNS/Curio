@@ -165,11 +165,14 @@ class NewspaperGenerator:
 
         "Today" Section Rules:
         - Best articles from each category (score-based selection)
-        - Never a story that was seen (on screen for a moment), opened or
-          dismissed
-        - Quality-based scaling: 3-9 articles per category depending on scores
-        - Higher quality categories get more articles on Today page
-        - Sorted by importance
+        - A fixed number of places per category: 3-9 depending on the best
+          score of its stories that were not opened or dismissed, seen ones
+          included, so a second look finds as many stories as the first
+        - Stories not yet seen fill the places first, then stories that were
+          only seen (on screen for a moment), each the best first: new
+          stories push the lowest rated seen ones off
+        - Never a story that was opened or dismissed
+        - Sorted: not yet seen first, then seen, each by importance
 
         Category Sections:
         - All remaining eligible articles (not in Today)
@@ -242,8 +245,9 @@ class NewspaperGenerator:
         # Loosely related stories already on Today stay there like any other
         # story, with two exceptions. Down-votes win: one that is now similar
         # to the reader's down-votes leaves the edition, and so do all of them
-        # when the reader set ``widen_view`` to off. Seen, opened or dismissed,
-        # one goes to its section like any other story.
+        # when the reader set ``widen_view`` to off. Opened or dismissed, one
+        # goes to its section like any other story. Only seen, one keeps its
+        # place until a new loosely related story needs it.
         widen_choice = widen_view(self.db, user_id)
         downvotes = DownvoteGuard(self.db, user_id)
         placed_widening_ids = set(
@@ -257,7 +261,7 @@ class NewspaperGenerator:
             if not any(a.id in placed_widening_ids for a in story.members):
                 continue
             rejected = downvotes.rejects(story.members)
-            if story.left_front_page and not rejected:
+            if story.opened_or_dismissed and not rejected:
                 continue  # it goes to its section, as a regular story
             widening_story_ids.add(story.id)
             if widen_choice == WIDEN_OFF or rejected:
@@ -271,7 +275,10 @@ class NewspaperGenerator:
 
         # STEP 2: Apply base filters
         # - Must meet minimum score threshold (OR be already in today's edition)
-        # - Exclude stories that appeared in PREVIOUS editions AND were seen
+        # - Exclude stories that appeared in PREVIOUS editions AND were opened
+        #   or dismissed. One that was only seen may fill places left over on
+        #   Today, after every story not yet seen, but does not come back to
+        #   a section.
 
         # A story that came back as an update counts from the update on: the
         # earlier part the reader already saw does not keep it out
@@ -283,6 +290,7 @@ class NewspaperGenerator:
             )
 
         eligible_stories = []
+        carried_over_ids: set[int] = set()
         for story in stories.values():
             if story.id in widening_story_ids:
                 continue  # widening stories are only placed on Today
@@ -295,13 +303,15 @@ class NewspaperGenerator:
                 continue
 
             if story.left_front_page and appeared_before(story):
-                continue
+                if story.opened_or_dismissed:
+                    continue
+                carried_over_ids.add(story.id)
 
             eligible_stories.append(story)
 
         logger.info(
             f"After filtering: {len(eligible_stories)} eligible stories "
-            f"(score >= {MIN_NEWSPAPER_SCORE}, not previously seen)"
+            f"(score >= {MIN_NEWSPAPER_SCORE}, not previously opened or dismissed)"
         )
 
         if not eligible_stories and not kept_widening:
@@ -328,16 +338,33 @@ class NewspaperGenerator:
             stories_by_category[cat_id].sort(key=by_importance, reverse=True)
         stories_uncategorized.sort(key=by_importance, reverse=True)
 
-        # STEP 4: Select stories for Today section based on quality tiers
+        # STEP 4: Select stories for Today section based on quality tiers.
+        # The number of places comes from every story not opened or
+        # dismissed; stories not yet seen take them first, the best first,
+        # and seen ones fill what is left, the best first. A story below the
+        # score threshold (one already in the edition, such as a loosely
+        # related story that was pushed off) stays in its section only.
         today_stories: list[Story] = []
+        place_count = 0
+
+        def for_today(candidates: list[Story]) -> list[Story]:
+            return [
+                s
+                for s in candidates
+                if not s.opened_or_dismissed and s.score >= MIN_NEWSPAPER_SCORE
+            ]
+
+        def fill_places(candidates: list[Story], places: int) -> list[Story]:
+            unseen = [s for s in candidates if not s.left_front_page]
+            seen = [s for s in candidates if s.left_front_page]
+            picked = unseen[:places]
+            return picked + seen[: places - len(picked)]
 
         for cat in categories:
             if cat.id not in stories_by_category:
                 continue
 
-            cat_stories = [
-                s for s in stories_by_category[cat.id] if not s.left_front_page
-            ]
+            cat_stories = for_today(stories_by_category[cat.id])
             if not cat_stories:
                 continue
 
@@ -359,7 +386,8 @@ class NewspaperGenerator:
                 max_for_today = 3
 
             num_for_today = min(max_for_today, len(cat_stories))
-            today_stories.extend(cat_stories[:num_for_today])
+            place_count += num_for_today
+            today_stories.extend(fill_places(cat_stories, num_for_today))
 
             logger.debug(
                 f"Category '{cat.slug}': {len(cat_stories)} eligible stories, "
@@ -367,32 +395,51 @@ class NewspaperGenerator:
             )
 
         # Add top uncategorized stories to Today (up to 5)
-        stories_uncategorized = [
-            s for s in stories_uncategorized if not s.left_front_page
-        ]
+        stories_uncategorized = for_today(stories_uncategorized)
         if stories_uncategorized:
             num_uncategorized_today = min(5, len(stories_uncategorized))
-            today_stories.extend(stories_uncategorized[:num_uncategorized_today])
+            place_count += num_uncategorized_today
+            today_stories.extend(
+                fill_places(stories_uncategorized, num_uncategorized_today)
+            )
             logger.debug(
                 f"Uncategorized: {len(stories_uncategorized)} stories, "
                 f"taking {num_uncategorized_today} for Today"
             )
 
-        # Add loosely related stories (score band 0.4-0.6) to Today
-        widening = kept_widening + self._pick_widening(
+        # Add loosely related stories (score band 0.4-0.6) to Today. Their
+        # share follows the number of places, so it stays steady when the
+        # reader has looked. New ones take a seen one's place, the lowest
+        # rated seen one first; a seen one pushed off goes to its section.
+        widening_places = widening_count(widen_choice, place_count)
+        kept_unseen = [s for s in kept_widening if not s.left_front_page]
+        kept_seen = sorted(
+            (s for s in kept_widening if s.left_front_page),
+            key=by_importance,
+            reverse=True,
+        )
+        new_widening = self._pick_widening(
             stories.values(),
             existing_story_ids,
             {c.id for c in categories},
             widen_choice,
-            widening_count(widen_choice, len(today_stories)) - len(kept_widening),
+            widening_places - len(kept_unseen),
             downvotes,
         )
+        seen_places = max(0, widening_places - len(kept_unseen) - len(new_widening))
+        widening = kept_unseen + new_widening + kept_seen[:seen_places]
+        for story in kept_seen[seen_places:]:
+            if story.lead.category_id:
+                stories_by_category.setdefault(story.lead.category_id, []).append(story)
         structure["widening"] = [s.lead.id for s in widening]
         today_stories.extend(widening)
 
-        # Sort Today by importance. The page sizes its cards by this order:
-        # the first story is the lead headline.
-        today_stories.sort(key=lambda s: (-s.importance, -s.source_count))
+        # Sort Today: not yet seen first, then seen, each by importance. The
+        # page sizes its cards by this order: the first story is the lead
+        # headline.
+        today_stories.sort(
+            key=lambda s: (s.left_front_page, -s.importance, -s.source_count)
+        )
 
         structure["today"] = [s.lead.id for s in today_stories]
         logger.info(f"Today section: {len(today_stories)} stories")
@@ -407,7 +454,7 @@ class NewspaperGenerator:
             cat_remaining = [
                 s
                 for s in stories_by_category.get(category.id, [])
-                if s.id not in today_story_ids
+                if s.id not in today_story_ids and s.id not in carried_over_ids
             ]
 
             # Sort: not yet seen first, then seen, then opened or dismissed,

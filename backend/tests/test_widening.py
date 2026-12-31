@@ -370,6 +370,44 @@ class TestPlacedStories:
         assert candidate.id in paper.structure["categories"]["tech"]
 
     @pytest.mark.asyncio
+    async def test_seen_story_keeps_its_place(self, db_session, test_user, tech):
+        regulars(db_session, test_user, tech, 3)
+        candidate = add(db_session, test_user, tech, 0.55, embedding=GARDENING)
+        await build(db_session, test_user)
+
+        candidate.is_shown = True
+        db_session.commit()
+        paper = await build(db_session, test_user)
+
+        assert paper.structure["widening"] == [candidate.id]
+        assert candidate.id in paper.structure["today"]
+
+    @pytest.mark.asyncio
+    async def test_new_story_takes_the_place_of_a_seen_one(
+        self, db_session, test_user, tech
+    ):
+        regulars(db_session, test_user, tech, 3)
+        seen = add(db_session, test_user, tech, 0.55, embedding=GARDENING)
+        await build(db_session, test_user)
+        seen.is_shown = True
+        db_session.commit()
+
+        newer = add(db_session, test_user, tech, 0.45, embedding=COOKING)
+        paper = await build(db_session, test_user)
+
+        assert paper.structure["widening"] == [newer.id]
+        assert seen.id not in paper.structure["today"]
+        # Pushed off, it stays findable in its section
+        assert seen.id in paper.structure["categories"]["tech"]
+
+        # Nothing new: it does not come back as a regular story either
+        today_before = list(paper.structure["today"])
+        paper = await build(db_session, test_user)
+        assert paper.structure["today"] == today_before
+        assert seen.id not in paper.structure["today"]
+        assert seen.id in paper.structure["categories"]["tech"]
+
+    @pytest.mark.asyncio
     async def test_old_edition_without_widening_loads(
         self, db_session, test_user, tech, authenticated_client
     ):

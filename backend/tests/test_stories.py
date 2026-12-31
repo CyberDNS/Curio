@@ -582,7 +582,7 @@ class TestNewspaper:
         story_in_section = {lead.id, other.id, late.id} & section_ids(paper)
         assert len(story_in_section) == 1
 
-    async def test_seen_stories_move_to_their_section_once(
+    async def test_seen_stories_stay_on_today_once(
         self, client, db_session, reader, battery
     ):
         lead, other, budget = battery
@@ -593,8 +593,8 @@ class TestNewspaper:
             headers=headers_for(reader),
         )
         paper = await generate(db_session, reader)
-        assert paper.structure["today"] == []
-        assert sorted(section_ids(paper)) == sorted([lead.id, budget.id])
+        assert sorted(paper.structure["today"]) == sorted([lead.id, budget.id])
+        assert list(section_ids(paper)) == []
 
     async def test_lead_change_keeps_the_story_once(self, db_session, reader, battery):
         """A better article joining a story already in the edition does not

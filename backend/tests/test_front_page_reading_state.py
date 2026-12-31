@@ -1,8 +1,10 @@
 """Seen, opened and dismissed articles on the front page.
 
-An article that was seen (on screen for a moment), opened or dismissed leaves
-the next front page and sits at the bottom of its section; nothing of the
-day's edition is lost, and a past day's edition does not change.
+An article that was opened or dismissed leaves the next front page and sits
+at the bottom of its section. One that was only seen (on screen for a moment)
+keeps its place on a front page of a fixed size until a story not yet seen
+needs it, the lowest rated seen one first. Nothing of the day's edition is
+lost, and a past day's edition does not change.
 """
 
 import importlib.util
@@ -53,8 +55,8 @@ async def generate(db_session, user, target_date: date | None = None):
 
 class TestGenerator:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("state", ["is_shown", "is_read", "is_dismissed"])
-    async def test_seen_opened_or_dismissed_article_leaves_front_page_for_section(
+    @pytest.mark.parametrize("state", ["is_read", "is_dismissed"])
+    async def test_opened_or_dismissed_article_leaves_front_page_for_section(
         self, db_session, test_user, tech, state
     ):
         first = make_article(db_session, test_user, tech, "first")
@@ -71,7 +73,86 @@ class TestGenerator:
         assert paper.structure["categories"]["tech"] == [first.id]
 
     @pytest.mark.asyncio
-    async def test_seen_article_makes_room_and_sits_below_unseen_in_section(
+    async def test_seen_articles_stay_without_new_ones(
+        self, db_session, test_user, tech
+    ):
+        articles = [
+            make_article(db_session, test_user, tech, f"a-{i}", 0.7 + i * 0.02)
+            for i in range(4)
+        ]
+        paper = await generate(db_session, test_user)
+        first = list(paper.structure["today"])
+        assert len(first) == 4
+
+        for a in articles:
+            a.is_shown = True
+        db_session.commit()
+        paper = await generate(db_session, test_user)
+
+        # Same stories, same number, highest rated first
+        assert paper.structure["today"] == [a.id for a in reversed(articles)]
+        assert paper.structure["categories"]["tech"] == []
+
+    @pytest.mark.asyncio
+    async def test_new_articles_replace_the_lowest_rated_seen_ones(
+        self, db_session, test_user, tech
+    ):
+        # Four places in a 0.7-0.8 category
+        seen = [
+            make_article(db_session, test_user, tech, f"seen-{i}", 0.7 + i * 0.02)
+            for i in range(4)
+        ]
+        await generate(db_session, test_user)
+        for a in seen:
+            a.is_shown = True
+        db_session.commit()
+
+        new = [
+            make_article(db_session, test_user, tech, f"new-{i}", 0.71 + i * 0.02)
+            for i in range(2)
+        ]
+        paper = await generate(db_session, test_user)
+
+        # New ones first, then the best seen ones; the total stays four
+        assert paper.structure["today"] == [
+            new[1].id,
+            new[0].id,
+            seen[3].id,
+            seen[2].id,
+        ]
+        assert paper.structure["categories"]["tech"] == [seen[1].id, seen[0].id]
+
+    @pytest.mark.asyncio
+    async def test_lead_is_the_best_seen_story_when_all_were_seen(
+        self, db_session, test_user, tech
+    ):
+        low = make_article(db_session, test_user, tech, "low", 0.7)
+        high = make_article(db_session, test_user, tech, "high", 0.78)
+        await generate(db_session, test_user)
+        low.is_shown = True
+        high.is_shown = True
+        db_session.commit()
+
+        paper = await generate(db_session, test_user)
+
+        assert paper.structure["today"] == [high.id, low.id]
+
+    @pytest.mark.asyncio
+    async def test_unseen_story_is_lead_before_a_better_seen_one(
+        self, db_session, test_user, tech
+    ):
+        seen = make_article(db_session, test_user, tech, "seen", 0.78)
+        unseen = make_article(db_session, test_user, tech, "unseen", 0.7)
+        await generate(db_session, test_user)
+        seen.is_shown = True
+        db_session.commit()
+
+        paper = await generate(db_session, test_user)
+
+        assert paper.structure["today"] == [unseen.id, seen.id]
+
+    @pytest.mark.asyncio
+    async def test_unseen_articles_push_seen_ones_off_and_below_in_section(
         self, db_session, test_user, tech
     ):
         # Four top articles fill the front page of a 0.7-0.8 category
@@ -137,7 +218,7 @@ class TestGenerator:
         assert a.newspaper_appearances[yesterday.isoformat()] == "today"
 
     @pytest.mark.asyncio
-    async def test_seen_on_an_earlier_day_does_not_come_back(
+    async def test_seen_on_an_earlier_day_fills_places_after_unseen_ones(
         self, db_session, test_user, tech
     ):
         yesterday = date.today() - timedelta(days=1)
@@ -149,8 +230,42 @@ class TestGenerator:
 
         paper = await generate(db_session, test_user)
 
-        assert paper.structure["today"] == [unseen.id]
+        assert paper.structure["today"] == [unseen.id, seen.id]
+
+    @pytest.mark.asyncio
+    async def test_seen_on_an_earlier_day_without_a_place_stays_away(
+        self, db_session, test_user, tech
+    ):
+        yesterday = date.today() - timedelta(days=1)
+        seen = make_article(db_session, test_user, tech, "seen", 0.78)
+        await generate(db_session, test_user, yesterday)
+        seen.is_shown = True
+        db_session.commit()
+        unseen = [
+            make_article(db_session, test_user, tech, f"unseen-{i}", 0.72)
+            for i in range(4)
+        ]
+
+        paper = await generate(db_session, test_user)
+
+        assert set(paper.structure["today"]) == {a.id for a in unseen}
         assert seen.id not in paper.structure["categories"].get("tech", [])
+
+    @pytest.mark.asyncio
+    async def test_opened_on_an_earlier_day_does_not_come_back(
+        self, db_session, test_user, tech
+    ):
+        yesterday = date.today() - timedelta(days=1)
+        opened = make_article(db_session, test_user, tech, "opened", 0.8)
+        unseen = make_article(db_session, test_user, tech, "unseen", 0.75)
+        await generate(db_session, test_user, yesterday)
+        opened.is_read = True
+        db_session.commit()
+
+        paper = await generate(db_session, test_user)
+
+        assert paper.structure["today"] == [unseen.id]
+        assert opened.id not in paper.structure["categories"].get("tech", [])
 
     @pytest.mark.asyncio
     async def test_section_lists_opened_and_dismissed_after_open_ones(
