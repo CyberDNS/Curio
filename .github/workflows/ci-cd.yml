@@ -396,6 +396,27 @@ jobs:
           }
           "$CI_CHECKS" check-data
 
+      # The README's single-user .env: only database, SECRET_KEY, AI key and the
+      # setting, on fresh volumes, opened over plain HTTP without sign-in
+      - name: "Single-user mode: the newspaper without a login provider"
+        working-directory: ${{ runner.temp }}/curio
+        run: |
+          docker compose stop
+          mkdir -p ../curio-single
+          cp compose.yaml ../curio-single/
+          grep -E '^CURIO_IMAGE=' .env > ../curio-single/image.env
+          cd ../curio-single
+          single=$(python3 "$README_TOOL" block --section "Option 1" --contains "SINGLE_USER_MODE=" | grep '=')
+          python3 "$README_TOOL" env SECRET_KEY="$(openssl rand -hex 32)" \
+            | grep -Ev '^(OAUTH_[A-Z_]+|CORS_ORIGINS|OPERATOR_EMAILS)=' > .env
+          echo "$single" >> .env
+          cat image.env >> .env
+          sed 's/^SECRET_KEY=.*/SECRET_KEY=(generated)/' .env
+          docker compose up -d
+          "$CI_CHECKS" wait
+          "$CI_CHECKS" check-single-user
+          docker compose down
+
       # The same install with the db service taken out must not come up
       - name: Without the database service, the install fails
         working-directory: ${{ runner.temp }}/curio
@@ -420,7 +441,7 @@ jobs:
       - name: Show the state and logs on failure
         if: failure()
         run: |
-          for dir in "$RUNNER_TEMP/curio" "$RUNNER_TEMP/curio-nodb"; do
+          for dir in "$RUNNER_TEMP/curio" "$RUNNER_TEMP/curio-single" "$RUNNER_TEMP/curio-nodb"; do
             [ -f "$dir/compose.yaml" ] || continue
             echo "::group::$dir"
             (cd "$dir" && "$CI_CHECKS" logs)
