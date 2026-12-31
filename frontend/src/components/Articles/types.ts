@@ -13,7 +13,7 @@ export interface ArticleDisplayConfig {
     author?: boolean;
     date?: boolean;
     category?: boolean;
-    unreadBadge?: boolean;
+    newBadge?: boolean;
     recommendedBadge?: boolean;
   };
   showActions?: {

@@ -1,11 +1,12 @@
-"""Opened, dismissed and shown articles on the front page.
+"""Seen, opened and dismissed articles on the front page.
 
-An opened or dismissed article leaves the next front page but stays in its
-section; an article that was only shown (scrolled past) stays, further down.
+An article that was seen (on screen for a moment), opened or dismissed leaves
+the next front page and sits at the bottom of its section; nothing of the
+day's edition is lost, and a past day's edition does not change.
 """
 
 import importlib.util
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from sqlalchemy import create_engine, text
 from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.category import Category
+from app.models.newspaper import Newspaper
 from app.services.newspaper_generator import NewspaperGenerator
 
 
@@ -43,14 +45,16 @@ def make_article(db_session, user, category, name, score=0.75, **state) -> Artic
     return article
 
 
-async def generate(db_session, user):
-    return await NewspaperGenerator(db_session).generate_newspaper_for_user(user.id)
+async def generate(db_session, user, target_date: date | None = None):
+    return await NewspaperGenerator(db_session).generate_newspaper_for_user(
+        user.id, target_date
+    )
 
 
 class TestGenerator:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("state", ["is_read", "is_dismissed"])
-    async def test_opened_or_dismissed_article_leaves_front_page_and_stays_in_section(
+    @pytest.mark.parametrize("state", ["is_shown", "is_read", "is_dismissed"])
+    async def test_seen_opened_or_dismissed_article_leaves_front_page_for_section(
         self, db_session, test_user, tech, state
     ):
         first = make_article(db_session, test_user, tech, "first")
@@ -67,19 +71,86 @@ class TestGenerator:
         assert paper.structure["categories"]["tech"] == [first.id]
 
     @pytest.mark.asyncio
-    async def test_shown_article_stays_below_articles_not_shown_yet(
+    async def test_seen_article_makes_room_and_sits_below_unseen_in_section(
         self, db_session, test_user, tech
     ):
-        shown = make_article(db_session, test_user, tech, "shown", 0.95)
-        await generate(db_session, test_user)
-        shown.is_shown = True
+        # Four top articles fill the front page of a 0.7-0.8 category
+        tops = [
+            make_article(db_session, test_user, tech, f"top-{i}", 0.79)
+            for i in range(4)
+        ]
+        waiting = make_article(db_session, test_user, tech, "waiting", 0.7)
+        low = make_article(db_session, test_user, tech, "low", 0.65)
+        paper = await generate(db_session, test_user)
+        assert paper.structure["categories"]["tech"] == [waiting.id, low.id]
+
+        tops[0].is_shown = True
+        tops[1].is_read = True
         db_session.commit()
-        fresh = make_article(db_session, test_user, tech, "fresh", 0.7)
+        paper = await generate(db_session, test_user)
+
+        assert set(paper.structure["today"]) == {
+            tops[2].id,
+            tops[3].id,
+            waiting.id,
+            low.id,
+        }
+        # Not yet seen first, then seen, then opened
+        assert paper.structure["categories"]["tech"] == [tops[0].id, tops[1].id]
+        assert tops[0].is_read is False
+
+    @pytest.mark.asyncio
+    async def test_nothing_of_the_edition_is_lost(self, db_session, test_user, tech):
+        articles = [
+            make_article(db_session, test_user, tech, f"a-{i}", 0.6 + i * 0.05)
+            for i in range(8)
+        ]
+        await generate(db_session, test_user)
+        for a in articles[::2]:
+            a.is_shown = True
+        db_session.commit()
 
         paper = await generate(db_session, test_user)
 
-        assert paper.structure["today"] == [fresh.id, shown.id]
-        assert shown.is_read is False
+        listed = paper.structure["today"] + paper.structure["categories"]["tech"]
+        assert sorted(listed) == sorted(a.id for a in articles)
+
+    @pytest.mark.asyncio
+    async def test_past_edition_does_not_change(self, db_session, test_user, tech):
+        yesterday = date.today() - timedelta(days=1)
+        a = make_article(db_session, test_user, tech, "a", 0.8)
+        b = make_article(db_session, test_user, tech, "b", 0.75)
+        past = await generate(db_session, test_user, yesterday)
+        before = past.structure
+
+        a.is_shown = True
+        b.is_read = True
+        db_session.commit()
+        await generate(db_session, test_user)  # today's edition
+
+        stored = (
+            db_session.query(Newspaper)
+            .filter(Newspaper.user_id == test_user.id, Newspaper.date == yesterday)
+            .one()
+        )
+        assert stored.structure == before
+        assert a.newspaper_appearances[yesterday.isoformat()] == "today"
+
+    @pytest.mark.asyncio
+    async def test_seen_on_an_earlier_day_does_not_come_back(
+        self, db_session, test_user, tech
+    ):
+        yesterday = date.today() - timedelta(days=1)
+        seen = make_article(db_session, test_user, tech, "seen", 0.8)
+        unseen = make_article(db_session, test_user, tech, "unseen", 0.75)
+        await generate(db_session, test_user, yesterday)
+        seen.is_shown = True
+        db_session.commit()
+
+        paper = await generate(db_session, test_user)
+
+        assert paper.structure["today"] == [unseen.id]
+        assert seen.id not in paper.structure["categories"].get("tech", [])
 
     @pytest.mark.asyncio
     async def test_section_lists_opened_and_dismissed_after_open_ones(
@@ -116,6 +187,35 @@ class TestGenerator:
 
 
 class TestApi:
+    def test_opening_marks_read_and_seen(
+        self, authenticated_client, db_session, test_user, tech
+    ):
+        a = make_article(db_session, test_user, tech, "a")
+        b = make_article(db_session, test_user, tech, "b")
+
+        authenticated_client.post(f"/api/articles/{a.id}/open")
+        authenticated_client.put(f"/api/articles/{b.id}", json={"is_read": True})
+
+        for article in (a, b):
+            db_session.refresh(article)
+            assert article.is_read is True
+            assert article.is_shown is True
+
+    def test_menu_counts_count_articles_not_yet_seen(
+        self, authenticated_client, db_session, test_user, tech
+    ):
+        articles = [
+            make_article(db_session, test_user, tech, f"a-{i}") for i in range(3)
+        ]
+        authenticated_client.get("/api/newspapers/today")
+
+        authenticated_client.post(
+            "/api/articles/mark-shown", json={"article_ids": [articles[0].id]}
+        )
+        counts = authenticated_client.get("/api/articles/unread-counts").json()
+
+        assert counts["today"] == 2
+
     def test_mark_shown_keeps_articles_unread(
         self, authenticated_client, db_session, test_user, tech
     ):
@@ -263,5 +363,52 @@ def test_migration_turns_recent_read_flags_into_shown(tmp_path):
         (1, 0, 1, 0),
         (2, 0, 0, 0),
         (3, 1, 0, 0),
+    ]
+    engine.dispose()
+
+
+def load_seen_migration():
+    path = next(
+        Path(__file__).parent.parent.glob(
+            "alembic/versions/*_read_articles_are_seen.py"
+        )
+    )
+    spec = importlib.util.spec_from_file_location("read_articles_are_seen", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_migration_marks_read_articles_seen(tmp_path):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'curio.db'}")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE articles (id INTEGER PRIMARY KEY, "
+                "is_read BOOLEAN, is_shown BOOLEAN, is_dismissed BOOLEAN)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO articles VALUES "
+                "(1, 1, 0, 0), (2, 0, 0, 0), (3, 0, 1, 0), (4, 0, 0, 1)"
+            )
+        )
+
+        with Operations.context(MigrationContext.configure(conn)):
+            load_seen_migration().upgrade()
+
+        result = conn.execute(
+            text("SELECT id, is_read, is_shown, is_dismissed FROM articles ORDER BY id")
+        ).all()
+
+    assert [tuple(r) for r in result] == [
+        (1, 1, 1, 0),
+        (2, 0, 0, 0),
+        (3, 0, 1, 0),
+        (4, 0, 0, 1),
     ]
     engine.dispose()

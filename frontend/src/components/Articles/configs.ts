@@ -14,7 +14,7 @@ export const READER_CONFIG: ArticleDisplayConfig = {
     author: true,
     date: true,
     category: false,
-    unreadBadge: true,
+    newBadge: true,
     recommendedBadge: true,
   },
   showActions: {
@@ -38,7 +38,7 @@ export const SAVED_CONFIG: ArticleDisplayConfig = {
   showMeta: {
     ...READER_CONFIG.showMeta,
     category: true,
-    unreadBadge: false,
+    newBadge: false,
   },
   // Dismissing takes an article off the front page; it means nothing here
   showActions: {
@@ -61,7 +61,7 @@ export const ADMIN_CONFIG: ArticleDisplayConfig = {
     author: false,
     date: true,
     category: true,
-    unreadBadge: false,
+    newBadge: false,
     recommendedBadge: false,
   },
   showActions: {
@@ -88,7 +88,7 @@ export const COMPACT_CONFIG: ArticleDisplayConfig = {
     author: false,
     date: true,
     category: false,
-    unreadBadge: false,
+    newBadge: false,
     recommendedBadge: false,
   },
   showActions: {

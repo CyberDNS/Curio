@@ -37,8 +37,8 @@ class NewspaperGenerator:
     - One story per subject: only the lead of each story is listed
     - "Today" section: Best articles across all categories (score-based with diversity)
     - Category sections: Remaining articles by category
-    - Opened or dismissed articles leave the front page and stay in their section
-    - Articles already shown on screen sort after the ones not shown yet
+    - Seen, opened or dismissed articles leave the front page the next time
+      it is put together and stay at the bottom of their section
     """
 
     def __init__(self, db: Session):
@@ -165,16 +165,16 @@ class NewspaperGenerator:
 
         "Today" Section Rules:
         - Best articles from each category (score-based selection)
-        - Never a story of which an article was opened, or that was dismissed
-        - Articles already shown on screen after the ones not shown yet
+        - Never a story that was seen (on screen for a moment), opened or
+          dismissed
         - Quality-based scaling: 3-9 articles per category depending on scores
         - Higher quality categories get more articles on Today page
-        - Not yet shown articles first, then sorted by score
+        - Sorted by importance
 
         Category Sections:
         - All remaining eligible articles (not in Today)
-        - Sorted: still open before opened or dismissed, not yet shown before
-          shown, then score DESC
+        - Sorted: not yet seen first, then seen, then opened or dismissed;
+          each by importance
         - No article appears in both "Today" and category section
 
         Important: Stories already in today's edition stay in it for the
@@ -242,8 +242,8 @@ class NewspaperGenerator:
         # Loosely related stories already on Today stay there like any other
         # story, with two exceptions. Down-votes win: one that is now similar
         # to the reader's down-votes leaves the edition, and so do all of them
-        # when the reader set ``widen_view`` to off. Opened or dismissed, one goes to its
-        # section like any other story.
+        # when the reader set ``widen_view`` to off. Seen, opened or dismissed,
+        # one goes to its section like any other story.
         widen_choice = widen_view(self.db, user_id)
         downvotes = DownvoteGuard(self.db, user_id)
         placed_widening_ids = set(
@@ -271,7 +271,7 @@ class NewspaperGenerator:
 
         # STEP 2: Apply base filters
         # - Must meet minimum score threshold (OR be already in today's edition)
-        # - Exclude stories that appeared in PREVIOUS editions AND were opened
+        # - Exclude stories that appeared in PREVIOUS editions AND were seen
 
         # A story that came back as an update counts from the update on: the
         # earlier part the reader already saw does not keep it out
@@ -294,14 +294,14 @@ class NewspaperGenerator:
             if story.score < MIN_NEWSPAPER_SCORE:
                 continue
 
-            if any(a.is_read for a in story.current) and appeared_before(story):
+            if story.left_front_page and appeared_before(story):
                 continue
 
             eligible_stories.append(story)
 
         logger.info(
             f"After filtering: {len(eligible_stories)} eligible stories "
-            f"(score >= {MIN_NEWSPAPER_SCORE}, not previously read)"
+            f"(score >= {MIN_NEWSPAPER_SCORE}, not previously seen)"
         )
 
         if not eligible_stories and not kept_widening:
@@ -390,9 +390,9 @@ class NewspaperGenerator:
         structure["widening"] = [s.lead.id for s in widening]
         today_stories.extend(widening)
 
-        # Sort Today: not yet shown first, then by importance. The page sizes
-        # its cards by this order: the first story is the lead headline.
-        today_stories.sort(key=lambda s: (s.is_shown, -s.importance, -s.source_count))
+        # Sort Today by importance. The page sizes its cards by this order:
+        # the first story is the lead headline.
+        today_stories.sort(key=lambda s: (-s.importance, -s.source_count))
 
         structure["today"] = [s.lead.id for s in today_stories]
         logger.info(f"Today section: {len(today_stories)} stories")
@@ -410,11 +410,12 @@ class NewspaperGenerator:
                 if s.id not in today_story_ids
             ]
 
-            # Sort: still open first, not yet shown first, then by importance
+            # Sort: not yet seen first, then seen, then opened or dismissed,
+            # each by importance
             cat_remaining.sort(
                 key=lambda s: (
                     s.left_front_page,
-                    s.is_shown,
+                    s.opened_or_dismissed,
                     -s.importance,
                     -s.source_count,
                 )

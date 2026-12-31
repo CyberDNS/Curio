@@ -122,7 +122,7 @@ describe("Mark as read", () => {
 
     await waitFor(() => expect(api.openArticle).toHaveBeenCalled());
     // The opened article stays where it is, without its badge
-    expect(articleWith("Unread story").queryByText("UNREAD")).not.toBeInTheDocument();
+    expect(articleWith("Unread story").queryByText("New")).not.toBeInTheDocument();
     expect(titles()).toEqual(["Unread story", "Story already read"]);
     expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.getTodayNewspaper).mock.calls.filter(([fresh]) => fresh)).toHaveLength(1);
@@ -152,7 +152,13 @@ describe("Scrolling past", () => {
       expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
       expect(api.updateArticle).not.toHaveBeenCalled();
       expect(api.openArticle).not.toHaveBeenCalled();
-      expect(articleWith("Unread story").getByText("UNREAD")).toBeInTheDocument();
+      // Seeing changes nothing on the page: the badge stays, nothing reloads
+      expect(articleWith("Unread story").getByText("New")).toBeInTheDocument();
+      expect(titles()).toEqual(["Unread story", "Story already read"]);
+      expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
+      expect(
+        vi.mocked(api.getTodayNewspaper).mock.calls.filter(([fresh]) => fresh)
+      ).toHaveLength(1);
     }
   );
 
@@ -180,6 +186,20 @@ describe("Scrolling past", () => {
     expect(api.updateArticle).not.toHaveBeenCalled();
   });
 
+  it("records a card taller than the screen once it fills half the screen", async () => {
+    renderPage(<ArticleCard article={unread} />);
+    const card = articleElement("Unread story");
+
+    // A slice of a tall card is not enough
+    showElement(card, true, { ratio: 0.2, visibleHeight: 200, screenHeight: 800 });
+    await afterShownDelays();
+    expect(api.markArticlesShown).not.toHaveBeenCalled();
+
+    showElement(card, true, { ratio: 0.4, visibleHeight: 600, screenHeight: 800 });
+    await afterShownDelays();
+    expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
+  });
+
   it("does not watch a card that is already read or shown", async () => {
     renderPage(
       <>
@@ -193,6 +213,39 @@ describe("Scrolling past", () => {
     await afterShownDelays();
 
     expect(api.markArticlesShown).not.toHaveBeenCalled();
+  });
+});
+
+describe("New and opened", () => {
+  it("marks only articles not yet seen as New, and dims opened titles", async () => {
+    frontPage = [
+      unread,
+      alreadyRead,
+      { ...unread, id: 3, link: "https://example.com/3", llm_title: "Third story", is_shown: true },
+    ];
+    await renderFrontPage("grid");
+
+    expect(articleWith("Unread story").getByText("New")).toBeInTheDocument();
+    expect(articleWith("Third story").queryByText("New")).not.toBeInTheDocument();
+    expect(articleWith("Story already read").queryByText("New")).not.toBeInTheDocument();
+
+    const heading = (title: string) => screen.getByRole("heading", { name: title });
+    expect(heading("Story already read")).toHaveAttribute("data-read", "true");
+    expect(heading("Third story")).not.toHaveAttribute("data-read");
+    expect(heading("Unread story")).not.toHaveAttribute("data-read");
+  });
+
+  it("dims the title of an article once it is opened", async () => {
+    const { user } = await renderFrontPage("list");
+
+    await user.click(screen.getByText("Unread story"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Unread story" })).toHaveAttribute(
+        "data-read",
+        "true"
+      )
+    );
   });
 });
 
@@ -213,7 +266,7 @@ describe("Dismiss", () => {
       expect(titles()).toEqual(["Unread story", "Story already read"]);
       expect(articleElement("Unread story")).toHaveAttribute("data-dismissed", "true");
       // Dismissing is not opening: the badge stays
-      expect(articleWith("Unread story").getByText("UNREAD")).toBeInTheDocument();
+      expect(articleWith("Unread story").getByText("New")).toBeInTheDocument();
 
       await user.click(articleWith("Unread story").getByRole("button", { name: "Undo" }));
 

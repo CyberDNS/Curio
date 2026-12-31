@@ -7,7 +7,8 @@ interface ArticleTitleProps {
 }
 
 /**
- * Displays the article title, preferring LLM-enhanced title over original
+ * Displays the article title, preferring LLM-enhanced title over original.
+ * An opened article has a quieter title.
  */
 export default function ArticleTitle({
   article,
@@ -22,7 +23,8 @@ export default function ArticleTitle({
         onClick
           ? "cursor-pointer hover:text-newspaper-700 transition-colors"
           : ""
-      } text-newspaper-900`}
+      } ${article.is_read ? "text-newspaper-500" : "text-newspaper-900"}`}
+      data-read={article.is_read || undefined}
       onClick={onClick}
     >
       {displayTitle}

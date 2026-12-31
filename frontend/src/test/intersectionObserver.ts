@@ -24,16 +24,37 @@ class MockIntersectionObserver {
   takeRecords() {
     return [];
   }
-  trigger(element: Element, isIntersecting: boolean) {
-    this.callback([{ target: element, isIntersecting }]);
+  trigger(element: Element, entry: Partial<IntersectionObserverEntry>) {
+    this.callback([{ target: element, ...entry }]);
   }
 }
 
-/** Tells every observer of the element that it is (or is no longer) on screen */
-export function showElement(element: Element, isIntersecting = true) {
+/** How much of an element is on screen, for showElement() */
+export interface Visibility {
+  /** Share of the element on screen */
+  ratio: number;
+  /** Height of the part on screen, and of the screen */
+  visibleHeight?: number;
+  screenHeight?: number;
+}
+
+/** Tells every observer of the element that it is (or is no longer) on
+ * screen; wholly, unless a visibility is given */
+export function showElement(
+  element: Element,
+  isIntersecting = true,
+  visibility: Visibility = { ratio: isIntersecting ? 1 : 0 }
+) {
+  const { ratio, visibleHeight = 0, screenHeight = 800 } = visibility;
+  const entry = {
+    isIntersecting,
+    intersectionRatio: ratio,
+    intersectionRect: { height: visibleHeight } as DOMRectReadOnly,
+    rootBounds: { height: screenHeight } as DOMRectReadOnly,
+  };
   for (const observer of observers) {
     if (observer.elements.has(element)) {
-      observer.trigger(element, isIntersecting);
+      observer.trigger(element, entry);
     }
   }
 }

@@ -145,7 +145,7 @@ export interface Article {
   /** When the reader first clicked through to the source */
   opened_at?: string | null;
   is_dismissed: boolean; // taken off the front page by the reader, no vote
-  is_shown: boolean; // was on screen; moves down on the next front page
+  is_shown: boolean; // seen: was on screen; leaves the next front page
   /** Today only: a loosely related story (score band 0.4-0.6) */
   widens_view?: boolean;
   /** The section of such a story, if it has one */

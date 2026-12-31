@@ -252,20 +252,21 @@ def get_unread_counts(
 
     result: dict[str, int] = {}
 
-    # Count unread in Today section
+    # Count articles not yet seen in Today section
+    not_seen = _state_condition("not_seen", current_user.id)
     if today_article_ids:
         today_unread = (
             db.query(Article)
             .filter(Article.id.in_(today_article_ids))
             .filter(Article.user_id == current_user.id)
-            .filter(Article.is_read.is_(False))
+            .filter(not_seen)
             .count()
         )
         result["today"] = today_unread
     else:
         result["today"] = 0
 
-    # Count unread per category section
+    # Count articles not yet seen per category section
     categories = db.query(Category).filter(Category.user_id == current_user.id).all()
     slug_to_category = {cat.slug: cat for cat in categories}
 
@@ -275,7 +276,7 @@ def get_unread_counts(
                 db.query(Article)
                 .filter(Article.id.in_(article_ids))
                 .filter(Article.user_id == current_user.id)
-                .filter(Article.is_read.is_(False))
+                .filter(not_seen)
                 .count()
             )
             result[category_slug] = count
@@ -406,6 +407,8 @@ def update_article(
             # Dismissing (or bringing back) counts for the whole story
             set_story_dismissed(db, article, value)
         setattr(article, key, value)
+        if key == "is_read" and value:
+            article.is_shown = True  # read implies seen
 
     db.commit()
     db.refresh(article)
@@ -491,6 +494,7 @@ def open_article(
         raise HTTPException(status_code=404, detail="Article not found")
 
     article.is_read = True
+    article.is_shown = True
     if article.opened_at is None:
         article.opened_at = utcnow()
     record_open(db, article)
@@ -512,7 +516,7 @@ def mark_all_read(
     if category_id:
         query = query.filter(Article.category_id == category_id)
 
-    count = query.update({"is_read": True})
+    count = query.update({"is_read": True, "is_shown": True})
     db.commit()
     return {"message": f"Marked {count} articles as read"}
 
@@ -523,8 +527,9 @@ def mark_shown(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Record that articles were on screen. They stay unread, but move down
-    the next time the front page is put together."""
+    """Record that articles were seen (on screen for a moment). They stay
+    unread; the next time the front page is put together they leave it and
+    sit at the bottom of their section."""
     if not shown.article_ids:
         return {"updated": 0}
     count = (

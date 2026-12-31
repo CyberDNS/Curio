@@ -8,7 +8,7 @@ interface ArticleMetaConfig {
   author?: boolean;
   date?: boolean;
   category?: boolean;
-  unreadBadge?: boolean;
+  newBadge?: boolean;
   recommendedBadge?: boolean;
 }
 
@@ -31,7 +31,7 @@ export default function ArticleMeta({
     author: true,
     date: true,
     category: false,
-    unreadBadge: true,
+    newBadge: true,
     recommendedBadge: true,
   },
   categoryName,
@@ -71,10 +71,11 @@ export default function ArticleMeta({
         </span>
       )}
 
-      {/* Unread Badge */}
-      {config.unreadBadge && !article.is_read && (
-        <span className="bg-blue-500 text-white px-2 py-0.5 rounded-sm text-xs">
-          UNREAD
+      {/* Not yet seen when the page was loaded; seeing it changes nothing
+          until the next visit, opening it takes the badge away */}
+      {config.newBadge && !article.is_shown && !article.is_read && (
+        <span className="bg-blue-500 text-white px-2 py-0.5 rounded-sm text-xs uppercase">
+          New
         </span>
       )}
 
