@@ -208,6 +208,50 @@ class TestApi:
         response = c.put(f"/api/feeds/{feed_id}", json={"is_subscribed": False})
         assert response.status_code == 400
 
+    def test_site_feed_stays_subscribed_with_the_personal_address(
+        self, db_session, alice
+    ):
+        c = client_for(db_session, alice)
+        public = c.post("/api/feeds/", json={"url": PUBLIC_URL}).json()
+        feed_id = add_personal(c)["id"]
+        response = c.put(f"/api/feeds/{public['id']}", json={"is_subscribed": False})
+        assert response.status_code == 400
+        assert db_session.get(Feed, public["id"]).is_subscribed is True
+        c.delete(f"/api/feeds/{feed_id}")
+        response = c.put(f"/api/feeds/{public['id']}", json={"is_subscribed": False})
+        assert response.status_code == 200
+
+    def test_feed_subscribed_before_stays_after_removal(self, db_session, alice):
+        c = client_for(db_session, alice)
+        public = c.post("/api/feeds/", json={"url": PUBLIC_URL}).json()
+        c.put(f"/api/feeds/{public['id']}", json={"is_subscribed": True})
+        other = c.post("/api/feeds/", json={"url": "https://www.paper.example/y"})
+        other_id = other.json()["id"]
+        feed_id = add_personal(c)["id"]
+        assert c.delete(f"/api/feeds/{feed_id}").status_code == 200
+        db_session.expire_all()
+        assert db_session.get(Feed, public["id"]).is_subscribed is True
+        assert db_session.get(Feed, other_id).is_subscribed is False
+
+    def test_second_personal_address_keeps_the_site_covered(self, db_session, alice):
+        c = client_for(db_session, alice)
+        public = c.post("/api/feeds/", json={"url": PUBLIC_URL}).json()
+        first = add_personal(c)["id"]
+        second = c.post(
+            "/api/feeds/",
+            json={
+                "url": "https://paper.example/f/other-token.xml",
+                "is_personal": True,
+            },
+        )
+        assert second.status_code == 200
+        c.delete(f"/api/feeds/{first}")
+        db_session.expire_all()
+        assert db_session.get(Feed, public["id"]).is_subscribed is True
+        c.delete(f"/api/feeds/{second.json()['id']}")
+        db_session.expire_all()
+        assert db_session.get(Feed, public["id"]).is_subscribed is False
+
     def test_never_searched_for_a_replacement(self, db_session, alice):
         c = client_for(db_session, alice)
         feed_id = add_personal(c)["id"]

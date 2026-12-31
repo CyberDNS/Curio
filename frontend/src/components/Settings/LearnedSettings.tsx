@@ -237,6 +237,15 @@ function PersonalAddressForm({
 const actionButton =
   "shrink-0 px-3 py-1.5 text-sm border border-newspaper-900 font-semibold hover:bg-newspaper-900 hover:text-white transition-colors disabled:opacity-50";
 
+/** A feed address's host, as the server writes it for a personal address */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 function Row({
   label,
   children,
@@ -380,6 +389,9 @@ export default function LearnedSettings() {
     removePersonal.isPending;
 
   const subscribed = feeds.filter((f) => f.is_subscribed);
+  const coveredHosts = new Set(
+    feeds.filter((f) => f.is_personal).map((f) => f.url.split(" · ")[0])
+  );
   const available = feeds.filter((f) => !f.is_subscribed);
   const hintArticles =
     hint &&
@@ -587,6 +599,17 @@ export default function LearnedSettings() {
                       }
                       onRemove={() => removePersonal.mutate(feed.id)}
                     />
+                  ) : coveredHosts.has(hostOf(feed.url)) ? (
+                    <li
+                      key={feed.id}
+                      aria-label={feedName(feed)}
+                      className="py-3 border-b border-newspaper-200 last:border-b-0"
+                    >
+                      <p className="font-semibold break-words">{feedName(feed)}</p>
+                      <p className="text-sm text-newspaper-600">
+                        {`Follows your personal address for ${hostOf(feed.url)}`}
+                      </p>
+                    </li>
                   ) : (
                   <Row
                     key={feed.id}
