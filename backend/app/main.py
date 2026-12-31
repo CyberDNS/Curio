@@ -28,6 +28,7 @@ from app.api.endpoints import (
     tags,
 )
 from app.api.endpoints import settings as settings_endpoints
+from app.core import auth_mode
 from app.core.config import settings
 from app.core.logging_config import (
     CorrelationIdMiddleware,
@@ -35,6 +36,7 @@ from app.core.logging_config import (
     setup_security_logging,
 )
 from app.core.media import MediaFiles
+from app.core.site_guard import SiteGuardMiddleware
 from app.core.version import get_version
 from app.services.scheduler import scheduler
 
@@ -116,32 +118,16 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting Curio application...")
 
-    # Security check: Ensure authentication is properly configured
-    from app.api.endpoints.auth import (
-        DEV_MODE_ENABLED,
-        OAUTH_CONFIGURED,
-        preload_provider_metadata,
-    )
+    # How readers sign in: a provider, single-user mode, or no start
+    from app.api.endpoints.auth import OAUTH_CONFIGURED, preload_provider_metadata
+    from app.core.database import SessionLocal
+    from app.services.single_user import prepare_sign_in
 
-    if not OAUTH_CONFIGURED and not DEV_MODE_ENABLED:
-        logger.critical(
-            "❌ SECURITY ERROR: Application cannot start without authentication!\n"
-            "   Option 1 (Production): Configure OAuth in .env file\n"
-            "   Option 2 (Development): Set DEV_MODE=true in .env file\n\n"
-            "   WARNING: DEV_MODE bypasses authentication and is INSECURE!"
-        )
-        raise RuntimeError(
-            "Authentication not configured. Set up OAuth or enable DEV_MODE for development."
-        )
-
-    if DEV_MODE_ENABLED:
-        logger.warning(
-            "\n" + "=" * 80 + "\n"
-            "⚠️  SECURITY WARNING: DEV_MODE IS ENABLED\n"
-            "   Authentication is bypassed - any user can access the application\n"
-            "   This mode should NEVER be used in production!\n"
-            "=" * 80 + "\n"
-        )
+    db = SessionLocal()
+    try:
+        prepare_sign_in(auth_mode.current, db)
+    finally:
+        db.close()
 
     # The tables come from the migrations (app.core.migrate runs before the app)
 
@@ -186,6 +172,9 @@ app.add_middleware(SecurityHeadersMiddleware)
 # Add session middleware for OAuth
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY)
 
+# Without sign-in (single-user mode), other websites must not reach the API
+app.add_middleware(SiteGuardMiddleware)
+
 # Log application startup as security event
 log_security_event(
     event_type="app.startup",
@@ -194,6 +183,7 @@ log_security_event(
     production=settings.is_production,
     debug=settings.DEBUG,
     dev_mode=settings.DEV_MODE,
+    auth_mode=auth_mode.current.mode,
 )
 
 # Configure CORS

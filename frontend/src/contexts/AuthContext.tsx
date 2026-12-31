@@ -16,6 +16,8 @@ interface User {
   preferred_username: string;
   /** Manages the instance; sees problems only the deployment can fix */
   is_admin?: boolean;
+  /** Single-user mode: one reader without sign-in, so no sign-out */
+  single_user?: boolean;
 }
 
 interface AuthContextType {

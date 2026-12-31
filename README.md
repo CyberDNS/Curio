@@ -79,9 +79,10 @@ Curio is a self-hosted news aggregator that brings back the joy of reading a mor
 You need:
 
 - **Docker** (with Docker Compose), or Unraid
-- **An OpenID Connect login provider** (see [Sign-in provider](#-sign-in-provider)); Curio has no accounts of its own
 - **An API key of an AI provider** - OpenAI by default ([get one here](https://platform.openai.com/api-keys))
-- **A host name with HTTPS**, normally a reverse proxy in front of port 8080 (see [Sign-in provider](#-sign-in-provider))
+- **One of two ways in:**
+  - **For several readers:** an OpenID Connect login provider and a host name with HTTPS, normally a reverse proxy in front of port 8080 (see [Sign-in provider](#-sign-in-provider)). Curio has no accounts of its own.
+  - **For yourself alone, at home:** [single-user mode](#single-user-mode), without a login provider and without HTTPS. Read what it means before you choose it.
 
 Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one container). It needs a PostgreSQL database with the pgvector extension; the compose file below starts one for you.
 
@@ -166,6 +167,12 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
 
    Generate the key with `openssl rand -hex 32`. Keep `.env` private; it holds your secrets.
 
+   **Only for yourself, in your home network?** Then leave out the login provider lines, `CORS_ORIGINS` and `OPERATOR_EMAILS`, and add this line instead. First read [Single-user mode](#single-user-mode): without sign-in, everybody who can reach Curio can read and change everything.
+
+   ```bash
+   SINGLE_USER_MODE=true
+   ```
+
    `OPERATOR_EMAILS` is a comma-separated list of the email addresses of the administrators. While it is empty, the oldest active user is the administrator. Whether new users may sign up freely or need approval is set in **Settings → Users**.
 
 3. **Start Curio:**
@@ -176,7 +183,7 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
 
    The database migrations run by themselves when the container starts. Follow them with `docker compose logs -f curio`.
 
-4. **Open Curio** at your host name. You should see the sign-in page.
+4. **Open Curio** at your host name. You should see the sign-in page. In single-user mode open it at the address of the machine, e.g. `http://192.168.1.10:8080`, and you see your newspaper right away.
 
    **Only trying it on this computer, without HTTPS?** Then open Curio at `http://localhost:8080`. Change these three lines in `.env`, register the same redirect URI with your login provider, and run `docker compose up -d` again:
 
@@ -222,13 +229,17 @@ Unraid has no compose file for this, so run two containers: a pgvector database 
    | `CORS_ORIGINS` | `https://<your-host>`, the address you open Curio at, no trailing slash |
    | `OPERATOR_EMAILS` | Email addresses of the administrators (empty: the oldest active user is the administrator) |
 
-4. **Apply**, then open Curio at your host name. See [Sign-in provider](#-sign-in-provider) for HTTPS.
+   For yourself alone, in your home network, leave out the `OAUTH_*`, `CORS_ORIGINS` and `OPERATOR_EMAILS` variables and set `SINGLE_USER_MODE` = `true` instead, after reading [Single-user mode](#single-user-mode).
+
+4. **Apply**, then open Curio at your host name. See [Sign-in provider](#-sign-in-provider) for HTTPS. In single-user mode open the WebUI, e.g. `http://192.168.1.10:8080`.
 
 ### Option 3: Separate Containers (Advanced)
 
 For more control, you can run backend and frontend separately. See [DOCKER.md](DOCKER.md) for instructions.
 
 ## 🔐 Sign-in provider
+
+Curio lets readers in one of two ways: through a login provider (below), or, for one reader at home, in [single-user mode](#single-user-mode). Without either, Curio does not start and its log names both choices.
 
 Curio signs users in through an OpenID Connect provider that you run or use: Pocket ID, Authentik, Authelia, Keycloak and Google all work. The steps are the same everywhere:
 
@@ -245,6 +256,19 @@ Curio's sign-in cookies are only sent over HTTPS, so put a reverse proxy with a 
 
 `COOKIE_SECURE=false` lets you sign in over plain HTTP. Use it only to try Curio on your own network, never on the internet. For such a trial also set `CORS_ORIGINS=http://localhost:8080` (or the matching LAN address, e.g. `http://192.168.1.10:8080`).
 
+### Single-user mode
+
+`SINGLE_USER_MODE=true` runs Curio for one reader without a login provider. Opening Curio shows the newspaper right away; there is no sign-in and no sign-out. You are the administrator, and **Settings → Users** shows only the daily AI limit and the actions for the whole instance. It works over plain HTTP at the address of your machine, e.g. `http://192.168.1.10:8080`, without `COOKIE_SECURE`, `CORS_ORIGINS` or HTTPS.
+
+**What it means:** everybody who can reach this address can read and change everything in Curio, including your personal feed and newsletter addresses and your settings, and can cause AI costs on your key. Use it only in your home network, or behind a reverse proxy that does its own sign-in. Never make it reachable directly from the internet.
+
+- Other websites open in the same browser cannot change or read anything: Curio refuses requests that come from another site.
+- Behind a reverse proxy, open Curio at a host name and add that address to `CORS_ORIGINS` (e.g. `CORS_ORIGINS=https://news.example.org`). Curio refuses public host names it does not know, so that no website on the internet can point its own name at your network. Addresses like `192.168.1.10`, `nas` or `curio.local` need no setting.
+- When a login provider is configured as well, sign-in wins and the log says that single-user mode is ignored. If the provider settings are incomplete, Curio does not start.
+- Single-user mode refuses to start on an instance that already has several users, so that nobody reads somebody else's newspaper. Keep the login provider, or delete the other users in **Settings → Users** first. A single existing user becomes the one reader, with all their data.
+
+**Moving to a login provider later:** set `OPERATOR_EMAILS` to your email address, configure the provider as described above, remove `SINGLE_USER_MODE` and restart. The first administrator who signs in (someone in `OPERATOR_EMAILS`, or the first person to sign in when it is empty) takes over the newspaper with its feeds, interests, saved articles and everything Curio learned. Anybody else gets a new account of their own.
+
 ## 🤖 AI provider
 
 The compose file uses OpenAI: set `OPENAI_API_KEY` and you are done. The default model is `gpt-6-luna` (`LLM_MODEL` changes it) and embeddings use `text-embedding-3-small`.
@@ -253,7 +277,7 @@ To use another provider, or a separate one for embeddings, or none, see [Using A
 
 ## 📖 Getting Started
 
-Sign in, then set up your newspaper in **Settings** (the gear in the header):
+Sign in (in single-user mode just open Curio), then set up your newspaper in **Settings** (the gear in the header):
 
 ### 1. Configure Your Interests
 
@@ -304,10 +328,10 @@ The more you open and vote down, the better the front page fits you. **Settings 
 | `EMBEDDING_API_KEY`      | No       | `OPENAI_API_KEY`         | Separate API key for embeddings                                                  |
 | `SECRET_KEY`             | Yes      | -                        | Random string for JWT tokens (min 32 chars)                                      |
 | `POSTGRES_PASSWORD`      | Yes      | -                        | Database password                                                                |
-| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_SERVER_METADATA_URL`, `OAUTH_REDIRECT_URI` | Yes | - | Your OpenID login provider, see [Sign-in provider](#-sign-in-provider) |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_SERVER_METADATA_URL`, `OAUTH_REDIRECT_URI` | Yes, unless single-user mode | - | Your OpenID login provider, see [Sign-in provider](#-sign-in-provider) |
+| `SINGLE_USER_MODE`       | No       | `false`                  | `true`: one reader without sign-in; everybody who can reach Curio can read and change everything, see [Single-user mode](#single-user-mode) |
 | `CORS_ORIGINS`           | Yes, for sign-in | `http://localhost:3000` | The address you open Curio at, e.g. `https://curio.example.com`, no trailing slash; one URL or a comma-separated list (the first one is where sign-in sends you back) |
 | `COOKIE_SECURE`          | No       | `true`                   | `false` only to try Curio over plain HTTP on your own network                    |
-| `DEV_MODE`               | No       | `false`                  | Turns sign-in off; for development only, never on a shared or public instance    |
 | `OPERATOR_EMAILS`        | No       | -                        | Emails of the administrators; without it, the oldest active user                    |
 | `RSS_FETCH_INTERVAL`     | No       | `60`                     | Minutes between automatic feed updates                                           |
 | `FEED_FETCH_CONCURRENCY` | No       | `5`                      | Feeds fetched at the same time                                                   |
@@ -460,7 +484,7 @@ docker compose exec -T db pg_dump -U curio curio > curio-backup.sql
 
 ### Container won't start?
 
-1. Ensure all required environment variables are set: `POSTGRES_PASSWORD`, `SECRET_KEY`, `OPENAI_API_KEY` and the four `OAUTH_*` values
+1. Ensure all required environment variables are set: `POSTGRES_PASSWORD`, `SECRET_KEY`, `OPENAI_API_KEY`, and either the four `OAUTH_*` values or `SINGLE_USER_MODE=true`. The log says which one is missing
 2. Check `docker compose logs curio`; a failed migration is reported there
 3. Check that port 8080 isn't in use by another application
 4. The database must be a pgvector image (`pgvector/pgvector`)

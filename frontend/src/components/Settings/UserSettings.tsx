@@ -366,7 +366,37 @@ function confirmText(user: AdminUser, action: Action): string | null {
   return null;
 }
 
-export default function UserSettings() {
+interface UserSettingsProps {
+  /** One reader without sign-in: no user list, sign-up or per-user limits */
+  singleUser?: boolean;
+}
+
+function SingleUserNote() {
+  return (
+    <section
+      aria-label="Single-user mode"
+      className="border border-newspaper-300 p-4 sm:p-6 bg-newspaper-50"
+    >
+      <div className="flex items-center gap-2 mb-1">
+        <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+        <h3 className="font-semibold text-lg">Single-user mode</h3>
+      </div>
+      <p className="text-sm text-newspaper-700">
+        This Curio has one reader and no sign-in. Everybody who can reach its
+        address can read and change everything here, including your personal
+        feed addresses and settings, and can cause AI costs. That is fine in
+        your home network or behind a proxy with its own sign-in, not directly
+        on the internet.
+      </p>
+      <p className="text-sm text-newspaper-600 mt-2">
+        For several readers, configure a login provider; the first
+        administrator to sign in then keeps this newspaper.
+      </p>
+    </section>
+  );
+}
+
+export default function UserSettings({ singleUser = false }: UserSettingsProps) {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(
     null
@@ -383,10 +413,12 @@ export default function UserSettings() {
   const { data: users = [], isLoading } = useQuery({
     queryKey: ["admin", "users"],
     queryFn: getAdminUsers,
+    enabled: !singleUser,
   });
   const { data: signupMode } = useQuery({
     queryKey: ["admin", "signup"],
     queryFn: getSignupMode,
+    enabled: !singleUser,
   });
   const { data: defaultLimit } = useQuery({
     queryKey: ["admin", "ai-limit"],
@@ -474,36 +506,41 @@ export default function UserSettings() {
       <div>
         <h2 className="newspaper-heading text-2xl mb-2">Users</h2>
         <p className="text-sm text-newspaper-600">
-          Who uses this Curio, who may sign up, how much AI each user may use,
-          and actions for the whole instance
+          {singleUser
+            ? "How much AI this Curio may use, and actions for the whole instance"
+            : "Who uses this Curio, who may sign up, how much AI each user may use, and actions for the whole instance"}
         </p>
       </div>
 
-      <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
-        <div className="flex items-center gap-2 mb-3">
-          <UserPlus className="w-5 h-5" aria-hidden="true" />
-          <h3 className="font-semibold text-lg">Who may sign up</h3>
-        </div>
-        <fieldset className="space-y-3">
-          <legend className="sr-only">Who may sign up</legend>
-          {SIGNUP_OPTIONS.map((option) => (
-            <label key={option.mode} className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="radio"
-                name="signup-mode"
-                className="mt-1"
-                checked={signupMode === option.mode}
-                disabled={signupMode === undefined || signup.isPending}
-                onChange={() => signup.mutate(option.mode)}
-              />
-              <span>
-                <span className="block font-medium">{option.label}</span>
-                <span className="block text-sm text-newspaper-600">{option.hint}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      </section>
+      {singleUser && <SingleUserNote />}
+
+      {!singleUser && (
+        <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
+          <div className="flex items-center gap-2 mb-3">
+            <UserPlus className="w-5 h-5" aria-hidden="true" />
+            <h3 className="font-semibold text-lg">Who may sign up</h3>
+          </div>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Who may sign up</legend>
+            {SIGNUP_OPTIONS.map((option) => (
+              <label key={option.mode} className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="signup-mode"
+                  className="mt-1"
+                  checked={signupMode === option.mode}
+                  disabled={signupMode === undefined || signup.isPending}
+                  onChange={() => signup.mutate(option.mode)}
+                />
+                <span>
+                  <span className="block font-medium">{option.label}</span>
+                  <span className="block text-sm text-newspaper-600">{option.hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </section>
+      )}
 
       <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
         <div className="flex items-center gap-2 mb-1">
@@ -512,7 +549,8 @@ export default function UserSettings() {
         </div>
         <p className="text-sm text-newspaper-600 mb-3">
           How many articles the AI rates per user and day (UTC). Articles over
-          the limit wait for the next day. Below, a user can get an exception.
+          the limit wait for the next day.
+          {!singleUser && " Below, a user can get an exception."}
         </p>
         {defaultLimit !== undefined && (
           <DefaultLimitForm
@@ -539,53 +577,55 @@ export default function UserSettings() {
         )}
       </section>
 
-      <section>
-        <div className="flex items-center gap-2 mb-3">
-          <Users className="w-5 h-5" aria-hidden="true" />
-          <h3 className="font-semibold text-lg">
-            {users.length === 1 ? "1 user" : `${users.length} users`}
-            {waiting > 0 && (
-              <span className="ml-2 text-sm font-normal text-amber-800">
-                · {waiting} waiting for approval
-              </span>
-            )}
-          </h3>
-        </div>
-        {message && (
-          <p
-            role={message.error ? "alert" : "status"}
-            className={`mb-3 px-4 py-2 text-sm border ${
-              message.error
-                ? "border-red-300 bg-red-50 text-red-800"
-                : "border-newspaper-300 bg-newspaper-50 text-newspaper-800"
-            }`}
-          >
-            {message.text}
-          </p>
-        )}
-        {isLoading ? (
-          <p className="text-newspaper-600">Loading users…</p>
-        ) : (
-          <ul className="space-y-3">
-            {users.map((user) => (
-              <UserCard
-                key={user.id}
-                user={user}
-                busy={userAction.isPending}
-                onAction={handleAction}
-                savingLimit={userLimit.isPending}
-                onSaveLimit={(user, limit) => {
-                  setMessage(null);
-                  return userLimit.mutateAsync({ user, limit }).then(
-                    () => true,
-                    () => false
-                  );
-                }}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+      {!singleUser && (
+        <section>
+          <div className="flex items-center gap-2 mb-3">
+            <Users className="w-5 h-5" aria-hidden="true" />
+            <h3 className="font-semibold text-lg">
+              {users.length === 1 ? "1 user" : `${users.length} users`}
+              {waiting > 0 && (
+                <span className="ml-2 text-sm font-normal text-amber-800">
+                  · {waiting} waiting for approval
+                </span>
+              )}
+            </h3>
+          </div>
+          {message && (
+            <p
+              role={message.error ? "alert" : "status"}
+              className={`mb-3 px-4 py-2 text-sm border ${
+                message.error
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-newspaper-300 bg-newspaper-50 text-newspaper-800"
+              }`}
+            >
+              {message.text}
+            </p>
+          )}
+          {isLoading ? (
+            <p className="text-newspaper-600">Loading users…</p>
+          ) : (
+            <ul className="space-y-3">
+              {users.map((user) => (
+                <UserCard
+                  key={user.id}
+                  user={user}
+                  busy={userAction.isPending}
+                  onAction={handleAction}
+                  savingLimit={userLimit.isPending}
+                  onSaveLimit={(user, limit) => {
+                    setMessage(null);
+                    return userLimit.mutateAsync({ user, limit }).then(
+                      () => true,
+                      () => false
+                    );
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="border border-newspaper-300 p-4 sm:p-6 bg-white">
         <h3 className="font-semibold text-lg mb-1">Actions for the whole instance</h3>
