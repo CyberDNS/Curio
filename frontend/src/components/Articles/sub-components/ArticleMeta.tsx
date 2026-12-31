@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { BookmarkCheck } from "lucide-react";
 import type { Article } from "../../../types";
 import PaywallMark from "./PaywallMark";
@@ -44,6 +45,11 @@ export default function ArticleMeta({
 
   const isRecommended = article.relevance_score >= 0.6;
 
+  const showsBadge = config.newBadge && !article.is_shown && !article.is_read;
+  // Once the badge was drawn, its space stays until the article is opened
+  const [badgeWasShown, setBadgeWasShown] = useState(false);
+  if (showsBadge && !badgeWasShown) setBadgeWasShown(true);
+
   return (
     <div className={`flex items-center gap-2 text-newspaper-600 flex-wrap ${className}`}>
       {/* Source */}
@@ -71,10 +77,14 @@ export default function ArticleMeta({
         </span>
       )}
 
-      {/* Not yet seen when the page was loaded; seeing it changes nothing
-          until the next visit, opening it takes the badge away */}
-      {config.newBadge && !article.is_shown && !article.is_read && (
-        <span className="bg-blue-500 text-white px-2 py-0.5 rounded-sm text-xs uppercase">
+      {/* Not yet seen. Once seen it fades out but keeps its space, so nothing
+          next to it moves; opening the article takes it away at once */}
+      {config.newBadge && !article.is_read && badgeWasShown && (
+        <span
+          aria-hidden={!showsBadge}
+          style={{ opacity: showsBadge ? 1 : 0 }}
+          className="bg-blue-500 text-white px-2 py-0.5 rounded-sm text-xs uppercase transition-opacity duration-500 motion-reduce:transition-none"
+        >
           New
         </span>
       )}

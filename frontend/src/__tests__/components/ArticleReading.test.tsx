@@ -152,8 +152,8 @@ describe("Scrolling past", () => {
       expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
       expect(api.updateArticle).not.toHaveBeenCalled();
       expect(api.openArticle).not.toHaveBeenCalled();
-      // Seeing changes nothing on the page: the badge stays, nothing reloads
-      expect(articleWith("Unread story").getByText("New")).toBeInTheDocument();
+      // Once sent, the badge goes in place; nothing moves or reloads
+      expect(articleWith("Unread story").getByText("New")).not.toBeVisible();
       expect(titles()).toEqual(["Unread story", "Story already read"]);
       expect(api.getNewspaperArticles).toHaveBeenCalledTimes(1);
       expect(
@@ -196,6 +196,28 @@ describe("Scrolling past", () => {
 
     expect(api.markArticlesShown).not.toHaveBeenCalled();
     expect(api.updateArticle).not.toHaveBeenCalled();
+  });
+
+  it("keeps the badge of a card scrolled past quickly", async () => {
+    await renderFrontPage("grid");
+    const card = articleElement("Unread story");
+
+    showElement(card);
+    showElement(card, false);
+    await afterShownDelays();
+
+    expect(articleWith("Unread story").getByText("New")).toBeVisible();
+  });
+
+  it("keeps the badge when sending the seen mark fails", async () => {
+    vi.mocked(api.markArticlesShown).mockRejectedValue(new Error("offline"));
+    await renderFrontPage("list");
+
+    showElement(articleElement("Unread story"));
+    await afterShownDelays();
+
+    expect(api.markArticlesShown).toHaveBeenCalledWith([1]);
+    expect(articleWith("Unread story").getByText("New")).toBeVisible();
   });
 
   it("records a card taller than the screen once it fills half the screen", async () => {

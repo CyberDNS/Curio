@@ -1,5 +1,7 @@
 import { useEffect, type RefObject } from "react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { markArticlesShown, markArticlesShownOnLeave } from "../services/api";
+import { patchArticleInCaches } from "./articleCache";
 
 /** How long an article must be on screen before it counts as shown */
 export const SHOWN_AFTER_MS = 1000;
@@ -9,6 +11,8 @@ export const SHOWN_BATCH_MS = 2000;
 const queued = new Set<number>();
 const recorded = new Set<number>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+/** The cache of the page that is recording; batches go out without a component */
+let client: QueryClient | null = null;
 
 function flush(leaving = false) {
   if (flushTimer) {
@@ -19,10 +23,20 @@ function flush(leaving = false) {
   const ids = [...queued];
   queued.clear();
   const send = leaving ? markArticlesShownOnLeave : markArticlesShown;
-  send(ids).catch(() => {
-    // Not worth bothering the reader: they stay unshown and are sent again
-    ids.forEach((id) => recorded.delete(id));
-  });
+  send(ids).then(
+    () => {
+      // The server holds them as seen: only now the open page drops "New",
+      // in place
+      const queryClient = client;
+      if (queryClient) {
+        ids.forEach((id) => patchArticleInCaches(queryClient, id, { is_shown: true }));
+      }
+    },
+    () => {
+      // Not worth bothering the reader: they stay unshown and are sent again
+      ids.forEach((id) => recorded.delete(id));
+    }
+  );
 }
 
 function queueShown(id: number) {
@@ -47,6 +61,7 @@ export function resetShownRecorder() {
   flushTimer = null;
   queued.clear();
   recorded.clear();
+  client = null;
 }
 
 /** Whether enough of an article is on screen to be noticed: half of it, or
@@ -62,20 +77,23 @@ const THRESHOLDS = [0, 0.1, 0.2, 0.3, 0.4, 0.5];
 
 /**
  * Records that an article was seen (noticed on screen for a second). It
- * stays unread and keeps its "New" badge, and nothing on the page changes;
- * the next time the front page is put together it leaves it for its section.
+ * stays unread. Once the server has it, the cached article turns seen, so its
+ * "New" badge fades out in place and nothing else on the page changes; the
+ * next time the front page is put together it leaves it for its section.
  */
 export function useRecordShown(
   ref: RefObject<HTMLElement | null>,
   article: { id: number; is_read: boolean; is_shown?: boolean },
   enabled = true
 ) {
+  const queryClient = useQueryClient();
   const skip = !enabled || article.is_read || !!article.is_shown;
 
   useEffect(() => {
     const element = ref.current;
     if (skip || !element || typeof IntersectionObserver === "undefined") return;
 
+    client = queryClient;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const stop = () => {
       if (timer) clearTimeout(timer);
@@ -100,5 +118,5 @@ export function useRecordShown(
       observer.disconnect();
       stop();
     };
-  }, [ref, article.id, skip]);
+  }, [ref, article.id, skip, queryClient]);
 }
