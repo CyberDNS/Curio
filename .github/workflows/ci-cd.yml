@@ -1,10 +1,11 @@
 # Tests, images and release drafts (see RELEASE.md).
 #
 #   pull request   → version check, tests, the three images built without pushing,
-#                    then the compose install updated from :1 to this change's image
+#                    then the compose install of the last 1.x release moved to this
+#                    change's image, and a new install of it without a database
 #   push to main   → version check, tests, then :dev and :<dev version> of all three
 #                    images (e.g. 1.10.1-dev.20261226153012, scripts/release.py), then
-#                    the compose install updated from :1 to that dev image
+#                    the same compose installs with that dev image
 #   tag vX.Y.Z     → the tag must equal VERSION and frontend/package.json, else the
 #                    run stops before tests and builds; then tests, :edge and :X.Y.Z
 #                    of all three images, and only then a draft GitHub release
@@ -59,8 +60,8 @@ jobs:
       run:
         working-directory: backend
 
-    # The tests use SQLite; PostgreSQL is there to check the migrations, with pgvector
-    # like real installs and plain, where the embedding column stays TEXT
+    # Curio uses SQLite. PostgreSQL is there for the copy of a 1.x database, with
+    # pgvector like most 1.x installs and plain, where the embeddings are TEXT
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -109,33 +110,16 @@ jobs:
       - name: Run tests
         run: uv run pytest --cov=app --cov-report=term-missing
 
-      # Migrate the way the images do, check that the models match, and check that
-      # the newest migrations can be undone (back to the 1.9 revision) and redone
-      - name: Check migrations on PostgreSQL with pgvector
-        env:
-          POSTGRES_PORT: "5432"
-        run: |
-          uv run --env-file .env.test python -m app.core.migrate
-          uv run --env-file .env.test alembic check
-          uv run --env-file .env.test alembic downgrade f6744f212bbe
-          uv run --env-file .env.test alembic upgrade head
-          uv run --env-file .env.test alembic check
-
-      # Publication times on a database in Europe/Berlin; the tests create their own databases
-      - name: Test times on PostgreSQL in another timezone
+      # Copying a 1.x database into the database file; the tests create their own databases
+      - name: Copy from PostgreSQL with pgvector
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://curio:test_password@localhost:5432/curio
-        run: uv run pytest tests/test_postgres_timezone.py -v
+        run: uv run pytest tests/test_postgres_copy.py -v -rs
 
-      - name: Check migrations on PostgreSQL without pgvector
+      - name: Copy from PostgreSQL without pgvector
         env:
-          POSTGRES_PORT: "5433"
-        run: |
-          uv run --env-file .env.test python -m app.core.migrate
-          uv run --env-file .env.test alembic check
-          uv run --env-file .env.test alembic downgrade f6744f212bbe
-          uv run --env-file .env.test alembic upgrade head
-          uv run --env-file .env.test alembic check
+          TEST_POSTGRES_URL: postgresql+psycopg://curio:test_password@localhost:5433/curio
+        run: uv run pytest tests/test_postgres_copy.py -v -rs
 
   frontend-tests:
     name: Frontend Tests
@@ -262,11 +246,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The README's Docker Compose install on a clean runner: start the stable image,
-  # update to this run's image as the README says, and fail without the database.
-  # The .env is the README's, with a generated SECRET_KEY and the README's lines for
-  # a trial over plain HTTP; no real AI or login provider is called (the provider is
-  # only asked at a sign-in). Steps that use a README block read it from README.md
+  # The README's Docker Compose install, as a user follows it: the install of the
+  # last 1.x release (its compose.yaml and README) moved to this run's image as
+  # "Moving from Curio 1.x" says, then a new install without a database service,
+  # updated as the README says, and single-user mode. The .env is the README's,
+  # with a generated SECRET_KEY and the README's lines for a trial over plain
+  # HTTP; no real AI or login provider is called (the provider is only asked at a
+  # sign-in). Steps that use a README block read it from README.md
   # (scripts/compose_install.py), so the job follows what the README says.
   compose:
     name: Compose install
@@ -287,48 +273,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the tags, for the dev version
+          fetch-depth: 0 # the tags, for the dev version and the last 1.x release
 
       - name: The README shows compose.yaml unchanged
         run: python3 "$README_TOOL" check-readme
 
-      # Run as written. The stack then uses the repository's compose.yaml, which a
-      # pull request may change; main's download should be the same file.
-      - name: "README step 1: download the compose file"
+      # The compose.yaml and the README of the last 1.x release, with its stable image
+      - name: "1.x: install the last 1.x release as its README says"
+        working-directory: ${{ runner.temp }}
         run: |
-          mkdir -p "$RUNNER_TEMP/download" && cd "$RUNNER_TEMP/download"
-          python3 "$README_TOOL" block --section "Option 1" --contains "curl " | tee step1.sh
-          bash -eux step1.sh
-          grep -q '^services:' curio/compose.yaml
-          diff -u curio/compose.yaml "$GITHUB_WORKSPACE/compose.yaml" \
-            || echo "::notice::compose.yaml of this change differs from the one on main"
-          mkdir -p "$RUNNER_TEMP/curio"
-          cp "$GITHUB_WORKSPACE/compose.yaml" "$RUNNER_TEMP/curio/"
-
-      - name: "README step 2: .env from the README, set up for a trial over plain HTTP"
-        working-directory: ${{ runner.temp }}/curio
-        run: |
-          trial=$(python3 "$README_TOOL" block --section "Option 1" --contains "COOKIE_SECURE=" | grep '=')
+          last=$(git -C "$GITHUB_WORKSPACE" tag --list 'v1.*' --sort=-v:refname | head -n 1)
+          echo "last 1.x release: $last"
+          mkdir -p curio
+          git -C "$GITHUB_WORKSPACE" show "$last:compose.yaml" > curio/compose.yaml
+          git -C "$GITHUB_WORKSPACE" show "$last:README.md" > readme-1x.md
+          cd curio
+          trial=$(python3 "$README_TOOL" --readme ../readme-1x.md block --section "Option 1" --contains "COOKIE_SECURE=" | grep '=')
           # shellcheck disable=SC2086 # one KEY=VALUE per word
-          python3 "$README_TOOL" env SECRET_KEY="$(openssl rand -hex 32)" $trial > .env
+          python3 "$README_TOOL" --readme ../readme-1x.md env SECRET_KEY="$(openssl rand -hex 32)" $trial > .env
           sed 's/^SECRET_KEY=.*/SECRET_KEY=(generated)/' .env
-
-      - name: "README step 3: start Curio with the stable image"
-        working-directory: ${{ runner.temp }}/curio
-        run: |
-          python3 "$README_TOOL" block --section "Option 1" --contains "up -d" | tee step3.sh
-          bash -eux step3.sh
+          docker compose up -d
           "$CI_CHECKS" wait
-
-      - name: "README step 4: Curio answers on port 8080 (stable image)"
-        working-directory: ${{ runner.temp }}/curio
-        run: |
           docker compose images curio
-          "$CI_CHECKS" check
+          "$CI_CHECKS" check-1x
 
-      - name: Write data before the update
+      - name: "1.x: write data before the move"
         working-directory: ${{ runner.temp }}/curio
-        run: '"$CI_CHECKS" write-data'
+        run: '"$CI_CHECKS" write-data-1x'
 
       - name: Version of this run's image
         id: version
@@ -370,24 +341,108 @@ jobs:
           fi
           echo "image=$image" | tee -a "$GITHUB_OUTPUT"
 
-      # The README's update pulls the tag compose.yaml names; here that tag is
-      # pointed at the newer image first (CURIO_IMAGE in .env)
-      - name: "README update: pull the newer image and start again"
+      # The README's compose.yaml for the move, with its tag pointed at the newer
+      # image (CURIO_IMAGE in .env); the .env of 1.x stays as it is
+      - name: "Moving from 1.x: data folder, newer image, start as the README says"
         working-directory: ${{ runner.temp }}/curio
         env:
           NEWER_IMAGE: ${{ steps.newer.outputs.image }}
         run: |
+          python3 "$README_TOOL" block --section "Moving from Curio 1.x" --contains "services:" > compose.yaml
           echo "CURIO_IMAGE=$NEWER_IMAGE" >> .env
-          python3 "$README_TOOL" block --section "Updating" --contains "pull" | tee update.sh
-          bash -eux update.sh
+          # Without following the log, which would not end
+          python3 "$README_TOOL" block --section "Moving from Curio 1.x" --contains "pull" \
+            | grep -v 'logs -f' | tee move.sh
+          bash -eux move.sh
           "$CI_CHECKS" wait
           docker compose images curio
 
-      - name: After the update, Curio answers, is the newer version and kept the data
+      - name: "Moving from 1.x: copied, the newer version, and the data kept"
         working-directory: ${{ runner.temp }}/curio
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          "$CI_CHECKS" check
+          "$CI_CHECKS" check-copy
+          reported=$("$CI_CHECKS" version)
+          [ "$reported" = "$VERSION" ] || {
+            echo "::error::Curio reports $reported after the move, expected $VERSION"
+            exit 1
+          }
+          "$CI_CHECKS" check-data
+
+      - name: "Moving from 1.x: without PostgreSQL afterwards, as the README says"
+        working-directory: ${{ runner.temp }}/curio
+        run: |
+          cp "$GITHUB_WORKSPACE/compose.yaml" compose.yaml
+          sed -i '/^POSTGRES_/d' .env
+          python3 "$README_TOOL" block --section "Moving from Curio 1.x" --contains "remove-orphans" | tee after.sh
+          bash -eux after.sh
+          "$CI_CHECKS" wait
+          if docker compose ps -a --services | grep -qx db; then
+            echo "::error::The database service still runs"
+            exit 1
+          fi
+          "$CI_CHECKS" check
+          "$CI_CHECKS" check-data
+          docker compose down
+
+      # Run as written. The stack then uses the repository's compose.yaml, which a
+      # pull request may change; main's download should be the same file.
+      - name: "README step 1: download the compose file"
+        run: |
+          mkdir -p "$RUNNER_TEMP/download" && cd "$RUNNER_TEMP/download"
+          python3 "$README_TOOL" block --section "Option 1" --contains "curl " | tee step1.sh
+          bash -eux step1.sh
+          grep -q '^services:' curio/compose.yaml
+          diff -u curio/compose.yaml "$GITHUB_WORKSPACE/compose.yaml" \
+            || echo "::notice::compose.yaml of this change differs from the one on main"
+          mkdir -p "$RUNNER_TEMP/curio-new"
+          cp "$GITHUB_WORKSPACE/compose.yaml" "$RUNNER_TEMP/curio-new/"
+
+      # The newer image stands in for the tag compose.yaml names (CURIO_IMAGE)
+      - name: "README step 2: .env from the README, set up for a trial over plain HTTP"
+        working-directory: ${{ runner.temp }}/curio-new
+        env:
+          NEWER_IMAGE: ${{ steps.newer.outputs.image }}
+        run: |
+          trial=$(python3 "$README_TOOL" block --section "Option 1" --contains "COOKIE_SECURE=" | grep '=')
+          # shellcheck disable=SC2086 # one KEY=VALUE per word
+          python3 "$README_TOOL" env SECRET_KEY="$(openssl rand -hex 32)" $trial > .env
+          echo "CURIO_IMAGE=$NEWER_IMAGE" >> .env
+          sed 's/^SECRET_KEY=.*/SECRET_KEY=(generated)/' .env
+
+      - name: "README step 3: start Curio, without a database container"
+        working-directory: ${{ runner.temp }}/curio-new
+        run: |
+          python3 "$README_TOOL" block --section "Option 1" --contains "up -d" | tee step3.sh
+          bash -eux step3.sh
+          "$CI_CHECKS" wait
+          [ "$(docker compose ps -a --services)" = curio ] || {
+            echo "::error::The install runs more than the Curio container"
+            exit 1
+          }
+
+      - name: "README step 4: Curio answers on port 8080"
+        working-directory: ${{ runner.temp }}/curio-new
+        run: |
+          docker compose images curio
+          "$CI_CHECKS" check
+
+      - name: Write data before an update
+        working-directory: ${{ runner.temp }}/curio-new
+        run: '"$CI_CHECKS" write-data'
+
+      # A new container from the image, as an update makes one
+      - name: "README update: remove the container, pull and start again"
+        working-directory: ${{ runner.temp }}/curio-new
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker compose down
+          python3 "$README_TOOL" block --section "Updating" --contains "pull" | tee update.sh
+          bash -eux update.sh
+          "$CI_CHECKS" wait
           "$CI_CHECKS" check
           reported=$("$CI_CHECKS" version)
           [ "$reported" = "$VERSION" ] || {
@@ -396,10 +451,10 @@ jobs:
           }
           "$CI_CHECKS" check-data
 
-      # The README's single-user .env: only database, SECRET_KEY, AI key and the
-      # setting, on fresh volumes, opened over plain HTTP without sign-in
+      # The README's single-user .env: only SECRET_KEY, AI key and the setting,
+      # on fresh volumes, opened over plain HTTP without sign-in
       - name: "Single-user mode: the newspaper without a login provider"
-        working-directory: ${{ runner.temp }}/curio
+        working-directory: ${{ runner.temp }}/curio-new
         run: |
           docker compose stop
           mkdir -p ../curio-single
@@ -417,31 +472,10 @@ jobs:
           "$CI_CHECKS" check-single-user
           docker compose down
 
-      # The same install with the db service taken out must not come up
-      - name: Without the database service, the install fails
-        working-directory: ${{ runner.temp }}/curio
-        run: |
-          docker compose stop
-          mkdir -p ../curio-nodb
-          yq 'del(.services.db) | del(.services.curio.depends_on) | del(.volumes.db-data)' \
-            compose.yaml > ../curio-nodb/compose.yaml
-          cp .env ../curio-nodb/
-          cd ../curio-nodb
-          cat compose.yaml
-          if docker compose up -d && "$CI_CHECKS" wait; then started=yes; else started=no; fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/auth/me || true)
-          docker compose logs --no-color curio | tail -n 30
-          echo "healthy: $started, /api/auth/me: $code"
-          if [ "$started" = yes ] || [ "$code" = 401 ]; then
-            echo "::error::Curio came up without its database service"
-            exit 1
-          fi
-          echo "As expected, Curio does not start without the database service."
-
       - name: Show the state and logs on failure
         if: failure()
         run: |
-          for dir in "$RUNNER_TEMP/curio" "$RUNNER_TEMP/curio-single" "$RUNNER_TEMP/curio-nodb"; do
+          for dir in "$RUNNER_TEMP/curio" "$RUNNER_TEMP/curio-new" "$RUNNER_TEMP/curio-single"; do
             [ -f "$dir/compose.yaml" ] || continue
             echo "::group::$dir"
             (cd "$dir" && "$CI_CHECKS" logs)

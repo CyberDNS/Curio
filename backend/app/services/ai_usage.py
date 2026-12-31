@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
@@ -119,16 +120,7 @@ def daily_limit(db: Session, user_id: int) -> int | None:
 # Counting
 
 
-def _insert(bind: Bind):
-    if bind.dialect.name == "postgresql":
-        from sqlalchemy.dialects.postgresql import insert
-    else:
-        from sqlalchemy.dialects.sqlite import insert
-    return insert
-
-
 def _ensure_row(session: Session, user_id: int, day: date) -> None:
-    insert = _insert(session.get_bind())
     session.execute(
         insert(AIUsage)
         .values(user_id=user_id, day=day, articles=0, tokens=0)

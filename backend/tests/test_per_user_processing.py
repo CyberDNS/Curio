@@ -76,7 +76,6 @@ def add_articles(db_session):
         articles = [
             Article(
                 user_id=user.id,
-                feed_id=1,
                 title=f"{user.name} article {i}",
                 link=f"https://example.com/{user.name}/{age.days}/{i}",
                 description="Description",

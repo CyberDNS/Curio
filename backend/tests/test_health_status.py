@@ -411,3 +411,15 @@ class TestStatusEndpoint:
         assert body["ratings_delayed"] is False
         assert body["operator"]["ai"]["failing"] is False
         assert body["operator"]["storage"]["full"] is False
+        assert body["operator"]["storage"]["data_unmapped"] is False
+
+    def test_operator_hears_of_an_unmapped_data_folder(
+        self, authenticated_client, test_user, db_session, mocker
+    ):
+        from app.api.endpoints import status
+
+        mocker.patch.object(status, "data_dir_unmapped", return_value=True)
+        test_user.is_admin = True
+        db_session.commit()
+        body = authenticated_client.get("/api/status").json()
+        assert body["operator"]["storage"]["data_unmapped"] is True

@@ -22,7 +22,7 @@ ARG CURIO_VERSION=
 ENV CURIO_VERSION=${CURIO_VERSION}
 
 # Create non-root user
-RUN useradd -m -u 1000 curio && mkdir -p /app/media && chown curio:curio /app /app/media
+RUN useradd -m -u 1000 curio && mkdir -p /app/media /app/data && chown curio:curio /app /app/media /app/data
 USER curio
 
 EXPOSE 8000

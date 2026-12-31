@@ -191,7 +191,7 @@ The CI pipeline:
 2. Installs dependencies
 3. Runs the linters
 4. Runs the backend and frontend tests
-5. Runs the database migrations on PostgreSQL
+5. Runs the tests of the copy from PostgreSQL (Curio 1.x) against PostgreSQL, with and without pgvector
 6. Type-checks and builds the frontend
 7. Builds the Docker images: pull requests only build them, `main` publishes `dev`, a version tag publishes `edge` and drafts a GitHub release (see [RELEASE.md](RELEASE.md))
 
@@ -265,6 +265,12 @@ make clean-test
 ```bash
 # The tests use in-memory SQLite and need no PostgreSQL
 uv run pytest
+```
+
+The tests of the copy from PostgreSQL (`tests/test_postgres_copy.py`) need a PostgreSQL server in `TEST_POSTGRES_URL` and are skipped without it:
+
+```bash
+TEST_POSTGRES_URL=postgresql+psycopg://curio:password@localhost:5432/curio uv run pytest tests/test_postgres_copy.py
 ```
 
 **Import errors:**

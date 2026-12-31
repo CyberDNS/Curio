@@ -3,9 +3,12 @@
 # directory with compose.yaml and .env, as the README's install leaves it.
 #
 #   compose_install_ci.sh wait              until Curio's container is healthy
-#   compose_install_ci.sh check             migrated, sign-in page and backend on port 8080
+#   compose_install_ci.sh check             migrated database file, sign-in page and backend on port 8080
+#   compose_install_ci.sh check-1x          the same for a 1.x install, whose database is PostgreSQL
 #   compose_install_ci.sh version           the version Curio reports
 #   compose_install_ci.sh write-data        a user row and an image file, before an update
+#   compose_install_ci.sh write-data-1x     the same in the PostgreSQL database of a 1.x install
+#   compose_install_ci.sh check-copy        the 1.x data was copied from PostgreSQL, which is unchanged
 #   compose_install_ci.sh check-data        both still there, the user readable on port 8080
 #   compose_install_ci.sh check-single-user the newspaper without sign-in; other sites refused
 #   compose_install_ci.sh logs              state and logs of the stack
@@ -18,6 +21,17 @@ MARKER_TEXT=written-before-the-update
 
 psql_value() {
   docker compose exec -T db psql -v ON_ERROR_STOP=1 -U curio -d curio -tAc "$1"
+}
+
+# One SQL statement on Curio's database file, through the container's Python
+sqlite_value() {
+  docker compose exec -T curio python -c '
+import sqlite3, sys
+connection = sqlite3.connect("/app/data/curio.db", timeout=30)
+rows = connection.execute(sys.argv[1]).fetchall()
+connection.commit()
+print("\n".join("|".join(map(str, row)) for row in rows))
+' "$1"
 }
 
 curio_python() {
@@ -44,24 +58,47 @@ version() {
   curio_python 'import json, urllib.request; print(json.load(urllib.request.urlopen("http://127.0.0.1:8000/", timeout=5))["version"])'
 }
 
-check() {
-  if docker compose logs --no-color curio | grep -q "Database migration failed"; then
-    echo "::error::The database migration failed"
-    return 1
-  fi
-  if docker compose logs --no-color curio | grep -q "OAuth is not configured"; then
-    echo "::error::Curio takes the README's login provider settings as not configured"
-    return 1
-  fi
-  local revision head
-  revision=$(psql_value "select version_num from alembic_version")
+# The database's revision is the image's newest migration
+check_revision() {
+  local revision=$1 head
   head=$(docker compose exec -T curio alembic heads | awk '{print $1}')
   echo "database at revision '$revision', the image's newest migration is '$head'"
   [ -n "$revision" ] && [ "$revision" = "$head" ] || {
     echo "::error::The database is not at the image's newest migration"
     return 1
   }
+}
 
+check_logs() {
+  local log
+  log=$(docker compose logs --no-color curio)
+  if grep -q "Database migration failed\|Preparing the database failed" <<<"$log"; then
+    echo "::error::Preparing the database failed"
+    return 1
+  fi
+  if grep -q "OAuth is not configured" <<<"$log"; then
+    echo "::error::Curio takes the README's login provider settings as not configured"
+    return 1
+  fi
+}
+
+check() {
+  check_logs
+  if docker compose logs --no-color curio | grep -q "is not mapped"; then
+    echo "::error::Curio warns that its data folder is not mapped"
+    return 1
+  fi
+  check_revision "$(sqlite_value "select version_num from alembic_version")"
+  check_web
+}
+
+check_1x() {
+  check_logs
+  check_revision "$(psql_value "select version_num from alembic_version")"
+  check_web
+}
+
+check_web() {
   local body code
   body=$(curl -fsS "$URL/login")
   grep -q '<div id="root">' <<<"$body" || {
@@ -81,15 +118,48 @@ check() {
   echo "Curio reports version $(version)"
 }
 
-write_data() {
-  psql_value "insert into users (sub, email, name) values ('$MARKER_SUB', 'compose-ci@example.com', 'Compose CI') returning id"
+MARKER_USER="insert into users (sub, email, name) values ('$MARKER_SUB', 'compose-ci@example.com', 'Compose CI') returning id"
+
+write_marker_file() {
   docker compose exec -T curio sh -c "echo $MARKER_TEXT > /app/media/$MARKER_FILE"
   curl -fsS "$URL/media/$MARKER_FILE"
 }
 
+write_data() {
+  sqlite_value "$MARKER_USER"
+  write_marker_file
+}
+
+write_data_1x() {
+  psql_value "$MARKER_USER"
+  write_marker_file
+}
+
+check_copy() {
+  local log users_before users_after
+  log=$(docker compose logs --no-color curio)
+  grep -E "^curio.*(rows in PostgreSQL|Copied)" <<<"$log" || true
+  grep -q "every table has as many rows as in PostgreSQL" <<<"$log" || {
+    echo "::error::The log does not report a complete copy from PostgreSQL"
+    return 1
+  }
+  users_before=$(psql_value "select count(*) from users")
+  users_after=$(sqlite_value "select count(*) from users")
+  echo "users: $users_before in PostgreSQL, $users_after in the database file"
+  [ "$users_before" = "$users_after" ] || {
+    echo "::error::The database file has other users than PostgreSQL"
+    return 1
+  }
+  [ -n "$(psql_value "select id from users where sub = '$MARKER_SUB'")" ] || {
+    echo "::error::PostgreSQL lost the user written before the update"
+    return 1
+  }
+  echo "PostgreSQL still has the user written before the update"
+}
+
 check_data() {
   local id token body
-  id=$(psql_value "select id from users where sub = '$MARKER_SUB'")
+  id=$(sqlite_value "select id from users where sub = '$MARKER_SUB'")
   [ -n "$id" ] || {
     echo "::error::The user written before the update is gone"
     return 1
@@ -155,13 +225,16 @@ logs() {
 case ${1:-} in
   wait) wait_healthy ;;
   check) check ;;
+  check-1x) check_1x ;;
   version) version ;;
   write-data) write_data ;;
+  write-data-1x) write_data_1x ;;
+  check-copy) check_copy ;;
   check-data) check_data ;;
   check-single-user) check_single_user ;;
   logs) logs ;;
   *)
-    sed -n '2,11p' "$0"
+    sed -n '2,14p' "$0"
     exit 2
     ;;
 esac

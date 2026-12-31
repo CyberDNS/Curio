@@ -2,8 +2,7 @@ import os
 import sys
 from logging.config import fileConfig
 
-from sqlalchemy import create_engine, pool
-from sqlalchemy.types import UserDefinedType
+from sqlalchemy import pool, text
 
 from alembic import context
 
@@ -11,8 +10,7 @@ from alembic import context
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import app.models  # noqa: F401  registers all models; without it autogenerate drops their tables
-from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, create_db_engine, database_path, database_url
 
 # this is the Alembic Config object
 config = context.config
@@ -25,54 +23,22 @@ if config.config_file_name is not None:
 # add your model's MetaData object here for 'autogenerate' support
 target_metadata = Base.metadata
 
-# With pgvector the migrations make articles.title_embedding a vector(1536) column
-# with an ivfflat index; without it the column is TEXT. The model says Text for both,
-# so the comparison skips exactly this column's type and this index.
-EMBEDDING_TABLE = "articles"
-EMBEDDING_COLUMN = "title_embedding"
-EMBEDDING_INDEX = "idx_articles_title_embedding"
-
-
-class PgVector(UserDefinedType):
-    """Reflection-only stand-in for pgvector's type, so it is not an unknown type."""
-
-    cache_ok = True
-
-    def __init__(self, dimensions=None):
-        self.dimensions = dimensions
-
-    def get_col_spec(self, **kw):
-        return f"vector({self.dimensions})" if self.dimensions else "vector"
-
-
-def include_object(obj, name, type_, reflected, compare_to):
-    if type_ == "index" and name == EMBEDDING_INDEX and compare_to is None:
-        return False
-    return True
-
-
-def compare_type(
-    context, inspected_column, metadata_column, inspected_type, metadata_type
-):
-    if (
-        metadata_column.table.name == EMBEDDING_TABLE
-        and metadata_column.name == EMBEDDING_COLUMN
-    ):
-        return False
-    return None  # the default comparison for every other column
-
-
 COMPARE_OPTIONS = {
-    "include_object": include_object,
-    "compare_type": compare_type,
     "compare_server_default": True,
+    # SQLite cannot change a column in place: Alembic copies the table instead
+    "render_as_batch": True,
 }
+
+
+def migration_url() -> str:
+    """The database to migrate: given by the caller, else the app's file."""
+    return config.get_main_option("sqlalchemy.url") or database_url(database_path())
 
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
     context.configure(
-        url=settings.DATABASE_URL,
+        url=migration_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -84,25 +50,40 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
-    connectable = create_engine(
-        settings.DATABASE_URL,
-        poolclass=pool.NullPool,
+    """Run migrations in 'online' mode.
+
+    Foreign keys are off while migrating: copying a table to change it would
+    otherwise delete or change the rows that point at it. They are checked
+    once all migrations ran.
+    """
+    connectable = config.attributes.get("connection")
+    if connectable is not None:
+        run_with(connectable)
+        return
+
+    engine = create_db_engine(
+        migration_url(), foreign_keys=False, poolclass=pool.NullPool
     )
+    try:
+        with engine.connect() as connection:
+            run_with(connection)
+    finally:
+        engine.dispose()
 
-    with connectable.connect() as connection:
-        if connection.dialect.name == "postgresql":
-            # Only for this connection: reflect pgvector's type instead of warning
-            connection.dialect.ischema_names = {
-                **connection.dialect.ischema_names,
-                "vector": PgVector,
-            }
-        context.configure(
-            connection=connection, target_metadata=target_metadata, **COMPARE_OPTIONS
-        )
 
-        with context.begin_transaction():
-            context.run_migrations()
+def run_with(connection) -> None:
+    context.configure(
+        connection=connection, target_metadata=target_metadata, **COMPARE_OPTIONS
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+        problems = connection.execute(text("PRAGMA foreign_key_check")).fetchall()
+        if problems:
+            tables = sorted({row[0] for row in problems})
+            raise RuntimeError(
+                "The migration left rows that point at missing rows in: "
+                + ", ".join(tables)
+            )
 
 
 if context.is_offline_mode():

@@ -91,7 +91,7 @@ class Article(Base):
     update_of_id = Column(
         Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
     )
-    # Store embeddings as JSON text - compatible with all PostgreSQL installations
+    # Embeddings as JSON text; compared in Python
     # Note: Despite the name, this field stores embeddings generated from title+summary
     # for better duplicate detection accuracy
     title_embedding = Column(

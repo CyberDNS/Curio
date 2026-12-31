@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auth import get_current_user
@@ -69,7 +70,12 @@ async def save_article(
         article_id=saved_article_data.article_id,
     )
     db.add(saved_article)
-    db.flush()  # Get the ID without committing
+    try:
+        db.flush()  # Get the ID without committing
+    except IntegrityError:
+        # Saved at the same moment, e.g. in a second tab
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Article already saved") from None
 
     # Process tags
     if saved_article_data.tag_names:

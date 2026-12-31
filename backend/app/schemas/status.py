@@ -14,6 +14,8 @@ class AIStatus(BaseModel):
 class StorageStatus(BaseModel):
     full: bool
     full_since: UTCDateTime | None = None
+    # The data folder is not mapped, so the database is lost with the next update
+    data_unmapped: bool = False
 
 
 class MailboxStatus(BaseModel):

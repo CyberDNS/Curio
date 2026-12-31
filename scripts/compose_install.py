@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """The README's Docker Compose install, read the way CI follows it.
 
+    compose_install.py [--readme FILE] COMMAND ...
+        Read FILE instead of the repository's README.md, e.g. the README of
+        the last 1.x release for its install.
+
     compose_install.py check-readme
         The README shows compose.yaml unchanged; exit 1 with a diff if not.
 
@@ -27,7 +31,7 @@ README = ROOT / "README.md"
 COMPOSE = ROOT / "compose.yaml"
 
 INSTALL_SECTION = "Option 1: Docker Compose"
-ENV_MARKER = "POSTGRES_PASSWORD="
+ENV_MARKER = "SECRET_KEY="
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 FENCE = re.compile(r"^(\s*)```(\S*)\s*$")
@@ -138,6 +142,7 @@ def parse_overrides(pairs: list[str]) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--readme", type=Path, default=README)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-readme")
     block_cmd = commands.add_parser("block")
@@ -147,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     env_cmd.add_argument("overrides", nargs="*", metavar="KEY=VALUE")
     args = parser.parse_args(argv)
 
-    readme = README.read_text()
+    readme = args.readme.read_text()
     try:
         if args.command == "check-readme":
             diff = check_readme(readme, COMPOSE.read_text())

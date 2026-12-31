@@ -7,12 +7,9 @@ needs it, the lowest rated seen one first. Nothing of the day's edition is
 lost, and a past day's edition does not change.
 """
 
-import importlib.util
 from datetime import date, timedelta
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, text
 
 from app.core.clock import utcnow
 from app.models.article import Article
@@ -427,103 +424,3 @@ class TestApi:
             f"/api/newspapers/{fresh['id']}/articles", params={"section": "tech"}
         ).json()
         assert {s["id"] for s in section} == {a.id, b.id}
-
-
-def load_migration():
-    path = next(
-        Path(__file__).parent.parent.glob(
-            "alembic/versions/*_add_dismissed_and_shown_to_articles.py"
-        )
-    )
-    spec = importlib.util.spec_from_file_location("dismissed_and_shown", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_migration_turns_recent_read_flags_into_shown(tmp_path):
-    """Recent read flags were mostly set by scrolling; older ones stay read."""
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'curio.db'}")
-    now = utcnow()
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE articles (id INTEGER PRIMARY KEY, "
-                "is_read BOOLEAN, created_at DATETIME)"
-            )
-        )
-        rows = [
-            (1, True, now - timedelta(hours=2)),  # recent, read by scrolling
-            (2, False, now - timedelta(hours=2)),  # recent, unread
-            (3, True, now - timedelta(days=3)),  # older, keeps its read flag
-        ]
-        for row in rows:
-            conn.execute(
-                text("INSERT INTO articles VALUES (:id, :read, :created)"),
-                {"id": row[0], "read": row[1], "created": row[2]},
-            )
-
-        migration = load_migration()
-        with Operations.context(MigrationContext.configure(conn)):
-            migration.upgrade()
-
-        result = conn.execute(
-            text("SELECT id, is_read, is_shown, is_dismissed FROM articles ORDER BY id")
-        ).all()
-
-    assert [tuple(r) for r in result] == [
-        (1, 0, 1, 0),
-        (2, 0, 0, 0),
-        (3, 1, 0, 0),
-    ]
-    engine.dispose()
-
-
-def load_seen_migration():
-    path = next(
-        Path(__file__).parent.parent.glob(
-            "alembic/versions/*_read_articles_are_seen.py"
-        )
-    )
-    spec = importlib.util.spec_from_file_location("read_articles_are_seen", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_migration_marks_read_articles_seen(tmp_path):
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'curio.db'}")
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE articles (id INTEGER PRIMARY KEY, "
-                "is_read BOOLEAN, is_shown BOOLEAN, is_dismissed BOOLEAN)"
-            )
-        )
-        conn.execute(
-            text(
-                "INSERT INTO articles VALUES "
-                "(1, 1, 0, 0), (2, 0, 0, 0), (3, 0, 1, 0), (4, 0, 0, 1)"
-            )
-        )
-
-        with Operations.context(MigrationContext.configure(conn)):
-            load_seen_migration().upgrade()
-
-        result = conn.execute(
-            text("SELECT id, is_read, is_shown, is_dismissed FROM articles ORDER BY id")
-        ).all()
-
-    assert [tuple(r) for r in result] == [
-        (1, 1, 1, 0),
-        (2, 0, 0, 0),
-        (3, 0, 1, 0),
-        (4, 0, 0, 1),
-    ]
-    engine.dispose()

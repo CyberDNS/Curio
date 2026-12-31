@@ -5,16 +5,13 @@ lists the story's lead with its other sources under it; opening any of them,
 or dismissing the story, takes the whole story off the next front page.
 """
 
-import importlib.util
 import itertools
 import json
 import math
 import re
-from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from sqlalchemy import create_engine, text
 
 from app.core.auth import create_access_token
 from app.core.clock import utcnow
@@ -798,66 +795,3 @@ class TestImportance:
             (lead.id, 2),
             (budget.id, 1),
         ]
-
-
-# --- migration ---------------------------------------------------------------
-
-
-def load_migration():
-    path = next(Path(__file__).parent.parent.glob("alembic/versions/*_stories.py"))
-    spec = importlib.util.spec_from_file_location("stories", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_migration_flattens_duplicate_chains(tmp_path):
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'curio.db'}")
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE articles (id INTEGER PRIMARY KEY, "
-                "is_duplicate BOOLEAN, duplicate_of_id INTEGER)"
-            )
-        )
-        rows = [
-            (1, False, None),  # root
-            (2, True, 1),
-            (3, False, 2),  # 2 was its root, then 2 joined 1: a chain
-            (4, True, 3),  # a chain of three
-            (5, True, 5),  # points at itself
-            (6, True, None),  # its root is gone
-            (7, True, 8),  # a loop
-            (8, True, 7),
-            (9, False, None),  # alone
-        ]
-        for row in rows:
-            conn.execute(
-                text("INSERT INTO articles VALUES (:a, :b, :c)"),
-                dict(zip("abc", row, strict=True)),
-            )
-
-        with Operations.context(MigrationContext.configure(conn)):
-            load_migration().upgrade()
-
-        result = conn.execute(
-            text("SELECT id, is_duplicate, duplicate_of_id FROM articles ORDER BY id")
-        ).all()
-        columns = {c[1] for c in conn.execute(text("PRAGMA table_info(articles)"))}
-    engine.dispose()
-
-    assert [tuple(r) for r in result] == [
-        (1, 0, None),
-        (2, 1, 1),
-        (3, 1, 1),
-        (4, 1, 1),
-        (5, 0, None),
-        (6, 0, None),
-        (7, 0, None),
-        (8, 0, None),
-        (9, 0, None),
-    ]
-    assert {"language", "subject_en"} <= columns

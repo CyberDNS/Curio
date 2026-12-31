@@ -100,8 +100,7 @@ class TestParallelProcessing:
                 link=f"https://example.com/article{i}",
                 description=f"Test description {i}",
                 published_date=datetime.now(UTC),
-                feed_id=1,
-                user_id=1,
+                user_id=test_category.user_id,
             )
             db_session.add(article)
             articles.append(article)

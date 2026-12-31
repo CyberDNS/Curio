@@ -77,16 +77,20 @@ clean-test:
 backup:
 	@echo "Backing up database..."
 	@mkdir -p backups
-	docker-compose exec db pg_dump -U curio curio > backups/backup_$$(date +%Y%m%d_%H%M%S).sql
+	docker compose exec curio python -c "import sqlite3; sqlite3.connect('/app/data/curio.db').backup(sqlite3.connect('/app/data/curio-backup.db'))"
+	docker compose cp curio:/app/data/curio-backup.db backups/curio_$$(date +%Y%m%d_%H%M%S).db
 	@echo "Backup completed!"
 
+# SQLite's backup command writes the backup into the database, then Curio restarts
 restore:
 	@echo "Restoring database from latest backup..."
-	@latest=$$(ls -t backups/*.sql | head -1); \
+	@latest=$$(ls -t backups/*.db | head -1); \
 	if [ -z "$$latest" ]; then \
 		echo "No backup files found!"; \
 		exit 1; \
 	fi; \
 	echo "Restoring from $$latest"; \
-	cat $$latest | docker-compose exec -T db psql -U curio curio
+	docker compose cp "$$latest" curio:/app/data/curio-restore.db && \
+	docker compose exec curio python -c "import sqlite3; sqlite3.connect('/app/data/curio-restore.db').backup(sqlite3.connect('/app/data/curio.db'))" && \
+	docker compose restart curio
 	@echo "Restore completed!"

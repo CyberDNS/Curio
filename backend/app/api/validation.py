@@ -47,7 +47,7 @@ def validate_positive_int(
             raise HTTPException(
                 status_code=400, detail=f"Invalid {param_name}: must be non-negative"
             )
-        if value > 2147483647:  # Max PostgreSQL integer
+        if value > 2147483647:  # Largest 32-bit integer
             raise HTTPException(
                 status_code=400, detail=f"Invalid {param_name}: value too large"
             )

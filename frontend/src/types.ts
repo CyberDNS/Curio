@@ -274,6 +274,8 @@ export interface OperatorStatus {
   storage: {
     full: boolean;
     full_since: string | null;
+    // The data folder is not mapped: the database is lost with the next update
+    data_unmapped?: boolean;
   };
   /** Only when the server reads a newsletter mailbox */
   mailbox?: MailboxStatus | null;
