@@ -282,7 +282,7 @@ jobs:
       - name: "1.x: install the last 1.x release as its README says"
         working-directory: ${{ runner.temp }}
         run: |
-          last=$(git -C "$GITHUB_WORKSPACE" tag --list 'v1.*' --sort=-v:refname | head -n 1)
+          last=$(python3 "$README_TOOL" last-1x --building "$GITHUB_REF_NAME")
           echo "last 1.x release: $last"
           mkdir -p curio
           git -C "$GITHUB_WORKSPACE" show "$last:compose.yaml" > curio/compose.yaml
