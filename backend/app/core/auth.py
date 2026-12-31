@@ -158,7 +158,7 @@ def decode_token(token: str, token_type: str = "access") -> dict:
         )
 
 
-async def get_current_user(
+def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
@@ -233,7 +233,7 @@ def check_user_state(user: User) -> None:
     )
 
 
-async def require_admin(
+def require_admin(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
@@ -248,19 +248,19 @@ async def require_admin(
     return current_user
 
 
-async def get_current_user_optional(
+def get_current_user_optional(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ) -> User | None:
     """Get the current user if authenticated, otherwise return None."""
     if auth_mode.current.single_user:
-        return await get_current_user(request, credentials, db)
+        return get_current_user(request, credentials, db)
     token = request.cookies.get("auth_token")
     if not token and not credentials:
         return None
 
     try:
-        return await get_current_user(request, credentials, db)
+        return get_current_user(request, credentials, db)
     except HTTPException:
         return None

@@ -100,6 +100,14 @@ def create_db_engine(url: str, foreign_keys: bool = True, **kwargs) -> Engine:
     """
     connect_args = {"check_same_thread": False, "timeout": BUSY_TIMEOUT_SECONDS}
     connect_args.update(kwargs.pop("connect_args", {}))
+    if "poolclass" not in kwargs:
+        # FastAPI runs sync dependencies and routes in its threadpool (40 workers
+        # by default). Keep more connections than workers: otherwise a page-load
+        # burst (one saved-article check per card) fills the pool, the next
+        # checkout blocks the event loop, and the requests holding the connections
+        # can never finish to release them.
+        kwargs.setdefault("pool_size", 10)
+        kwargs.setdefault("max_overflow", 40)
     engine = create_engine(url, connect_args=connect_args, **kwargs)
     return install_sqlite_transactions(engine, foreign_keys=foreign_keys)
 
