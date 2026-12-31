@@ -9,6 +9,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
+from app.core import auth_mode
 from app.core.auth import (
     check_user_state,
     create_access_token,
@@ -21,6 +22,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.logging_config import get_client_ip, log_security_event
 from app.models.user import User, UserState
+from app.services.single_user import reader_to_take_over
 from app.services.users import is_admin, is_listed_admin, state_for_new_user
 
 logger = logging.getLogger(__name__)
@@ -28,14 +30,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
 
-# Check if OAuth is properly configured
-OAUTH_CONFIGURED = (
-    settings.OAUTH_SERVER_METADATA_URL
-    and not settings.OAUTH_SERVER_METADATA_URL.startswith("https://your-")
-)
-
-# Development mode security check
-DEV_MODE_ENABLED = settings.DEV_MODE and not OAUTH_CONFIGURED
+# Decided once at start (app.core.auth_mode); main refuses to start without any
+OAUTH_CONFIGURED = auth_mode.current.provider
+# The development bypass; never when a provider or single-user mode is set
+DEV_MODE_ENABLED = auth_mode.current.dev
 
 # Seconds to wait for the login provider; it can be slow right after a restart
 OAUTH_TIMEOUT = 20
@@ -49,16 +47,6 @@ if OAUTH_CONFIGURED:
         client_secret=settings.OAUTH_CLIENT_SECRET,
         server_metadata_url=settings.OAUTH_SERVER_METADATA_URL,
         client_kwargs={"scope": "openid email profile", "timeout": OAUTH_TIMEOUT},
-    )
-elif DEV_MODE_ENABLED:
-    logger.warning(
-        "⚠️  SECURITY WARNING: Development authentication mode is enabled. "
-        "This bypasses all authentication and should NEVER be used in production!"
-    )
-else:
-    logger.error(
-        "❌ OAuth is not configured and DEV_MODE is not enabled. "
-        "Set DEV_MODE=true in .env for local development, or configure OAuth for production."
     )
 
 
@@ -98,6 +86,10 @@ def redirect_provider_unavailable(error: httpx2.HTTPError) -> RedirectResponse:
 @limiter.limit("10/minute")
 async def login(request: Request, db: Session = Depends(get_db)):
     """Initiate OAuth2/OIDC login flow."""
+    if auth_mode.current.single_user:
+        # Nobody signs in: the newspaper is open at the address it was asked from
+        return RedirectResponse(url="/")
+
     if not OAUTH_CONFIGURED and not DEV_MODE_ENABLED:
         raise HTTPException(
             status_code=503,
@@ -251,6 +243,33 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
             user.is_admin = listed_admin
             if listed_admin and user.state == UserState.PENDING:
                 user.state = UserState.ACTIVE
+        elif (reader := reader_to_take_over(db)) is not None and (
+            listed_admin or not settings.operator_emails
+        ):
+            # The first administrator after single-user mode keeps its reader
+            user = reader
+            user.sub = sub
+            user.email = email
+            user.name = name
+            user.picture = picture
+            user.preferred_username = preferred_username
+            user.is_admin = listed_admin
+            user.state = UserState.ACTIVE
+            db.flush()
+            logger.warning(
+                f"{email} took over the reader of single-user mode with all its data"
+            )
+            log_security_event(
+                event_type="auth.user.takeover",
+                message="Reader of single-user mode taken over at sign-in",
+                level=logging.WARNING,
+                user_id=str(user.id),
+                username=email,
+                ip_address=client_ip,
+                user_agent=request.headers.get("user-agent"),
+                event_category="authentication",
+                listed_admin=listed_admin,
+            )
         else:
             # Create new user
             user = User(
@@ -528,6 +547,8 @@ async def get_current_user_info(
         "picture": current_user.picture,
         "preferred_username": current_user.preferred_username,
         "is_admin": is_admin(db, current_user),
+        # One reader without sign-in: no sign-out, no user management
+        "single_user": auth_mode.current.single_user,
     }
 
 

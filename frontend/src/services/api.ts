@@ -37,6 +37,9 @@ const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
+    // Marks Curio's own page: another website cannot add this header without
+    // the server's consent (the backend's site guard relies on it)
+    "X-Curio-Client": "web",
   },
   withCredentials: true, // Include cookies in requests
 });

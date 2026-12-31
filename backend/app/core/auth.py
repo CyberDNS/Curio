@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core import auth_mode
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User, UserState
@@ -162,7 +163,15 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
-    """Get the current authenticated user from JWT token (cookie or Authorization header)."""
+    """Get the current authenticated user from JWT token (cookie or Authorization header).
+
+    In single-user mode every request acts as the one reader, without a token.
+    """
+    if auth_mode.current.single_user:
+        from app.services.single_user import current_reader
+
+        return current_reader(db)
+
     token = None
 
     # Try to get token from cookie first
@@ -245,6 +254,8 @@ async def get_current_user_optional(
     db: Session = Depends(get_db),
 ) -> User | None:
     """Get the current user if authenticated, otherwise return None."""
+    if auth_mode.current.single_user:
+        return await get_current_user(request, credentials, db)
     token = request.cookies.get("auth_token")
     if not token and not credentials:
         return None

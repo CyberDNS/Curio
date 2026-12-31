@@ -195,4 +195,26 @@ describe("Users tab", () => {
     expect(vi.mocked(api.runInstanceAction).mock.calls[0][0]).toBe("cleanup");
     expect(await screen.findByText(/Deleted 4 articles/)).toBeInTheDocument();
   });
+
+  it("in single-user mode shows only a note, the AI limit and the instance actions", async () => {
+    renderPage(<UserSettings singleUser />);
+    const note = await screen.findByRole("region", { name: "Single-user mode" });
+    expect(note).toHaveTextContent("can read and change everything");
+    expect(note).toHaveTextContent("not directly on the internet");
+    expect(screen.getByRole("heading", { name: "Daily AI limit" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Fetch and process all feeds now" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Who may sign up" })).toBeNull();
+    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(screen.queryByText(/a user can get an exception/)).toBeNull();
+    expect(api.getAdminUsers).not.toHaveBeenCalled();
+    expect(api.getSignupMode).not.toHaveBeenCalled();
+  });
+
+  it("shows no single-user note with sign-in", async () => {
+    renderPage(<UserSettings />);
+    await card("Admin");
+    expect(screen.queryByRole("region", { name: "Single-user mode" })).toBeNull();
+  });
 });
