@@ -71,6 +71,8 @@ playwright-report/
 
 # Media files (stored in Docker volume)
 media/
+# The database file of a development setup (DATA_DIR=./data)
+backend/data/
 
 # Environment
 .env.local

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.config import settings
+from app.core.data_dir import data_dir_unmapped
 from app.core.database import get_db
 from app.core.version import get_version
 from app.models.article import Article
@@ -63,6 +64,7 @@ def get_status(
             storage=StorageStatus(
                 full=bool(system and system.storage_full_since),
                 full_since=system.storage_full_since if system else None,
+                data_unmapped=data_dir_unmapped(),
             ),
             mailbox=_mailbox_status(system) if settings.newsletters_enabled else None,
         )

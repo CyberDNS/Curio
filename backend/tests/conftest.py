@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from dotenv import load_dotenv
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -17,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 load_dotenv(Path(__file__).parent.parent / ".env.test")
 
 from app.core.auth import create_access_token
-from app.core.database import Base, get_db
+from app.core.database import Base, create_db_engine, get_db
 from app.models.article import Article
 from app.models.category import Category
 from app.models.feed import Feed
@@ -30,11 +29,8 @@ TEST_DATABASE_URL = "sqlite:///:memory:"
 @pytest.fixture(scope="function")
 def db_engine():
     """Create a test database engine."""
-    engine = create_engine(
-        TEST_DATABASE_URL,
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    # Set up like the app's database: foreign keys on, writes start a transaction
+    engine = create_db_engine(TEST_DATABASE_URL, poolclass=StaticPool)
     Base.metadata.create_all(bind=engine)
     yield engine
     Base.metadata.drop_all(bind=engine)
@@ -274,7 +270,6 @@ def setup_test_environment(monkeypatch):
     test_env = {
         "OPENAI_API_KEY": "test_key_123",
         "SECRET_KEY": "test_secret_key_for_testing_only",
-        "POSTGRES_PASSWORD": "test_password",
         "DEV_MODE": "true",  # Enable dev mode for testing
         "COOKIE_SECURE": "false",  # Disable secure cookies for tests
     }

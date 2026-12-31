@@ -43,7 +43,6 @@ EXAMPLE_FILE_PLACEHOLDERS = {
 
 def settings_with(**values) -> Settings:
     base = {
-        "POSTGRES_PASSWORD": "pw",
         "OPENAI_API_KEY": "key",
         "SECRET_KEY": "s" * 32,
         "OAUTH_CLIENT_ID": "",

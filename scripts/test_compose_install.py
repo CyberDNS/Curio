@@ -27,9 +27,9 @@ README = """\
 2. **Create a `.env` file:**
 
    ```bash
-   # Database
-   POSTGRES_PASSWORD=choose-a-long-password
+   # Sessions
    SECRET_KEY=the-output-of-openssl-rand-hex-32
+   OPENAI_API_KEY=sk-your-api-key
    CORS_ORIGINS=https://curio.example.com
    ```
 
@@ -82,11 +82,11 @@ class ReadmeTest(unittest.TestCase):
         text = compose_install.env(
             README, {"SECRET_KEY": "abc", "COOKIE_SECURE": "false"}
         )
-        self.assertIn("POSTGRES_PASSWORD=choose-a-long-password\n", text)
+        self.assertIn("OPENAI_API_KEY=sk-your-api-key\n", text)
         self.assertIn("SECRET_KEY=abc\n", text)
         self.assertNotIn("openssl", text)
         self.assertTrue(text.endswith("COOKIE_SECURE=false\n"))
-        self.assertIn("# Database\n", text)
+        self.assertIn("# Sessions\n", text)
 
     def test_overrides_need_key_and_value(self):
         self.assertEqual(compose_install.parse_overrides(["A=b=c"]), {"A": "b=c"})
@@ -101,7 +101,6 @@ class ReadmeTest(unittest.TestCase):
         )
         text = compose_install.env(readme, {})
         for key in (
-            "POSTGRES_PASSWORD",
             "SECRET_KEY",
             "OPENAI_API_KEY",
             "OAUTH_CLIENT_ID",
@@ -111,6 +110,18 @@ class ReadmeTest(unittest.TestCase):
         ):
             self.assertIn(f"\n{key}=", text)
         self.assertNotIn("DEV_MODE", text)
+        # Version 2 needs no database settings and no database service
+        self.assertNotIn("POSTGRES", text)
+        self.assertNotIn("POSTGRES", compose_install.COMPOSE.read_text())
+        self.assertIn("curio-data:/app/data", compose_install.COMPOSE.read_text())
+        # Moving from 1.x: the 1.x stack with version 2 and its data folder
+        moving = compose_install.block(readme, "Moving from Curio 1.x", "services:")
+        for line in ("curio:2", "curio-data:/app/data", "POSTGRES_HOST: db", "db-data:"):
+            self.assertIn(line, moving)
+        self.assertIn(
+            "docker compose pull",
+            compose_install.block(readme, "Moving from Curio 1.x", "pull"),
+        )
         self.assertNotIn("DEV_MODE", compose_install.COMPOSE.read_text())
         self.assertIn(
             "docker compose pull", compose_install.block(readme, "Updating", "pull")

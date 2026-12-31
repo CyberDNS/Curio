@@ -55,7 +55,7 @@ const operatorProblems: AppStatus = {
       failing_since: since,
       last_success_at: null,
     },
-    storage: { full: true, full_since: since },
+    storage: { full: true, full_since: since, data_unmapped: true },
   },
   version: "1.10.0",
 };
@@ -101,6 +101,9 @@ describe("NewspaperView notices", () => {
     expect(screen.getByText(/model was not found/)).toBeInTheDocument();
     expect(
       screen.getByText("Image storage has been full for 2 days")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The database will be lost with the next update")
     ).toBeInTheDocument();
     expect(
       screen.getByText("12 articles are waiting to be rated")

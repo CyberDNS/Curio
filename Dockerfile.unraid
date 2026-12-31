@@ -43,7 +43,7 @@ COPY nginx-unraid.conf /etc/nginx/sites-available/default
 RUN ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
 
 # Create media and log directories
-RUN mkdir -p /app/media && chmod 777 /app/media && \
+RUN mkdir -p /app/media /app/data && chmod 777 /app/media /app/data && \
     mkdir -p /var/log/supervisor
 
 # Copy supervisor config

@@ -24,7 +24,6 @@ The quickest install, the all-in-one image with its database in one compose file
 2. **Important: Set secure values:**
 
    ```env
-   POSTGRES_PASSWORD=your-very-secure-password
    SECRET_KEY=generate-a-random-secret-key
    OPENAI_API_KEY=sk-your-api-key
    ```
@@ -70,7 +69,7 @@ The backend migrates the database each time it starts, so there is no manual mig
 
    ```
    Name: Curio
-   Repository: ghcr.io/cyberdns/curio:1
+   Repository: ghcr.io/cyberdns/curio:2
    Network Type: bridge
 
    Port Mappings:
@@ -78,18 +77,21 @@ The backend migrates the database each time it starts, so there is no manual mig
    - Container Port: 8000, Host Port: 8000 (Backend)
 
    Volume Mappings:
-   - Container Path: /var/lib/postgresql/data
-     Host Path: /mnt/user/appdata/curio/postgres
+   - Container Path: /app/data
+     Host Path: /mnt/cache/appdata/curio/data
+   - Container Path: /app/media
+     Host Path: /mnt/cache/appdata/curio/media
 
    Environment Variables:
-   - POSTGRES_USER: curio
-   - POSTGRES_PASSWORD: your-password
-   - POSTGRES_DB: curio
    - OPENAI_API_KEY: sk-your-key
    - SECRET_KEY: your-secret
    ```
 
+   `/app/data` holds the database file. Put it on a local disk: use a pool path such as `/mnt/cache/appdata/...`, not `/mnt/user/...`.
+
 3. **Apply and Start**
+
+Coming from Curio 1.x with PostgreSQL? See [Moving from Curio 1.x](README.md#-moving-from-curio-1x).
 
 ### Using docker-compose in Unraid
 
@@ -99,6 +101,8 @@ Place `docker-compose.yml` and `.env` in `/mnt/user/appdata/curio/`:
 cd /mnt/user/appdata/curio
 docker-compose up -d
 ```
+
+If you map `/app/data` to a folder instead of a volume, use a pool path such as `/mnt/cache/appdata/curio/data`, not `/mnt/user/...`.
 
 ## Home Assistant
 
@@ -173,7 +177,8 @@ docker-compose up -d
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.14 itself)
 - Node.js 24+
-- PostgreSQL 16+
+
+No database server is needed. Curio keeps its database in the file `curio.db` in the folder `DATA_DIR` (default `./data`). Put that folder on a local disk, not a network share.
 
 ### Backend Setup
 
@@ -184,15 +189,11 @@ cd backend
 uv sync --no-dev
 
 # Set environment variables
-export POSTGRES_USER="curio"
-export POSTGRES_PASSWORD="your-password"
-export POSTGRES_HOST="localhost"
-export POSTGRES_PORT="5432"
-export POSTGRES_DB="curio"
+export DATA_DIR="/var/lib/curio/data"
 export OPENAI_API_KEY="sk-your-key"
 export SECRET_KEY="your-secret"
 
-# Run migrations (the Docker images do this on start)
+# Create or migrate the database (the Docker images do this on start)
 uv run --no-dev python -m app.core.migrate
 
 # Start server
@@ -309,17 +310,22 @@ sudo certbot renew --dry-run
 
 ## Backup and Restore
 
+See also [Backup](README.md#-backup) in the README.
+
 ### Backup Database
 
+Let SQLite write a consistent copy next to the database while Curio runs, then copy that file away:
+
 ```bash
-docker-compose exec db pg_dump -U curio curio > backup.sql
+docker-compose exec curio python -c "import sqlite3; sqlite3.connect('/app/data/curio.db').backup(sqlite3.connect('/app/data/curio-backup.db'))"
+docker-compose cp curio:/app/data/curio-backup.db ./curio-backup.db
 ```
+
+Do not copy `curio.db` itself while Curio runs.
 
 ### Restore Database
 
-```bash
-cat backup.sql | docker-compose exec -T db psql -U curio curio
-```
+Stop Curio, put the backup in place as `curio.db` (without `-wal` and `-shm` files next to it) and start Curio again.
 
 ### Full Backup
 
@@ -328,7 +334,7 @@ cat backup.sql | docker-compose exec -T db psql -U curio curio
 docker-compose down
 
 # Backup volumes
-docker run --rm -v curio_postgres_data:/data -v $(pwd):/backup alpine tar czf /backup/curio-backup.tar.gz /data
+docker run --rm -v curio_curio-data:/data -v $(pwd):/backup alpine tar czf /backup/curio-backup.tar.gz /data
 
 # Restart services
 docker-compose up -d
@@ -341,7 +347,7 @@ docker-compose up -d
 docker-compose down
 
 # Restore volume
-docker run --rm -v curio_postgres_data:/data -v $(pwd):/backup alpine tar xzf /backup/curio-backup.tar.gz -C /
+docker run --rm -v curio_curio-data:/data -v $(pwd):/backup alpine tar xzf /backup/curio-backup.tar.gz -C /
 
 # Start services
 docker-compose up -d
@@ -357,9 +363,6 @@ curl http://localhost:3000
 
 # Check backend
 curl http://localhost:8000/health
-
-# Check database
-docker-compose exec db pg_isready -U curio
 ```
 
 ### Logs
@@ -371,19 +374,9 @@ docker-compose logs -f
 # Specific service
 docker-compose logs -f backend
 docker-compose logs -f frontend
-docker-compose logs -f db
 ```
 
 ## Performance Tuning
-
-### PostgreSQL
-
-Edit `docker-compose.yml`:
-
-```yaml
-db:
-  command: postgres -c shared_buffers=256MB -c max_connections=200
-```
 
 ### Backend Workers
 
@@ -402,7 +395,6 @@ backend:
 - [ ] Keep Docker images updated
 - [ ] Monitor API usage/costs
 - [ ] Use environment variables (never commit secrets)
-- [ ] Enable PostgreSQL authentication
 - [ ] Set up fail2ban (if exposed to internet)
 
 ## Troubleshooting
@@ -420,15 +412,11 @@ docker-compose ps
 docker-compose restart backend
 ```
 
-### Database connection issues
+### Database issues
 
-```bash
-# Check if DB is running
-docker-compose exec db pg_isready
+The database file must be on a local disk. On a network share (NFS, SMB), SQLite may report `database is locked` or a damaged database. A failed migration is reported in the log.
 
-# Check environment variables
-docker-compose exec backend env | grep POSTGRES
-```
+If `POSTGRES_PASSWORD` is set and there is no database file yet, Curio tries to copy the data of Curio 1.x first, see [Moving from Curio 1.x](README.md#-moving-from-curio-1x). For a new installation, take the `POSTGRES_` lines out.
 
 ### Permission issues
 

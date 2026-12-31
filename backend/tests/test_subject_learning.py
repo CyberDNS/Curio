@@ -80,7 +80,6 @@ class Reader:
         n = Reader.counter
         fields = dict(
             user_id=self.id,
-            feed_id=1,
             title=title,
             link=f"https://example.com/{self.id}/{n}",
             published_date=utcnow() - age,

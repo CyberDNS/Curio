@@ -27,16 +27,8 @@
     }
   },
 
-  "forwardPorts": [8000, 3000, 5433, 5050],
+  "forwardPorts": [8000, 3000],
   "portsAttributes": {
-    "5050": {
-      "label": "pgAdmin",
-      "onAutoForward": "notify"
-    },
-    "5433": {
-      "label": "PostgreSQL",
-      "onAutoForward": "silent"
-    },
     "8000": {
       "label": "Backend API",
       "onAutoForward": "notify"

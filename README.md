@@ -84,7 +84,9 @@ You need:
   - **For several readers:** an OpenID Connect login provider and a host name with HTTPS, normally a reverse proxy in front of port 8080 (see [Sign-in provider](#-sign-in-provider)). Curio has no accounts of its own.
   - **For yourself alone, at home:** [single-user mode](#single-user-mode), without a login provider and without HTTPS. Read what it means before you choose it.
 
-Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one container). It needs a PostgreSQL database with the pgvector extension; the compose file below starts one for you.
+Curio is the image `ghcr.io/cyberdns/curio`: the web app, the backend and the database in one container. It needs no database server; it keeps its data in a file in the folder `/app/data`. Map that folder to a folder on a **local disk** of your server (not a network share such as NFS or SMB): otherwise the data is lost with the next update, or the database may break.
+
+Updating from Curio 1.x, which used PostgreSQL? See [Moving from Curio 1.x](#-moving-from-curio-1x).
 
 ### Option 1: Docker Compose (Recommended)
 
@@ -95,39 +97,20 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
    curl -fsSLO https://raw.githubusercontent.com/CyberDNS/curio/main/compose.yaml
    ```
 
-   This is the whole file. It starts Curio and PostgreSQL with pgvector, keeps the database and the downloaded images in volumes, and starts Curio only when the database is ready. Nothing secret is in it:
+   This is the whole file. It starts Curio and keeps its database and the downloaded images in two volumes, `curio-data` and `curio-media`. Nothing secret is in it:
 
    ```yaml
-   # Curio: the all-in-one image plus a PostgreSQL database with pgvector.
+   # Curio: one container. Its database is a file in the data folder.
    # Secrets and settings live in a .env file next to this file (see README.md).
    services:
-     db:
-       image: pgvector/pgvector:pg17
-       restart: unless-stopped
-       environment:
-         POSTGRES_USER: curio
-         POSTGRES_DB: curio
-         POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-       volumes:
-         - db-data:/var/lib/postgresql/data
-       healthcheck:
-         test: ["CMD-SHELL", "pg_isready -U curio -d curio"]
-         interval: 5s
-         timeout: 5s
-         retries: 20
-
      curio:
-       image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:1}
+       image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:2}
        restart: unless-stopped
-       depends_on:
-         db:
-           condition: service_healthy
        env_file: .env
-       environment:
-         POSTGRES_HOST: db
        ports:
          - "8080:8080"
        volumes:
+         - curio-data:/app/data
          - curio-media:/app/media
        healthcheck:
          test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
@@ -137,15 +120,14 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
          retries: 6
 
    volumes:
-     db-data:
+     curio-data:
      curio-media:
    ```
 
 2. **Create a `.env` file** next to it with your secrets. Every value below is a placeholder: replace each one with your own.
 
    ```bash
-   # Database password and the key that signs sessions
-   POSTGRES_PASSWORD=choose-a-long-password
+   # The key that signs sessions
    SECRET_KEY=the-output-of-openssl-rand-hex-32
 
    # Your AI provider (OpenAI by default)
@@ -181,7 +163,7 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
    docker compose up -d
    ```
 
-   The database migrations run by themselves when the container starts. Follow them with `docker compose logs -f curio`.
+   Curio creates its database when the container starts for the first time. Follow it with `docker compose logs -f curio`.
 
 4. **Open Curio** at your host name. You should see the sign-in page. In single-user mode open it at the address of the machine, e.g. `http://192.168.1.10:8080`, and you see your newspaper right away.
 
@@ -197,30 +179,19 @@ Curio is the image `ghcr.io/cyberdns/curio` (the web app and the backend in one 
 
 ### Option 2: Unraid
 
-Unraid has no compose file for this, so run two containers: a pgvector database and Curio.
-
-0. **Create a Docker network** so Curio can reach the database by name. In the Unraid terminal run `docker network create curio`. The database then needs no published port and stays private.
-
-1. **Add the database container** (Docker tab → Add Container):
-
-   - **Network Type:** Custom: `curio`
-   - **Name:** `curio-db`
-   - **Repository:** `pgvector/pgvector:pg17` (a plain PostgreSQL image does not work: it has no vector support)
-   - **Variables:** `POSTGRES_USER` = `curio`, `POSTGRES_DB` = `curio`, `POSTGRES_PASSWORD` = a password of your choice
-   - **Path:** `/mnt/user/appdata/curio/db` → `/var/lib/postgresql/data`
+1. **Prepare a folder on a local disk** for the database, e.g. `/mnt/cache/appdata/curio`. On Unraid, `/mnt/user/...` is a user share that goes through a layer the database should not sit on: use a pool path such as `/mnt/cache/appdata/...`, or an `appdata` share that is exclusive to one pool.
 
 2. **Add the Curio container:**
 
-   - **Repository:** `ghcr.io/cyberdns/curio:1` (see [Updating](#-updating) for the tags)
-   - **Network Type:** Custom: `curio` (the same network as the database), **Port:** `8080` → `8080` (WebUI)
-   - **Path:** `/mnt/user/appdata/curio/media` → `/app/media` (downloaded images)
+   - **Repository:** `ghcr.io/cyberdns/curio:2` (see [Updating](#-updating) for the tags)
+   - **Port:** `8080` → `8080` (WebUI)
+   - **Path:** `/mnt/cache/appdata/curio/data` → `/app/data` (the database)
+   - **Path:** `/mnt/cache/appdata/curio/media` → `/app/media` (downloaded images)
 
 3. **Add these variables to the Curio container:**
 
    | Variable | Value |
    | -------- | ----- |
-   | `POSTGRES_HOST` | `curio-db`, the name of the database container |
-   | `POSTGRES_PASSWORD` | The database password from step 1 |
    | `SECRET_KEY` | A random string, e.g. the output of `openssl rand -hex 32` |
    | `OPENAI_API_KEY` | Your AI provider's API key |
    | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | From your login provider |
@@ -327,7 +298,6 @@ The more you open and vote down, the better the front page fits you. **Settings 
 | `EMBEDDING_BASE_URL`     | No       | `OPENAI_BASE_URL`        | Separate API URL for embeddings                                                  |
 | `EMBEDDING_API_KEY`      | No       | `OPENAI_API_KEY`         | Separate API key for embeddings                                                  |
 | `SECRET_KEY`             | Yes      | -                        | Random string for JWT tokens (min 32 chars)                                      |
-| `POSTGRES_PASSWORD`      | Yes      | -                        | Database password                                                                |
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_SERVER_METADATA_URL`, `OAUTH_REDIRECT_URI` | Yes, unless single-user mode | - | Your OpenID login provider, see [Sign-in provider](#-sign-in-provider) |
 | `SINGLE_USER_MODE`       | No       | `false`                  | `true`: one reader without sign-in; everybody who can reach Curio can read and change everything, see [Single-user mode](#single-user-mode) |
 | `CORS_ORIGINS`           | Yes, for sign-in | `http://localhost:3000` | The address you open Curio at, e.g. `https://curio.example.com`, no trailing slash; one URL or a comma-separated list (the first one is where sign-in sends you back) |
@@ -453,19 +423,100 @@ docker compose pull
 docker compose up -d
 ```
 
-On Unraid, force-update the Curio container (or "Check for updates" and apply). Your data stays in the database and image volumes.
+On Unraid, force-update the Curio container (or "Check for updates" and apply). Your data stays in the data folder and the image folder.
 
-**Migrations run by themselves.** When the container starts, Curio brings the database to the latest version before the app starts. If a migration fails, the app does not start and the error is in the log (`docker compose logs curio`). Fix the cause or go back to the earlier image; do not delete the database.
+**Migrations run by themselves.** When the container starts, Curio brings the database to the latest version before the app starts. If a migration fails, the app does not start and the error is in the log (`docker compose logs curio`). Fix the cause or go back to the earlier image; do not delete the database file.
 
-**Which tag.** `ghcr.io/cyberdns/curio:1` follows the stable releases of version 1 (new features and fixes, no breaking changes) and is what `compose.yaml` uses. `:latest` follows every stable release, so it also moves to the next major version when there is one. `:1.10` and similar tags pin a minor version, and `1.10.0` an exact one. `:edge` (a tagged release before its notes are written) and `:dev` (every change on `main`) are for testing only. See [DOCKER.md](DOCKER.md#image-tags) and [RELEASE.md](RELEASE.md).
+**Which tag.** `ghcr.io/cyberdns/curio:2` follows the stable releases of version 2 (new features and fixes, no breaking changes) and is what `compose.yaml` uses. `:1` stays on the last release of version 1. `:latest` follows every stable release, so it also moves to the next major version when there is one. `:2.0` and similar tags pin a minor version, and `2.0.0` an exact one. `:edge` (a tagged release before its notes are written) and `:dev` (every change on `main`) are for testing only. See [DOCKER.md](DOCKER.md#image-tags) and [RELEASE.md](RELEASE.md).
 
-**Before a major version** (`:2` and later), make a backup of the database first:
+**Before a major version** (`:3` and later), make a [backup](#-backup) first.
+
+## 🚚 Moving from Curio 1.x
+
+Curio 1.x kept its data in a PostgreSQL database; Curio 2.0 keeps it in a file and needs no database container. On its first start, Curio 2.0 copies everything from PostgreSQL into the file by itself: users, feeds, articles, saved articles, settings and the rest. PostgreSQL is only read, never changed, so the last 1.x image can always start again on it.
+
+1. **Update to the last 1.x release first**, if you have not: `docker compose pull` and `docker compose up -d` with `:1`. Curio 2.0 only copies the database of the last 1.x release and says so otherwise.
+
+2. **Add the data folder and change the tag** in your `compose.yaml`: the image becomes `ghcr.io/cyberdns/curio:2`, and Curio gets the volume `curio-data:/app/data`. Keep the `db` service and your `.env` as they are: Curio needs them for the copy. With the compose file of 1.x, it then looks like this:
+
+   ```yaml
+   # Curio while moving from 1.x: version 2 with its data folder, and the
+   # PostgreSQL database of 1.x, which Curio copies once and then leaves alone.
+   services:
+     db:
+       image: pgvector/pgvector:pg17
+       restart: unless-stopped
+       environment:
+         POSTGRES_USER: curio
+         POSTGRES_DB: curio
+         POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+       volumes:
+         - db-data:/var/lib/postgresql/data
+       healthcheck:
+         test: ["CMD-SHELL", "pg_isready -U curio -d curio"]
+         interval: 5s
+         timeout: 5s
+         retries: 20
+
+     curio:
+       image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:2}
+       restart: unless-stopped
+       depends_on:
+         db:
+           condition: service_healthy
+       env_file: .env
+       environment:
+         POSTGRES_HOST: db
+       ports:
+         - "8080:8080"
+       volumes:
+         - curio-data:/app/data
+         - curio-media:/app/media
+       healthcheck:
+         test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+         interval: 10s
+         timeout: 5s
+         start_period: 60s
+         retries: 6
+
+   volumes:
+     db-data:
+     curio-data:
+     curio-media:
+   ```
+
+3. **Start Curio 2.0** and watch the copy:
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   docker compose logs -f curio
+   ```
+
+   The log lists every table with its rows in PostgreSQL and in the copy, and ends with `every table has as many rows as in PostgreSQL`. If anything goes wrong, Curio leaves no half copy behind, does not start, and the log says why and what to do; start it again once that is fixed. A warning that `/app/data` is not mapped means the copy would be lost with the next update: stop and map the folder first.
+
+4. **Once the copy is done**, PostgreSQL is no longer used. Replace `compose.yaml` with the one in [Option 1](#option-1-docker-compose-recommended), take the `POSTGRES_` lines out of `.env`, and start again:
+
+   ```bash
+   docker compose up -d --remove-orphans
+   ```
+
+   The volume with the PostgreSQL data (`curio_db-data`, named after your directory) stays until you remove it with `docker volume rm`. Keep it while you may want to go back.
+
+**On Unraid:** add the path for `/app/data` (step 1 of [Option 2](#option-2-unraid)) to the Curio container, change its repository to `ghcr.io/cyberdns/curio:2` and apply; keep the database container and the `POSTGRES_` variables for this first start. Once the log shows the copy, remove the `POSTGRES_` variables and the database container.
+
+**The way back:** start the last 1.x image again with the compose file of 1.x (`ghcr.io/cyberdns/curio:1`). It uses the PostgreSQL data as it was when Curio 2.0 copied it; what changed in 2.0 since is not in it.
+
+## 💾 Backup
+
+Everything Curio stores is in two folders: `/app/data` (the database) and `/app/media` (downloaded images, which Curio can download again). To back up the database while Curio runs, let SQLite write a consistent copy next to it, then copy that file away:
 
 ```bash
-docker compose exec -T db pg_dump -U curio curio > curio-backup.sql
+docker compose exec curio python -c "import sqlite3; sqlite3.connect('/app/data/curio.db').backup(sqlite3.connect('/app/data/curio-backup.db'))"
+docker compose cp curio:/app/data/curio-backup.db ./curio-backup.db
 ```
 
-**PostgreSQL is not upgraded for you.** The database image is pinned to a major version (`pg17`), and a PostgreSQL major version cannot open the data of another one. Change it only when you also dump and restore the data. Curio's updates never need that.
+Do not copy `curio.db` itself while Curio runs: it may be in the middle of a write, and the files `curio.db-wal` and `curio.db-shm` belong to it. Stopping the container first (`docker compose stop`) and copying the whole folder is just as good. To restore, stop Curio, put the backup in place as `curio.db` (without `-wal` and `-shm` files next to it) and start Curio again.
 
 ## ❓ Troubleshooting
 
@@ -484,10 +535,15 @@ docker compose exec -T db pg_dump -U curio curio > curio-backup.sql
 
 ### Container won't start?
 
-1. Ensure all required environment variables are set: `POSTGRES_PASSWORD`, `SECRET_KEY`, `OPENAI_API_KEY`, and either the four `OAUTH_*` values or `SINGLE_USER_MODE=true`. The log says which one is missing
-2. Check `docker compose logs curio`; a failed migration is reported there
+1. Ensure all required environment variables are set: `SECRET_KEY`, `OPENAI_API_KEY`, and either the four `OAUTH_*` values or `SINGLE_USER_MODE=true`. The log says which one is missing
+2. Check `docker compose logs curio`; a failed migration or a failed copy from Curio 1.x is reported there
 3. Check that port 8080 isn't in use by another application
-4. The database must be a pgvector image (`pgvector/pgvector`)
+4. `POSTGRES_PASSWORD` is set but there is no database file yet: Curio tries to copy the data of Curio 1.x and does not start until that works, see [Moving from Curio 1.x](#-moving-from-curio-1x). For a new installation, take the `POSTGRES_` lines out
+5. The database file must be on a local disk; on a network share (NFS, SMB) SQLite may report `database is locked` or a damaged database
+
+### Warning that the data folder is not mapped?
+
+The log, and a bar for administrators, say that `/app/data` is not mapped: the database is inside the container and is lost when the container is replaced, e.g. by an update. Map `/app/data` to a volume or a folder of your server (see [Installation](#-installation)). To keep what is already there, first copy it out with `docker compose cp curio:/app/data ./data`, then put it into the mapped folder.
 
 ### Can't sign in?
 

@@ -1,13 +1,10 @@
 """Administrators: who they are, managing users, sign-up approval, instance actions."""
 
-import importlib.util
 from datetime import date, timedelta
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.routing import APIRoute
-from sqlalchemy import create_engine, text
 
 from app.api.endpoints import admin, auth
 from app.core.auth import create_access_token, create_refresh_token
@@ -496,49 +493,3 @@ class TestInstanceActions:
             "failed_feeds": 1,
         }
         bg.assert_awaited_once()
-
-
-def load_migration():
-    path = next(
-        (Path(__file__).parent.parent / "alembic" / "versions").glob(
-            "*_user_states_and_administrators.py"
-        )
-    )
-    spec = importlib.util.spec_from_file_location("user_states_migration", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_migration_keeps_users_and_their_flags(tmp_path):
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'curio.db'}")
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR, "
-                "is_active BOOLEAN, is_operator BOOLEAN NOT NULL DEFAULT 0)"
-            )
-        )
-        conn.execute(
-            text(
-                "INSERT INTO users VALUES (1, 'a@x', 1, 0), (2, 'b@x', 0, 0), "
-                "(3, 'c@x', NULL, 1)"
-            )
-        )
-        with Operations.context(MigrationContext.configure(conn)):
-            load_migration().upgrade()
-        rows = conn.execute(
-            text("SELECT id, state, is_admin FROM users ORDER BY id")
-        ).all()
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM instance_settings")).scalar() == 0
-        )
-    assert [tuple(r) for r in rows] == [
-        (1, "active", 0),
-        (2, "deactivated", 0),
-        (3, "active", 1),
-    ]
-    engine.dispose()

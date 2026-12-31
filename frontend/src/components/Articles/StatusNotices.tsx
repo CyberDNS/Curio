@@ -107,6 +107,24 @@ export function ServiceNotices({ status }: { status: AppStatus }) {
         </Notice>
       );
     }
+    if (operator.storage.data_unmapped) {
+      notices.push(
+        <Notice
+          key="data-folder"
+          tone="operator"
+          label="Operator"
+          icon={<Wrench className="w-5 h-5" />}
+          title="The database will be lost with the next update"
+        >
+          <p>
+            The data folder /app/data is not mapped to a folder of the server,
+            so Curio's database is inside the container. Map /app/data to a
+            folder on a local disk (not a network share) before the next
+            update; the README explains how.
+          </p>
+        </Notice>
+      );
+    }
     if (operator.storage.full) {
       notices.push(
         <Notice
@@ -230,6 +248,7 @@ export function countNotices(status: AppStatus): number {
     (operator
       ? Number(operator.ai.failing) +
         Number(operator.storage.full) +
+        Number(!!operator.storage.data_unmapped) +
         Number(!!operator.mailbox?.failing)
       : Number(status.ratings_delayed)) +
     Number(status.waiting_articles > 0) +

@@ -24,26 +24,9 @@ Create a `docker-compose.yml` file:
 version: "3.8"
 
 services:
-  postgres:
-    image: ankane/pgvector:latest
-    environment:
-      POSTGRES_DB: curio
-      POSTGRES_USER: curio
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
-
   backend:
     image: ghcr.io/cyberdns/curio-backend:latest
     environment:
-      # Database
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: curio
-      POSTGRES_USER: curio
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-
       # Security
       SECRET_KEY: ${SECRET_KEY}
 
@@ -58,8 +41,9 @@ services:
 
       # OpenAI
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-    depends_on:
-      - postgres
+    volumes:
+      - curio-data:/app/data
+      - curio-media:/app/media
     restart: unless-stopped
 
   frontend:
@@ -71,15 +55,15 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  curio-data:
+  curio-media:
 ```
+
+The database is the file `curio.db` in the folder `/app/data`; no database container is needed. Map `/app/data` to a volume or to a folder on a local disk, not a network share such as NFS or SMB.
 
 Create a `.env` file:
 
 ```bash
-# Database
-POSTGRES_PASSWORD=your_secure_password
-
 # Security
 SECRET_KEY=your_secret_key_min_32_chars
 
@@ -107,11 +91,11 @@ For Unraid or single-container deployments:
 docker run -d \
   --name curio \
   -p 3000:80 \
-  -e POSTGRES_PASSWORD=your_password \
   -e SECRET_KEY=your_secret_key \
   -e OPENAI_API_KEY=your_openai_key \
   -e DEV_MODE=true \
-  -v curio-data:/data \
+  -v curio-data:/app/data \
+  -v curio-media:/app/media \
   ghcr.io/cyberdns/curio:latest
 ```
 
@@ -154,7 +138,6 @@ docker pull ghcr.io/cyberdns/curio-backend:dev
 
 | Variable            | Description                | Example                |
 | ------------------- | -------------------------- | ---------------------- |
-| `POSTGRES_PASSWORD` | Database password          | `secure_password_123`  |
 | `SECRET_KEY`        | JWT secret key (32+ chars) | `your-secret-key-here` |
 | `OPENAI_API_KEY`    | OpenAI API key             | `sk-...`               |
 
@@ -179,10 +162,6 @@ docker pull ghcr.io/cyberdns/curio-backend:dev
 
 | Variable        | Default                 | Description        |
 | --------------- | ----------------------- | ------------------ |
-| `POSTGRES_HOST` | `localhost`             | Database host      |
-| `POSTGRES_PORT` | `5432`                  | Database port      |
-| `POSTGRES_DB`   | `curio`                 | Database name      |
-| `POSTGRES_USER` | `curio`                 | Database user      |
 | `COOKIE_SECURE` | `true`                  | Use secure cookies |
 | `FRONTEND_URL`  | `http://localhost:3000` | Frontend URL       |
 | `BACKEND_URL`   | `http://localhost:8000` | Backend URL        |
@@ -236,15 +215,18 @@ docker-compose up -d
 
 ### Database Backup
 
+Let SQLite write a consistent copy next to the database while Curio runs, then copy that file away:
+
 ```bash
-docker exec curio-postgres pg_dump -U curio curio > backup.sql
+docker-compose exec backend python -c "import sqlite3; sqlite3.connect('/app/data/curio.db').backup(sqlite3.connect('/app/data/curio-backup.db'))"
+docker-compose cp backend:/app/data/curio-backup.db ./curio-backup.db
 ```
+
+Or stop the containers and copy the whole data folder. See [Backup](README.md#-backup) in the README.
 
 ### Restore Database
 
-```bash
-docker exec -i curio-postgres psql -U curio curio < backup.sql
-```
+Stop Curio, put the backup in place as `curio.db` (without `-wal` and `-shm` files next to it) and start Curio again.
 
 ## Troubleshooting
 
@@ -267,20 +249,16 @@ docker-compose logs frontend
 docker-compose restart
 ```
 
-### Database Connection Issues
+### Database Issues
 
-```bash
-# Test database connection from backend
-docker-compose exec backend python -c "from app.core.database import engine; engine.connect()"
-```
+The database file must be on a local disk. On a network share (NFS, SMB), SQLite may report `database is locked` or a damaged database. A failed migration is reported in the backend log.
 
 ### Permission Issues
 
+The backend runs as user `1000` and must be able to write to `/app/data` and `/app/media`. If you map folders of your server, give them to that user:
+
 ```bash
-# Fix volume permissions
-docker-compose down
-docker volume rm curio_postgres_data
-docker-compose up -d
+sudo chown -R 1000:1000 ./data ./media
 ```
 
 ## Security Notes

@@ -1,10 +1,13 @@
-"""Bring the database to the latest migration; both images run this before the app.
+"""Prepare the database file; the image runs this before the app.
 
     python -m app.core.migrate
 
-Up to 1.9 the app also created missing tables itself on startup, so a database can
-hold the app's tables without Alembic knowing about them. Such a database is marked
-as being at the 1.9 revision first and then upgraded like any other.
+- Warns when the data folder is not mapped, so the database would be lost with
+  the next update.
+- Without a database file but with the PostgreSQL settings of Curio 1.x, copies
+  the 1.x data into a new file first (app.core.postgres_copy). Without such
+  settings, a new database is created.
+- Brings the database to the latest migration.
 """
 
 import logging
@@ -13,35 +16,16 @@ import traceback
 from pathlib import Path
 
 from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
-from sqlalchemy import Engine, inspect
-from sqlalchemy.engine import Connection
+from sqlalchemy import Engine
 
 from alembic import command
+from app.core import postgres_copy
+from app.core.data_dir import UNMAPPED_WARNING, data_dir_unmapped
+from app.core.database import database_path, ensure_data_dir, migration_engine
 
 logger = logging.getLogger("app.migrate")
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-
-# The head revision of 1.9 and the tables its models created
-V1_9_REVISION = "f6744f212bbe"
-V1_9_TABLES = frozenset(
-    {
-        "users",
-        "categories",
-        "feeds",
-        "user_settings",
-        "articles",
-        "newspapers",
-        "tags",
-        "saved_articles",
-        "saved_article_tags",
-    }
-)
-
-
-class MigrationError(RuntimeError):
-    pass
 
 
 def alembic_config() -> Config:
@@ -50,46 +34,58 @@ def alembic_config() -> Config:
     return config
 
 
-def needs_stamp(connection: Connection) -> bool:
-    """True for a database with the app's tables but without a migration revision."""
-    if MigrationContext.configure(connection).get_current_revision() is not None:
-        return False
-    tables = set(inspect(connection).get_table_names()) - {"alembic_version"}
-    found = tables & V1_9_TABLES
-    if not found:
-        return False
-    if found != V1_9_TABLES:
-        missing = ", ".join(sorted(V1_9_TABLES - found))
-        raise MigrationError(
-            "The database has some of Curio's tables but no migration revision, "
-            f"and these tables are missing: {missing}. Not upgrading it automatically."
-        )
-    return True
-
-
 def migrate(engine: Engine, config: Config | None = None) -> None:
+    """Bring the engine's database to the latest migration."""
     config = config or alembic_config()
-    with engine.connect() as connection:
-        stamp = needs_stamp(connection)
-    if stamp:
-        logger.info(
-            "Tables without migration revision found; marking them as %s",
-            V1_9_REVISION,
-        )
-        command.stamp(config, V1_9_REVISION)
-    command.upgrade(config, "head")
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        try:
+            command.upgrade(config, "head")
+        finally:
+            config.attributes.pop("connection", None)
+
+
+def prepare_database() -> None:
+    """Everything before the app opens; raises when it must not start."""
+    ensure_data_dir()
+    unmapped = data_dir_unmapped()
+    target = database_path()
+    legacy = postgres_copy.legacy_settings()
+
+    if target.exists():
+        if unmapped:
+            logger.warning(UNMAPPED_WARNING)
+        if legacy is not None:
+            logger.info(postgres_copy.SETTINGS_UNUSED_NOTE)
+    elif legacy is not None:
+        if unmapped:
+            postgres_copy.log_unmapped_before_copy()
+        postgres_copy.copy_from_postgres(legacy, target, alembic_config())
+    else:
+        if unmapped:
+            logger.warning(UNMAPPED_WARNING)
+        logger.info("Creating a new database in %s", target)
+
+    engine = migration_engine(target)
+    try:
+        migrate(engine)
+    finally:
+        engine.dispose()
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
-    from app.core.database import engine
-
+    # Alembic's logging config sets the root logger to WARN; these lines stay INFO
+    logger.setLevel(logging.INFO)
     try:
-        migrate(engine)
-    except Exception:
+        prepare_database()
+    except Exception as error:
         # Straight to stderr: Alembic reconfigures logging while it runs
-        print("Database migration failed; not starting the app", file=sys.stderr)
-        traceback.print_exc()
+        print("Preparing the database failed; not starting the app", file=sys.stderr)
+        if isinstance(error, postgres_copy.CopyError):
+            print(str(error), file=sys.stderr)
+        else:
+            traceback.print_exc()
         return 1
     return 0
 

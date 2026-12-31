@@ -2,6 +2,7 @@ import logging
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -575,7 +576,18 @@ class NewspaperGenerator:
             newspaper = Newspaper(
                 user_id=user_id, date=target_date, structure=structure
             )
-            self.db.add(newspaper)
+            try:
+                with self.db.begin_nested():
+                    self.db.add(newspaper)
+            except IntegrityError:
+                # Another request (a second tab) created it at the same moment
+                newspaper = (
+                    self.db.query(Newspaper)
+                    .filter(Newspaper.user_id == user_id, Newspaper.date == target_date)
+                    .one()
+                )
+                newspaper.structure = structure
+                newspaper.updated_at = utcnow()
             self.db.commit()
             self.db.refresh(newspaper)
             logger.info(f"Created newspaper for user {user_id}, date {target_date}")

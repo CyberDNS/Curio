@@ -1,33 +1,14 @@
-# Curio: the all-in-one image plus a PostgreSQL database with pgvector.
+# Curio: one container. Its database is a file in the data folder.
 # Secrets and settings live in a .env file next to this file (see README.md).
 services:
-  db:
-    image: pgvector/pgvector:pg17
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: curio
-      POSTGRES_DB: curio
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-    volumes:
-      - db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U curio -d curio"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   curio:
-    image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:1}
+    image: ${CURIO_IMAGE:-ghcr.io/cyberdns/curio:2}
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     env_file: .env
-    environment:
-      POSTGRES_HOST: db
     ports:
       - "8080:8080"
     volumes:
+      - curio-data:/app/data
       - curio-media:/app/media
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
@@ -37,5 +18,5 @@ services:
       retries: 6
 
 volumes:
-  db-data:
+  curio-data:
   curio-media:

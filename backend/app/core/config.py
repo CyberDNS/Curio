@@ -1,27 +1,11 @@
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
-    # Database
-    POSTGRES_USER: str = "curio"
-    POSTGRES_PASSWORD: str
-    POSTGRES_HOST: str = "localhost"
-    POSTGRES_PORT: int = 5432
-    POSTGRES_DB: str = "curio"
-
-    @property
-    def DATABASE_URL(self) -> URL:
-        """The database URL; URL.create escapes special characters in the password."""
-        return URL.create(
-            "postgresql+psycopg",
-            username=self.POSTGRES_USER,
-            password=self.POSTGRES_PASSWORD,
-            host=self.POSTGRES_HOST,
-            port=self.POSTGRES_PORT,
-            database=self.POSTGRES_DB,
-        )
+    # Data folder: holds the database file. In the container it is /app/data,
+    # which has to be mapped to a folder on a local disk (not a network share).
+    DATA_DIR: str = "./data"
 
     # LLM
     OPENAI_API_KEY: str
