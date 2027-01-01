@@ -2,6 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.article import NewspaperArticle
 from app.schemas.types import UTCDateTime
 
 
@@ -35,3 +36,11 @@ class Newspaper(NewspaperBase):
     updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class NewspaperWithArticles(Newspaper):
+    """An edition together with the article list of one of its sections, so a
+    page can show its first article after a single request. ``articles`` is
+    left out (null) when no section was asked for."""
+
+    articles: list[NewspaperArticle] | None = None

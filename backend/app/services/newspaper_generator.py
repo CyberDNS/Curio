@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
@@ -65,6 +66,19 @@ class NewspaperGenerator:
         return results
 
     async def generate_newspaper_for_user(
+        self, user_id: int, target_date: date | None = None
+    ) -> Newspaper:
+        """Put the edition together in a worker thread.
+
+        Putting it together is database work only; on the event loop it would
+        hold up every other request (status, menu counts) until it is done.
+        The session is not used by anything else while this is awaited.
+        """
+        return await asyncio.to_thread(
+            self.build_newspaper_for_user, user_id, target_date
+        )
+
+    def build_newspaper_for_user(
         self, user_id: int, target_date: date | None = None
     ) -> Newspaper:
         """

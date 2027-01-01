@@ -222,6 +222,8 @@ export interface Newspaper {
   structure: NewspaperStructure;
   created_at: string;
   updated_at: string;
+  /** The asked section's articles, when the edition was asked for with one */
+  articles?: Article[] | null;
 }
 
 export interface Tag {

@@ -12,22 +12,34 @@ from app.models.saved_article import SavedArticle
 from app.models.user import User
 from app.schemas.article import NewspaperArticle, StorySource
 from app.schemas.newspaper import Newspaper as NewspaperSchema
+from app.schemas.newspaper import NewspaperWithArticles
 from app.services.newspaper_generator import NewspaperGenerator
 from app.services.stories import load_stories, was_seen
 
 router = APIRouter()
 
 
-@router.get("/today", response_model=NewspaperSchema)
-async def get_today_newspaper(
+@router.get("/today", response_model=NewspaperWithArticles)
+def get_today_newspaper(
     fresh: bool = Query(
         False,
         description="Put the edition together again first, e.g. when the reader comes back",
     ),
+    section: str | None = Query(
+        None,
+        description=(
+            "Also return this section's articles ('today' or a category slug), "
+            "so the page needs no second request"
+        ),
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get today's newspaper for the current user. Generates if not exists."""
+    """Get today's newspaper for the current user. Generates if not exists.
+
+    The handlers here are plain functions: FastAPI runs them in its worker
+    threads, so putting an edition together never holds up other requests.
+    """
     today = datetime.now().date()
 
     newspaper = None
@@ -41,13 +53,16 @@ async def get_today_newspaper(
     if not newspaper:
         # Generate newspaper for today
         generator = NewspaperGenerator(db)
-        newspaper = await generator.generate_newspaper_for_user(current_user.id, today)
+        newspaper = generator.build_newspaper_for_user(current_user.id, today)
 
-    return newspaper
+    result = NewspaperWithArticles.model_validate(newspaper)
+    if section is not None:
+        result.articles = section_articles(db, current_user.id, newspaper, section)
+    return result
 
 
 @router.get("/date/{newspaper_date}", response_model=NewspaperSchema)
-async def get_newspaper_by_date(
+def get_newspaper_by_date(
     newspaper_date: date,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -68,7 +83,7 @@ async def get_newspaper_by_date(
 
 
 @router.get("/history", response_model=list[NewspaperSchema])
-async def get_newspaper_history(
+def get_newspaper_history(
     days_back: int = Query(7, ge=1, le=30),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -87,7 +102,7 @@ async def get_newspaper_history(
 
 
 @router.get("/dates", response_model=list[date])
-async def get_available_dates(
+def get_available_dates(
     days_back: int = Query(7, ge=1, le=30),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -106,12 +121,12 @@ async def get_available_dates(
 
 
 @router.post("/regenerate")
-async def regenerate_today_newspaper(
+def regenerate_today_newspaper(
     db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
     """Manually regenerate today's newspaper."""
     generator = NewspaperGenerator(db)
-    newspaper = await generator.generate_newspaper_for_user(current_user.id)
+    newspaper = generator.build_newspaper_for_user(current_user.id)
 
     return {
         "message": "Newspaper regenerated successfully",
@@ -121,26 +136,11 @@ async def regenerate_today_newspaper(
     }
 
 
-@router.get("/{newspaper_id}/articles", response_model=list[NewspaperArticle])
-async def get_newspaper_articles(
-    newspaper_id: int,
-    section: str | None = Query(
-        None,
-        description="Section to get articles from (e.g., 'today' or category slug)",
-    ),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Get all articles for a newspaper, optionally filtered by section."""
-    newspaper = (
-        db.query(Newspaper)
-        .filter(Newspaper.id == newspaper_id, Newspaper.user_id == current_user.id)
-        .first()
-    )
-
-    if not newspaper:
-        raise HTTPException(status_code=404, detail="Newspaper not found")
-
+def section_articles(
+    db: Session, user_id: int, newspaper: Newspaper, section: str | None
+) -> list[NewspaperArticle]:
+    """The articles of one section of an edition (all of them without a
+    section), each leading its story, in the edition's order."""
     # Collect article IDs based on section filter
     article_ids = []
 
@@ -151,8 +151,8 @@ async def get_newspaper_articles(
             # Category section
             article_ids = newspaper.structure.get("categories", {}).get(section, [])
     else:
-        # All articles
-        article_ids = newspaper.structure.get("today", [])
+        # All articles (a copy: the stored structure stays as it is)
+        article_ids = list(newspaper.structure.get("today", []))
         for cat_articles in newspaper.structure.get("categories", {}).values():
             article_ids.extend(cat_articles)
 
@@ -173,7 +173,7 @@ async def get_newspaper_articles(
     articles = (
         db.query(Article)
         .options(joinedload(Article.feed))
-        .filter(Article.id.in_(article_ids), Article.user_id == current_user.id)
+        .filter(Article.id.in_(article_ids), Article.user_id == user_id)
         .all()
     )
 
@@ -183,7 +183,7 @@ async def get_newspaper_articles(
 
     # Each listed article leads its story: the story's other articles of this
     # reader are listed under it, and appear nowhere else on the page
-    stories = load_stories(db, current_user.id, articles)
+    stories = load_stories(db, user_id, articles)
 
     # Loosely related stories on Today are marked, so the reader knows why
     # they are there
@@ -193,7 +193,7 @@ async def get_newspaper_articles(
     section_names = dict(
         db.query(Category.id, Category.name)
         .filter(
-            Category.user_id == current_user.id,
+            Category.user_id == user_id,
             Category.id.in_(
                 {a.category_id for a in articles if a.id in widening and a.category_id}
             ),
@@ -204,7 +204,7 @@ async def get_newspaper_articles(
     saved_ids = dict(
         db.query(SavedArticle.article_id, SavedArticle.id)
         .filter(
-            SavedArticle.user_id == current_user.id,
+            SavedArticle.user_id == user_id,
             SavedArticle.article_id.in_([a.id for a in articles]),
         )
         .all()
@@ -248,3 +248,26 @@ async def get_newspaper_articles(
             data.widens_view_section = section_names.get(article.category_id)
         result.append(data)
     return result
+
+
+@router.get("/{newspaper_id}/articles", response_model=list[NewspaperArticle])
+def get_newspaper_articles(
+    newspaper_id: int,
+    section: str | None = Query(
+        None,
+        description="Section to get articles from (e.g., 'today' or category slug)",
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get all articles for a newspaper, optionally filtered by section."""
+    newspaper = (
+        db.query(Newspaper)
+        .filter(Newspaper.id == newspaper_id, Newspaper.user_id == current_user.id)
+        .first()
+    )
+
+    if not newspaper:
+        raise HTTPException(status_code=404, detail="Newspaper not found")
+
+    return section_articles(db, current_user.id, newspaper, section)
