@@ -3,10 +3,12 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { accessRefusal, type AccessRefusal } from "../services/api";
+import { rememberReturnTarget, takeReturnTarget } from "../services/returnTarget";
 
 interface User {
   id: number;
@@ -39,6 +41,79 @@ async function refusalOf(response: Response): Promise<AccessRefusal | null> {
   }
 }
 
+const API_BASE = import.meta.env.VITE_API_URL || "/api";
+
+/** A sign-in check that gets no answer in this time counts as unanswered */
+const AUTH_TIMEOUT_MS = 15_000;
+
+/**
+ * Where the login provider leaves the reader after signing in; the login
+ * page itself sends a signed-in reader on
+ */
+const LANDING_PATHS = ["/", "/auth/callback"];
+
+/** Waits between checks that got no answer: 1 s, 2 s, 4 s … up to 30 s */
+function retryDelay(failures: number): number {
+  return Math.min(1000 * 2 ** failures, 30_000);
+}
+
+const pathOf = (location: { pathname: string; search: string; hash: string }) =>
+  `${location.pathname}${location.search}${location.hash}`;
+
+/** What the server said about the session */
+type AuthAnswer =
+  | { kind: "user"; user: User }
+  | { kind: "signedOut" }
+  | { kind: "refused"; reason: AccessRefusal }
+  /** No clear answer (network gap, timeout, server error): nobody is signed out */
+  | { kind: "unreachable" };
+
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...init,
+      credentials: "include", // Include cookies
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Only 401 or 403 means the session is gone; anything else is no answer */
+const saysSignedOut = (response: Response) =>
+  response.status === 401 || response.status === 403;
+
+async function askServer(): Promise<AuthAnswer> {
+  try {
+    let response = await request("/auth/me");
+
+    // If 401, try to refresh the token first
+    if (response.status === 401) {
+      const refreshResponse = await request("/auth/refresh", { method: "POST" });
+      if (!refreshResponse.ok) {
+        const refusal = await refusalOf(refreshResponse);
+        if (refusal) return { kind: "refused", reason: refusal };
+        return saysSignedOut(refreshResponse)
+          ? { kind: "signedOut" }
+          : { kind: "unreachable" };
+      }
+      // Retry getting user info after refresh
+      response = await request("/auth/me");
+    }
+
+    const refusal = await refusalOf(response);
+    if (refusal) return { kind: "refused", reason: refusal };
+    if (response.ok) return { kind: "user", user: await response.json() };
+    return saysSignedOut(response) ? { kind: "signedOut" } : { kind: "unreachable" };
+  } catch (error) {
+    console.error("[Auth] Failed to check auth:", error);
+    return { kind: "unreachable" };
+  }
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const useAuth = () => {
@@ -58,73 +133,70 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
+  const location = useLocation();
 
-  // Function to check and load auth state from cookie
-  const checkAuth = React.useCallback(async () => {
-    try {
-      const API_BASE = import.meta.env.VITE_API_URL || "/api";
+  // The check runs when Curio opens, not on every change of page: the
+  // router's navigate and location change with the page, so they are read
+  // through refs
+  const navigateRef = useRef(navigate);
+  const pathRef = useRef(pathOf(location));
+  useEffect(() => {
+    navigateRef.current = navigate;
+    pathRef.current = pathOf(location);
+  }, [navigate, location]);
 
-      // First try to get user info
-      let response = await fetch(`${API_BASE}/auth/me`, {
-        credentials: "include", // Include cookies
-      });
+  useEffect(() => {
+    let active = true;
+    let latest = 0;
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
+    const checkAuth = async () => {
+      clearTimeout(retry);
+      const run = ++latest;
+      const answer = await askServer();
+      if (!active || run !== latest) return;
 
-      // If 401, try to refresh the token first
-      if (response.status === 401) {
-        const refreshResponse = await fetch(`${API_BASE}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-        });
-
-
-        if (refreshResponse.ok) {
-          // Retry getting user info after refresh
-          response = await fetch(`${API_BASE}/auth/me`, {
-            credentials: "include",
-          });
-        } else {
-          response = refreshResponse;
-        }
+      if (answer.kind === "unreachable") {
+        // No answer is no sign-out: keep what is known and ask again soon
+        retry = setTimeout(checkAuth, retryDelay(failures++));
+        return;
       }
+      failures = 0;
 
-      const refusal = await refusalOf(response);
-      if (refusal) {
-        setUser(null);
-        setToken(null);
-        navigate(`/login?error=${refusal}`, { replace: true });
-      } else if (response.ok) {
-        const userData = await response.json();
-        setUser(userData);
+      if (answer.kind === "user") {
+        // Back from signing in: open the page the reader asked for
+        const landing = pathRef.current.split(/[?#]/)[0];
+        if (LANDING_PATHS.includes(landing)) {
+          const target = takeReturnTarget() ?? (landing === "/" ? null : "/");
+          if (target) navigateRef.current(target, { replace: true });
+        }
+        setUser(answer.user);
         setToken("cookie"); // Token is in HttpOnly cookie, just set a placeholder
       } else {
         setUser(null);
         setToken(null);
+        if (answer.kind === "refused") {
+          navigateRef.current(`/login?error=${answer.reason}`, { replace: true });
+        }
       }
-    } catch (error) {
-      console.error("[Auth] Failed to check auth:", error);
-      setUser(null);
-      setToken(null);
-    } finally {
       setIsLoading(false);
-    }
-  }, [navigate]);
+    };
 
-  useEffect(() => {
     // Check auth state on mount; the state is only set once the server has answered
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkAuth();
 
-    // Listen for custom auth update events
+    // A sign-in completed
     const handleAuthUpdate = () => {
       checkAuth();
     };
 
-    // Listen for auth expired events (from API interceptor when refresh fails)
+    // The server refused to renew the session (from the API interceptor)
     const handleAuthExpired = () => {
+      rememberReturnTarget(pathRef.current);
       setUser(null);
       setToken(null);
-      navigate("/login");
+      navigateRef.current("/login");
     };
 
     // The account was deactivated or waits for approval (from the API interceptor)
@@ -132,7 +204,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const reason = (event as CustomEvent<AccessRefusal>).detail;
       setUser(null);
       setToken(null);
-      navigate(`/login?error=${reason}`, { replace: true });
+      navigateRef.current(`/login?error=${reason}`, { replace: true });
     };
 
     window.addEventListener("authUpdate", handleAuthUpdate);
@@ -140,27 +212,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     window.addEventListener("authRefused", handleAuthRefused);
 
     return () => {
-      window.removeEventListener(
-        "authUpdate",
-        handleAuthUpdate
-      );
-      window.removeEventListener(
-        "authExpired",
-        handleAuthExpired
-      );
+      active = false;
+      clearTimeout(retry);
+      window.removeEventListener("authUpdate", handleAuthUpdate);
+      window.removeEventListener("authExpired", handleAuthExpired);
       window.removeEventListener("authRefused", handleAuthRefused);
     };
-  }, [checkAuth, navigate]);
+  }, []);
 
   const login = () => {
     // Redirect to backend OAuth login endpoint
-    const API_BASE = import.meta.env.VITE_API_URL || "/api";
     window.location.href = `${API_BASE}/auth/login`;
   };
 
   const logout = async () => {
     try {
-      const API_BASE = import.meta.env.VITE_API_URL || "/api";
       await fetch(`${API_BASE}/auth/logout`, {
         method: "POST",
         credentials: "include", // Include cookies

@@ -32,6 +32,23 @@ export const RETURN_AFTER_HIDDEN_MS = 10 * 60 * 1000;
 /** How often the open front page asks whether a newer edition exists */
 export const NEWER_EDITION_CHECK_MS = 60 * 1000;
 
+/** How often a page without its edition or without articles asks again */
+export const ASK_AGAIN_MS = 15 * 1000;
+
+/** The server has no edition for that date: nothing to ask again */
+function isMissing(error: unknown): boolean {
+  return (error as { response?: { status?: number } })?.response?.status === 404;
+}
+
+// A failed request is tried again a few times at once (1 s, 2 s, 4 s), then
+// every ASK_AGAIN_MS until it succeeds. The requests go out even when the
+// browser believes it is offline: it is sometimes wrong, and a request held
+// back that way would never be sent.
+const askUntilAnswered = {
+  retry: (failures: number, error: unknown) => failures < 3 && !isMissing(error),
+  networkMode: "always" as const,
+};
+
 // Dismissing takes an article off the front page: a section keeps it, so its
 // cards have no Dismiss
 const SECTION_CONFIG = { showActions: { dismiss: false } };
@@ -94,6 +111,7 @@ export default function NewspaperView({
 
   const {
     data: newspaper,
+    error: newspaperError,
     isLoading: isLoadingNewspaper,
     refetch: rebuildNewspaper,
   } = useQuery({
@@ -109,13 +127,20 @@ export default function NewspaperView({
       }
       return paper;
     },
-    retry: false,
+    ...askUntilAnswered,
+    // Only while the page has no edition: one that came holds still
+    refetchInterval: (query) =>
+      query.state.data || isMissing(query.state.error) ? false : ASK_AGAIN_MS,
     ...holdStill,
   });
 
   // Get articles for the newspaper (filtered by section if categorySlug
   // provided); for today's edition they usually came with it already
-  const { data: articles = [], isLoading: isLoadingArticles } = useQuery({
+  const {
+    data: articleList,
+    isError: articlesFailed,
+    isLoading: isLoadingArticles,
+  } = useQuery({
     queryKey: articlesKey(newspaper),
     queryFn: async () => {
       const list = await getNewspaperArticles(newspaper!.id, section);
@@ -123,8 +148,15 @@ export default function NewspaperView({
       return list;
     },
     enabled: !!newspaper,
+    ...askUntilAnswered,
     ...holdStill,
+    // A page that got no articles asks again, also when it is opened again
+    // with the empty list still cached; one with articles holds still
+    refetchInterval: (query) =>
+      query.state.data?.length ? false : ASK_AGAIN_MS,
+    refetchOnMount: (query) => (query.state.data?.length ? true : "always"),
   });
+  const articles = articleList ?? [];
 
   /** Puts the page together again, as if the reader came back */
   const comeBack = useCallback(() => {
@@ -218,7 +250,13 @@ export default function NewspaperView({
 
   const displayArticles =
     articles.length > 0 ? articles : showFallback ? fallbackArticles : [];
-  const isLoading = isLoadingNewspaper || isLoadingArticles;
+  // While a failed request is asked again the page keeps loading: an edition
+  // or section that did not arrive is not an empty one
+  const editionFailed =
+    !newspaper && !!newspaperError && !isMissing(newspaperError);
+  const articlesMissing = !!newspaper && articlesFailed && !articleList;
+  const isLoading =
+    isLoadingNewspaper || isLoadingArticles || editionFailed || articlesMissing;
   const showingFallback =
     showFallback && !newspaper && fallbackArticles.length > 0;
 

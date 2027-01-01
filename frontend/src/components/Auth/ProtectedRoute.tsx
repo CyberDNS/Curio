@@ -1,7 +1,8 @@
 import React from "react";
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { useAuth } from "../../contexts/AuthContext";
 import { Loader2 } from "lucide-react";
+import { rememberReturnTarget } from "../../services/returnTarget";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -9,6 +10,7 @@ interface ProtectedRouteProps {
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   const { user, isLoading } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -19,6 +21,8 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   }
 
   if (!user) {
+    // After signing in, the reader comes back to this page
+    rememberReturnTarget(`${location.pathname}${location.search}${location.hash}`);
     return <Navigate to="/login" replace />;
   }
 
