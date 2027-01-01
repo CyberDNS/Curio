@@ -268,6 +268,7 @@ class TestNewspaperGenerator:
             relevance_score=0.95,
             summary="Summary",
             is_read=True,  # User read it
+            seen_at=utcnow() - timedelta(days=1),  # on an earlier day
             is_duplicate=False,
             newspaper_appearances={yesterday: "today"},  # Appeared yesterday
         )
@@ -585,6 +586,7 @@ class TestNewspaperGenerator:
             relevance_score=0.95,
             summary="Summary",
             is_read=True,  # User read it
+            seen_at=utcnow() - timedelta(days=1),  # on an earlier day
             is_duplicate=False,
             newspaper_appearances={yesterday: "today"},
         )

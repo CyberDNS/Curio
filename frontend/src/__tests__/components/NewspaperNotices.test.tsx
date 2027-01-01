@@ -13,6 +13,7 @@ vi.mock("../../services/api", () => ({
   getTodayNewspaper: vi.fn(),
   getNewspaperArticles: vi.fn(),
   getArticles: vi.fn(),
+  getFeeds: vi.fn(),
   getStatus: vi.fn(),
 }));
 
@@ -73,6 +74,7 @@ describe("NewspaperView notices", () => {
     });
     vi.mocked(api.getNewspaperArticles).mockResolvedValue([]);
     vi.mocked(api.getArticles).mockResolvedValue([]);
+    vi.mocked(api.getFeeds).mockResolvedValue([]);
   });
 
   const renderView = (status: AppStatus) => {
@@ -204,6 +206,48 @@ describe("NewspaperView notices", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText(/Add some RSS feeds/)).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says calmly that a reader with sources is up to date", async () => {
+    vi.mocked(api.getFeeds).mockResolvedValue([
+      { id: 1 } as Awaited<ReturnType<typeof api.getFeeds>>[number],
+    ]);
+    renderView(fine);
+
+    expect(
+      await screen.findByText("You\u2019re up to date.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("New stories appear here as they come in.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Add some RSS feeds/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("No articles available yet.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("still shows waiting articles to a reader who is up to date", async () => {
+    vi.mocked(api.getFeeds).mockResolvedValue([
+      { id: 1 } as Awaited<ReturnType<typeof api.getFeeds>>[number],
+    ]);
+    renderView({ ...fine, waiting_articles: 1 });
+
+    expect(
+      await screen.findByText("You\u2019re up to date.")
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("1 article is waiting to be rated")
+    ).toBeInTheDocument();
+  });
+
+  it("tells a reader without sources how to start", async () => {
+    renderView(fine);
+
+    expect(
+      await screen.findByText("No articles available yet.")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Add some RSS feeds/)).toBeInTheDocument();
+    expect(screen.queryByText(/up to date/)).not.toBeInTheDocument();
   });
 
   const withArticles = (count: number) =>

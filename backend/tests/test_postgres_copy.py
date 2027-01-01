@@ -273,6 +273,17 @@ def _normal(table: str, row: dict) -> dict:
     return row
 
 
+def without_seen_at(tables: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """The contents without the articles' seen times, which a migration fills."""
+    return {
+        name: [
+            {k: v for k, v in row.items() if name != "articles" or k != "seen_at"}
+            for row in rows
+        ]
+        for name, rows in tables.items()
+    }
+
+
 def copy_into(tmp_path, legacy) -> dict[str, int]:
     target = tmp_path / "data" / "curio.db"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -309,7 +320,13 @@ def test_copy_has_every_row_and_field_of_postgres(tmp_path, source, vectors):
             ).scalar()
     finally:
         copy.dispose()
-    assert copied == before
+    # A migration after 2.0 gives articles already seen, opened or dismissed
+    # the time of their last change; every other field is copied as it is
+    for row in copied["articles"]:
+        dealt_with = row["is_shown"] or row["is_read"] or row["is_dismissed"]
+        assert row["seen_at"] == (row["updated_at"] if dealt_with else None)
+    assert any(row["seen_at"] for row in copied["articles"])
+    assert without_seen_at(copied) == without_seen_at(before)
     assert counts == {name: len(rows) for name, rows in before.items()}
     assert counts["articles"] == 60
     assert revision == migrate_head()
