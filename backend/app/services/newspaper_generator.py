@@ -105,23 +105,17 @@ class NewspaperGenerator:
 
         # Also check for articles that have newspaper_appearances for today
         # (in case newspaper structure and appearances are out of sync)
-        articles_with_appearances = (
+        # One query, whatever the number of articles kept: only the ids of
+        # the articles whose appearances name this date
+        appearing_today = (
             self.db.query(Article.id)
             .filter(
                 Article.user_id == user_id,
-                Article.newspaper_appearances.isnot(None),
+                Article.newspaper_appearances[target_date_str].as_string().isnot(None),
             )
             .all()
         )
-
-        for (article_id,) in articles_with_appearances:
-            article = self.db.query(Article).filter(Article.id == article_id).first()
-            if (
-                article
-                and article.newspaper_appearances
-                and target_date_str in article.newspaper_appearances
-            ):
-                existing_article_ids.add(article_id)
+        existing_article_ids.update(article_id for (article_id,) in appearing_today)
 
         logger.info(
             f"Existing newspaper has {len(existing_article_ids)} articles for {target_date}"
@@ -546,8 +540,18 @@ class NewspaperGenerator:
                         article_section_map[article_id] = section_slug
 
         # Update newspaper_appearances for all articles in this edition
+        # The articles are loaded in bulk (most are in the session already)
+        articles_by_id: dict[int, Article] = {}
+        ids = list(article_section_map)
+        for i in range(0, len(ids), 500):
+            for article in (
+                self.db.query(Article)
+                .filter(Article.user_id == user_id, Article.id.in_(ids[i : i + 500]))
+                .all()
+            ):
+                articles_by_id[article.id] = article
         for article_id, section in article_section_map.items():
-            article = self.db.query(Article).filter(Article.id == article_id).first()
+            article = articles_by_id.get(article_id)
             if article:
                 appearances = article.newspaper_appearances or {}
                 appearances[target_date_str] = section

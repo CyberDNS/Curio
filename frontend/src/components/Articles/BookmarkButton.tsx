@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Loader2 } from "lucide-react";
 import { checkArticleSaved, unsaveArticle } from "../../services/api";
+import { savedStateKey } from "./savedState";
 import SaveArticleDialog from "./SaveArticleDialog";
 import type { Article } from "../../types";
 
@@ -19,10 +20,19 @@ export default function BookmarkButton({
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const queryClient = useQueryClient();
 
-  // Check if article is saved
+  // Whether the article is saved. The newspaper pages send it with the
+  // articles, so the card only asks again after saving or unsaving it.
+  const sentWithArticle = article.is_saved !== undefined;
   const { data: savedStatus } = useQuery({
-    queryKey: ["articleSaved", article.id],
+    queryKey: savedStateKey(article.id),
     queryFn: () => checkArticleSaved(article.id),
+    initialData: sentWithArticle
+      ? {
+          is_saved: !!article.is_saved,
+          saved_article_id: article.saved_article_id ?? null,
+        }
+      : undefined,
+    staleTime: sentWithArticle ? Infinity : 0,
   });
 
   const isSaved = savedStatus?.is_saved || false;
@@ -32,7 +42,7 @@ export default function BookmarkButton({
   const unsaveMutation = useMutation({
     mutationFn: () => unsaveArticle(savedArticleId!),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articleSaved", article.id] });
+      queryClient.invalidateQueries({ queryKey: savedStateKey(article.id) });
       queryClient.invalidateQueries({ queryKey: ["savedArticles"] });
     },
   });
@@ -83,7 +93,7 @@ export default function BookmarkButton({
           onClose={() => setShowSaveDialog(false)}
           onSuccess={() => {
             queryClient.invalidateQueries({
-              queryKey: ["articleSaved", article.id],
+              queryKey: savedStateKey(article.id),
             });
           }}
         />

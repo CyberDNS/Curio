@@ -487,6 +487,7 @@ export const regenerateTodayNewspaper = async (): Promise<{
   return data;
 };
 
+/** The articles of a newspaper page, with whether the reader saved each */
 export const getNewspaperArticles = async (
   newspaperId: number,
   section?: string
