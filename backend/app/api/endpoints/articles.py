@@ -15,7 +15,7 @@ from app.api.validation import (
 from app.core.auth import get_current_user
 from app.core.clock import utcnow
 from app.core.database import get_db
-from app.models.article import Article
+from app.models.article import Article, load_texts, with_texts
 from app.models.saved_article import SavedArticle
 from app.models.user import User
 from app.schemas.article import Article as ArticleSchema
@@ -308,7 +308,7 @@ def get_articles_batch(
 
     articles = (
         db.query(Article)
-        .options(joinedload(Article.feed))
+        .options(joinedload(Article.feed), *with_texts())
         .filter(
             Article.id.in_(article_ids),
             Article.user_id == current_user.id,
@@ -331,7 +331,7 @@ def get_article(
 
     article = (
         db.query(Article)
-        .options(joinedload(Article.feed))
+        .options(joinedload(Article.feed), *with_texts())
         .filter(Article.id == article_id, Article.user_id == current_user.id)
         .first()
     )
@@ -355,7 +355,7 @@ def get_reading_view(
     validate_positive_int(article_id, "article_id")
     article = (
         db.query(Article)
-        .options(joinedload(Article.feed))
+        .options(joinedload(Article.feed), *with_texts())
         .filter(Article.id == article_id, Article.user_id == current_user.id)
         .first()
     )
@@ -448,6 +448,7 @@ def get_related_articles(
     )[article.story_id]
     if len(story.members) < 2:
         return []
+    load_texts(db, story.members)
 
     # The articles before the story's newest update come last, marked
     # ``earlier``: what the reader already saw of the story

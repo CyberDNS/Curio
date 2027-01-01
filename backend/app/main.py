@@ -38,6 +38,7 @@ from app.core.logging_config import (
 from app.core.media import MediaFiles
 from app.core.site_guard import SiteGuardMiddleware
 from app.core.version import get_version
+from app.services.downvote_handler import warm_prototypes
 from app.services.scheduler import scheduler
 
 # Configure structured JSON logging
@@ -141,6 +142,8 @@ async def lifespan(app: FastAPI):
     preload = (
         asyncio.create_task(preload_provider_metadata()) if OAUTH_CONFIGURED else None
     )
+    # In the background too: what the first newspaper of each reader needs
+    prototypes = asyncio.create_task(asyncio.to_thread(warm_prototypes))
 
     yield
 
@@ -148,6 +151,7 @@ async def lifespan(app: FastAPI):
     logger.info("Shutting down Curio application...")
     if preload:
         preload.cancel()
+    prototypes.cancel()
     scheduler.shutdown()
 
 

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models.article import Article
+from app.models.article import Article, with_texts
 from app.models.saved_article import SavedArticle, Tag, saved_article_tags
 from app.models.user import User
 from app.schemas.saved_article import SavedArticle as SavedArticleSchema
@@ -130,6 +130,7 @@ async def get_saved_articles(
         db.query(SavedArticle)
         .options(
             joinedload(SavedArticle.article).joinedload(Article.feed),
+            joinedload(SavedArticle.article).options(*with_texts()),
             joinedload(SavedArticle.tags),
         )
         .filter(SavedArticle.user_id == current_user.id)
@@ -182,6 +183,7 @@ async def get_saved_article(
         db.query(SavedArticle)
         .options(
             joinedload(SavedArticle.article).joinedload(Article.feed),
+            joinedload(SavedArticle.article).options(*with_texts()),
             joinedload(SavedArticle.tags),
         )
         .filter(

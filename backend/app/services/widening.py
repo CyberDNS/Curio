@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -81,28 +82,56 @@ class DownvoteGuard:
 
     Builds the down-vote prototypes once, when first needed, and only reuses
     the similarity part of ``DownvoteHandler``: it never makes an AI client.
+    The embeddings of the articles it may be asked about (``expect``) are read
+    in one statement, and only when the reader has down-votes to compare with.
     """
 
     def __init__(self, db: Session, user_id: int):
+        self._db = db
+        self._user_id = user_id
         self._handler = DownvoteHandler(db, user_id)
         self._prototypes: list[np.ndarray] | None = None
+        self._expected: set[int] = set()
+        self._embeddings: dict[int, str | None] = {}
+
+    def expect(self, articles: Iterable[Article]) -> None:
+        """The articles this build may ask about, so that their embeddings
+        are read together when first needed."""
+        self._expected.update(a.id for a in articles if a.id is not None)
 
     def _get_prototypes(self) -> list[np.ndarray]:
         if self._prototypes is None:
             self._prototypes = self._handler.get_prototypes()
         return self._prototypes
 
+    def _embedding(self, article: Article) -> str | None:
+        if "title_embedding" not in inspect(article).unloaded:
+            return article.title_embedding
+        if article.id not in self._embeddings:
+            wanted = (self._expected - self._embeddings.keys()) | {article.id}
+            self._embeddings.update(dict.fromkeys(wanted))
+            self._embeddings.update(
+                self._db.query(Article.id, Article.title_embedding)
+                .filter(Article.user_id == self._user_id, Article.id.in_(wanted))
+                .all()
+            )
+        return self._embeddings[article.id]
+
     def _looks_downvoted(self, article: Article) -> bool:
-        if not article.title_embedding:
+        prototypes = self._get_prototypes()
+        if not prototypes:
+            return False
+        embedding = self._embedding(article)
+        if not embedding:
             return False
         try:
-            vector = np.array(json.loads(article.title_embedding), dtype=float)
+            vector = np.array(json.loads(embedding), dtype=float)
         except (json.JSONDecodeError, TypeError, ValueError):
             return False
         threshold = settings.DOWNVOTE_SIMILARITY_THRESHOLD
         return any(
             self._handler.cosine_similarity(vector, prototype) >= threshold
-            for prototype in self._get_prototypes()
+            for prototype in prototypes
             if prototype.shape == vector.shape
         )
 

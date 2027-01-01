@@ -14,12 +14,12 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import timedelta
 
-from sqlalchemy import and_
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utcnow
 from app.core.config import settings
-from app.models.article import Article
+from app.models.article import Article, with_texts
 from app.services import ai_usage
 from app.services.llm_client import create_embedding_client
 from app.services.source_preference import preference_of, source_preferences
@@ -112,7 +112,59 @@ def lead_key(a: Article, preferences: Mapping[int, int] | None = None) -> tuple:
     )
 
 
-def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
+def _chunks(items: list, size: int):
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
+
+
+def _groups_not_in_a_newspaper(
+    db: Session, user_id: int, since
+) -> dict[int, list[int]]:
+    """The reader's groups with a member added since ``since`` of which none
+    of those members appeared in a newspaper yet: the lead's id with the ids
+    of those members. Only these groups may still change their lead (the
+    lead itself is checked when it is loaded).
+
+    Worked out from indexes, without reading the rows of the articles: most
+    groups were in a newspaper already. An article that appeared was changed
+    when it did, so of the members added since ``since`` only those changed
+    since then can have appeared.
+    """
+    # All members with the time they came, from the index on the members of
+    # a story; the time is compared here, since given to the database it
+    # makes SQLite read the rows of all recent articles instead
+    groups: dict[int, list[int]] = {}
+    for member_id, lead_id, created_at in db.execute(
+        select(Article.id, Article.duplicate_of_id, Article.created_at).where(
+            Article.user_id == user_id, Article.duplicate_of_id.isnot(None)
+        )
+    ):
+        if created_at is not None and created_at >= since:
+            groups.setdefault(lead_id, []).append(member_id)
+    if not groups:
+        return {}
+    appeared = {
+        article_id
+        for article_id, appearances in db.execute(
+            select(Article.id, Article.newspaper_appearances).where(
+                Article.user_id == user_id, Article.updated_at >= since
+            )
+        )
+        if appearances
+    }
+    return {
+        lead_id: member_ids
+        for lead_id, member_ids in groups.items()
+        if lead_id not in appeared and appeared.isdisjoint(member_ids)
+    }
+
+
+def repick_leads_for_user(
+    db: Session,
+    user_id: int,
+    days_back: int = 7,
+    preferences: Mapping[int, int] | None = None,
+) -> int:
     """Choose the lead of the reader's groups of duplicates again.
 
     Needed when a subscription changes which articles are locked for the
@@ -120,32 +172,37 @@ def repick_leads_for_user(db: Session, user_id: int, days_back: int = 7) -> int:
     opened and voted down changes which sources they prefer. Groups with an
     article that already appeared in a newspaper keep their lead, so a story
     does not change or show twice on a page being read.
-    Returns the number of groups that got a new lead.
+    ``preferences`` are the reader's ``source_preferences`` when the caller
+    has them already. Returns the number of groups that got a new lead.
     """
     since = utcnow() - timedelta(days=days_back)
-    duplicates = (
-        db.query(Article)
-        .filter(
-            Article.user_id == user_id,
-            Article.is_duplicate.is_(True),
-            Article.duplicate_of_id.isnot(None),
-            Article.created_at >= since,
-        )
-        .all()
-    )
-    groups: dict[int, list[Article]] = {}
-    for article in duplicates:
-        groups.setdefault(article.duplicate_of_id, []).append(article)
-    if not groups:
+    open_groups = _groups_not_in_a_newspaper(db, user_id, since)
+    if not open_groups:
         return 0
-
-    leads = {
-        a.id: a
-        for a in db.query(Article)
-        .filter(Article.user_id == user_id, Article.id.in_(groups.keys()))
-        .all()
-    }
-    preferences = source_preferences(db, user_id)
+    # The open groups' members and leads, in one statement
+    ids = sorted({i for lead_id, ids in open_groups.items() for i in (lead_id, *ids)})
+    loaded: dict[int, Article] = {}
+    for chunk in _chunks(ids, 500):
+        for a in (
+            db.query(Article)
+            .filter(Article.user_id == user_id, Article.id.in_(chunk))
+            .all()
+        ):
+            loaded[a.id] = a
+    leads = {lead_id: loaded.get(lead_id) for lead_id in open_groups}
+    groups: dict[int, list[Article]] = {}
+    for lead_id, member_ids in open_groups.items():
+        members = [
+            loaded[i]
+            for i in member_ids
+            if i in loaded
+            and loaded[i].is_duplicate
+            and loaded[i].duplicate_of_id == lead_id
+        ]
+        if members:
+            groups[lead_id] = members
+    if preferences is None:
+        preferences = source_preferences(db, user_id)
     changed = 0
     for lead_id, members in groups.items():
         lead = leads.get(lead_id)
@@ -275,6 +332,7 @@ class DuplicateDetector:
         # of a story joins that story.
         candidates = (
             self.db.query(Article)
+            .options(*with_texts(Article.title_embedding))
             .filter(
                 and_(
                     Article.user_id == article.user_id,

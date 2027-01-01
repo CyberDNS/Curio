@@ -199,8 +199,12 @@ class NewspaperArticle(Article):
     never read (the embedding, the full text, the edition history), and with
     whether the reader saved it, so no card has to ask on its own."""
 
-    content: str | None = Field(default=None, exclude=True)
-    title_embedding: str | None = Field(default=None, exclude=True)
+    # Never read from the article: the alias names no attribute of it, so
+    # the large texts (loaded only when used) stay unread
+    content: str | None = Field(default=None, exclude=True, validation_alias="_unread")
+    title_embedding: str | None = Field(
+        default=None, exclude=True, validation_alias="_unread"
+    )
     newspaper_appearances: dict[str, str] | None = Field(default=None, exclude=True)
     is_saved: bool = False
     saved_article_id: int | None = None
