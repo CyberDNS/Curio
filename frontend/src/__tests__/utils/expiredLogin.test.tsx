@@ -169,6 +169,34 @@ describe("Expired login", () => {
     window.removeEventListener("authExpired", expired);
   });
 
+  it.each([
+    ["gets no answer", "network"],
+    ["fails on the server", 502],
+  ] as const)("keeps the reader signed in when the refresh %s", async (_case, reply) => {
+    replies = {
+      "GET /categories/": [{ status: 401 }],
+      "POST /api/auth/refresh": reply === "network" ? [] : [{ status: reply }],
+    };
+    if (reply === "network") {
+      network.mockImplementation(async (config) => {
+        if (config.url?.endsWith("/auth/refresh")) {
+          throw new AxiosError("Network Error", "ERR_NETWORK", config);
+        }
+        return respond(config);
+      });
+    }
+    const expired = vi.fn();
+    window.addEventListener("authExpired", expired);
+
+    renderApp();
+
+    expect(await screen.findByText("Could not load categories")).toBeInTheDocument();
+    expect(requests()).toEqual(["GET /categories/", "POST /api/auth/refresh"]);
+    expect(expired).not.toHaveBeenCalled();
+    expect(screen.queryByText("Please log in")).not.toBeInTheDocument();
+    window.removeEventListener("authExpired", expired);
+  });
+
   it("passes other errors through without a refresh", async () => {
     replies = { "GET /categories/": [{ status: 500 }] };
 
