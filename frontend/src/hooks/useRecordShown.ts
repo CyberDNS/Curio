@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { markArticlesShown, markArticlesShownOnLeave } from "../services/api";
-import { patchArticleInCaches } from "./articleCache";
+import { patchArticleInCaches, refreshMenuCounts } from "./articleCache";
 
 /** How long an article must be on screen before it counts as shown */
 export const SHOWN_AFTER_MS = 1000;
@@ -30,6 +30,8 @@ function flush(leaving = false) {
       const queryClient = client;
       if (queryClient) {
         ids.forEach((id) => patchArticleInCaches(queryClient, id, { is_shown: true }));
+        // The menu's dot follows at once, not with its next timed check
+        refreshMenuCounts(queryClient);
       }
     },
     () => {

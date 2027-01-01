@@ -222,65 +222,55 @@ def get_unread_counts(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, int]:
-    """Get unread article counts from today's newspaper edition.
+    """How many stories not yet seen each section of today's edition holds.
 
-    Returns a dictionary with:
-    - "today": unread count in the Today section
-    - category slugs as keys with their unread counts in the newspaper
-
-    Only counts articles that are in the current newspaper edition.
+    Returns ``today`` for the front page and one entry per category slug.
+    A story counts once, however many of its articles the edition lists, and
+    it is seen as soon as any of its articles was seen, opened or dismissed
+    (since an update, only the update and what joined it count): the same
+    rule as the "New" mark and the order of the page.
     """
     from app.models.category import Category
     from app.models.newspaper import Newspaper
 
     today = datetime.now().date()
-
-    # Get today's newspaper
     newspaper = (
         db.query(Newspaper)
         .filter(Newspaper.user_id == current_user.id, Newspaper.date == today)
         .first()
     )
-
-    # If no newspaper yet, return zeros
     if not newspaper or not newspaper.structure:
         return {"today": 0}
 
-    # Get article IDs from the newspaper structure
-    today_article_ids = newspaper.structure.get("today", [])
     categories_structure = newspaper.structure.get("categories", {})
+    slugs = {
+        slug
+        for (slug,) in db.query(Category.slug)
+        .filter(Category.user_id == current_user.id)
+        .all()
+    }
+    sections: dict[str, list[int]] = {"today": newspaper.structure.get("today", [])}
+    for slug, article_ids in categories_structure.items():
+        if article_ids and slug in slugs:
+            sections[slug] = article_ids
+
+    listed_ids = {aid for ids in sections.values() for aid in ids}
+    listed = (
+        db.query(Article)
+        .filter(Article.user_id == current_user.id, Article.id.in_(listed_ids))
+        .all()
+        if listed_ids
+        else []
+    )
+    by_id = {a.id: a for a in listed}
+    stories = load_stories(db, current_user.id, listed)
 
     result: dict[str, int] = {}
-
-    # Count articles not yet seen in Today section
-    not_seen = _state_condition("not_seen", current_user.id)
-    if today_article_ids:
-        today_unread = (
-            db.query(Article)
-            .filter(Article.id.in_(today_article_ids))
-            .filter(Article.user_id == current_user.id)
-            .filter(not_seen)
-            .count()
+    for section, article_ids in sections.items():
+        story_ids = {by_id[aid].story_id for aid in article_ids if aid in by_id}
+        result[section] = sum(
+            1 for sid in story_ids if not stories[sid].left_front_page
         )
-        result["today"] = today_unread
-    else:
-        result["today"] = 0
-
-    # Count articles not yet seen per category section
-    categories = db.query(Category).filter(Category.user_id == current_user.id).all()
-    slug_to_category = {cat.slug: cat for cat in categories}
-
-    for category_slug, article_ids in categories_structure.items():
-        if article_ids and category_slug in slug_to_category:
-            count = (
-                db.query(Article)
-                .filter(Article.id.in_(article_ids))
-                .filter(Article.user_id == current_user.id)
-                .filter(not_seen)
-                .count()
-            )
-            result[category_slug] = count
-
     return result
 
 
@@ -406,6 +396,10 @@ def update_article(
         if key == "is_dismissed" and value is not None:
             # Dismissing (or bringing back) counts for the whole story
             set_story_dismissed(db, article, value)
+            if value:
+                # Dismissing needs the article on screen: it was seen, and
+                # stays seen when it is brought back
+                article.is_shown = True
         setattr(article, key, value)
         if key == "is_read" and value:
             article.is_shown = True  # read implies seen

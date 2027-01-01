@@ -5,7 +5,7 @@ import {
   updateArticle,
   reprocessArticle,
 } from "../services/api";
-import { patchArticleInCaches } from "./articleCache";
+import { patchArticleInCaches, refreshMenuCounts } from "./articleCache";
 import { limitReachedText } from "../utils/aiUsage";
 import { isReadingLink, openReading } from "../utils/readingView";
 
@@ -24,15 +24,23 @@ export function useArticleActions() {
     mutationFn: (id: number) => openArticle(id),
     onMutate: (id: number) =>
       patchArticleInCaches(queryClient, id, { is_read: true }),
+    onSuccess: () => refreshMenuCounts(queryClient),
   });
 
   const dismissMutation = useMutation({
     mutationFn: ({ id, dismissed }: { id: number; dismissed: boolean }) =>
       updateArticle(id, { is_dismissed: dismissed }),
+    // Dismissing needs the article on screen: it counts as seen, also once
+    // it is brought back
     onMutate: ({ id, dismissed }) =>
-      patchArticleInCaches(queryClient, id, { is_dismissed: dismissed }),
+      patchArticleInCaches(
+        queryClient,
+        id,
+        dismissed ? { is_dismissed: true, is_shown: true } : { is_dismissed: false }
+      ),
     onError: (_error, { id, dismissed }) =>
       patchArticleInCaches(queryClient, id, { is_dismissed: !dismissed }),
+    onSuccess: () => refreshMenuCounts(queryClient),
   });
 
   const reprocessMutation = useMutation({

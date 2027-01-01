@@ -96,6 +96,13 @@ def pick_lead(
     return max(members, key=key)
 
 
+def was_seen(articles: Iterable[Article]) -> bool:
+    """Whether the reader saw any of these articles: on screen for a moment,
+    opened or dismissed. The one rule for "not seen yet" on story level, for
+    the menu counts, the "New" mark and the order of the page."""
+    return any(a.is_shown or a.is_read or a.is_dismissed for a in articles)
+
+
 @dataclass
 class Story:
     """The articles of one story of one reader."""
@@ -142,7 +149,7 @@ class Story:
         moment, clicked, or dismissed. It goes to the bottom of its section,
         not the front page. Since an update, only the update and what joined
         it count."""
-        return self.opened_or_dismissed or any(a.is_shown for a in self.current)
+        return was_seen(self.current)
 
     @property
     def opened_or_dismissed(self) -> bool:

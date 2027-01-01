@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getCategories, getUnreadCounts } from "../../services/api";
+import { MENU_COUNTS_KEY } from "../../hooks/articleCache";
 import {
   Home,
   List,
@@ -47,9 +48,11 @@ export default function Navigation() {
   });
 
   const { data: unreadCounts = {} } = useQuery({
-    queryKey: ["unreadCounts"],
+    queryKey: MENU_COUNTS_KEY,
     queryFn: getUnreadCounts,
-    refetchInterval: 60000, // Refresh every minute
+    // Reading on the page asks for them at once (refreshMenuCounts); this
+    // catches what comes in meanwhile
+    refetchInterval: 60000,
   });
 
   const isActive = (path: string) => location.pathname === path;
