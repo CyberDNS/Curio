@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.clock import utcnow
 from app.core.config import settings
-from app.models.article import Article
+from app.models.article import Article, with_texts
 from app.models.article_open import ArticleOpen
 from app.models.feed import Feed
 from app.models.source_preference_reset import SourcePreferenceReset
@@ -54,6 +54,7 @@ def _penalised(db: Session, user_id: int) -> list[Article]:
     """
     return (
         db.query(Article)
+        .options(*with_texts(Article.title_embedding))
         .filter(
             Article.user_id == user_id,
             Article.score_adjustment_reason.isnot(None),
@@ -93,6 +94,7 @@ def rescore_boosted(db: Session, user_id: int) -> int:
     """
     boosted = (
         db.query(Article)
+        .options(*with_texts(Article.title_embedding))
         .filter(
             Article.user_id == user_id,
             Article.score_adjustment_reason.isnot(None),
@@ -124,6 +126,7 @@ def _raised_embeddings(db: Session, user_id: int) -> list[np.ndarray]:
     """
     articles = (
         db.query(Article)
+        .options(*with_texts(Article.title_embedding))
         .filter(
             Article.user_id == user_id,
             Article.user_vote != -1,
@@ -181,6 +184,7 @@ def learned_subjects(db: Session, user_id: int) -> list[dict]:
     """The reader's down-votes, newest first, each with how many articles it holds back."""
     downvoted = (
         db.query(Article)
+        .options(*with_texts(Article.title_embedding))
         .options(joinedload(Article.feed))
         .filter(Article.user_id == user_id, Article.user_vote == -1)
         .order_by(

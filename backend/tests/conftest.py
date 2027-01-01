@@ -277,6 +277,16 @@ def setup_test_environment(monkeypatch):
         monkeypatch.setenv(key, value)
 
 
+@pytest.fixture(autouse=True)
+def fresh_downvote_prototypes():
+    """Every test starts without prototypes kept from another test's data."""
+    from app.services import downvote_handler
+
+    downvote_handler._prototype_cache.clear()
+    yield
+    downvote_handler._prototype_cache.clear()
+
+
 PUBLIC_TEST_IP = "93.184.216.34"
 
 

@@ -81,9 +81,12 @@ class NewspaperGenerator:
 
         target_date_str = target_date.isoformat()
 
+        # The sources the reader prefers, worked out once for the whole build
+        preferences = source_preferences(self.db, user_id)
+
         # Lead each story with the article the reader prefers now; stories
         # already in a newspaper keep their lead (the page holds still)
-        repick_leads_for_user(self.db, user_id)
+        repick_leads_for_user(self.db, user_id, preferences=preferences)
 
         # Get existing newspaper if it exists
         existing_newspaper = (
@@ -106,11 +109,17 @@ class NewspaperGenerator:
         # Also check for articles that have newspaper_appearances for today
         # (in case newspaper structure and appearances are out of sync)
         # One query, whatever the number of articles kept: only the ids of
-        # the articles whose appearances name this date
+        # the articles whose appearances name this date. Placing an article in
+        # an edition changes its row, so only rows changed since the day
+        # before the edition's day can name it. The index on the reader, the
+        # time of the last change and the appearances answers this without
+        # reading any article's row.
+        changed_since = local_day_start(target_date - timedelta(days=1))
         appearing_today = (
             self.db.query(Article.id)
             .filter(
                 Article.user_id == user_id,
+                Article.updated_at >= changed_since,
                 Article.newspaper_appearances[target_date_str].as_string().isnot(None),
             )
             .all()
@@ -132,7 +141,11 @@ class NewspaperGenerator:
         # Curate articles using rule-based algorithm
         # Pass existing article IDs so they are preserved
         newspaper_structure = self._curate_articles_rule_based(
-            categories, existing_newspaper, target_date, existing_article_ids
+            categories,
+            existing_newspaper,
+            target_date,
+            existing_article_ids,
+            preferences,
         )
 
         # Save newspaper (create or update)
@@ -148,6 +161,7 @@ class NewspaperGenerator:
         existing_newspaper: Newspaper | None = None,
         target_date: date | None = None,
         existing_article_ids: set = None,
+        preferences: dict[int, int] | None = None,
     ) -> dict:
         """
         Rule-based curation algorithm.
@@ -237,7 +251,11 @@ class NewspaperGenerator:
             user_id,
             [*recent_articles, *existing_articles],
             story_language(self.db, user_id),
-            preferences=source_preferences(self.db, user_id),
+            preferences=(
+                preferences
+                if preferences is not None
+                else source_preferences(self.db, user_id)
+            ),
             edition_date=target_date_str,
         )
         existing_story_ids = {a.story_id for a in existing_articles}
@@ -255,6 +273,13 @@ class NewspaperGenerator:
             if existing_newspaper
             else []
         )
+        # The stories the guard may be asked about: those placed as loosely
+        # related, and those scored in the band
+        for story in stories.values():
+            if WIDEN_MIN_SCORE <= story.score < MIN_NEWSPAPER_SCORE or any(
+                a.id in placed_widening_ids for a in story.members
+            ):
+                downvotes.expect(story.members)
         kept_widening: list[Story] = []
         widening_story_ids: set[int] = set()
         for story in stories.values():
@@ -553,7 +578,9 @@ class NewspaperGenerator:
         for article_id, section in article_section_map.items():
             article = articles_by_id.get(article_id)
             if article:
-                appearances = article.newspaper_appearances or {}
+                appearances = dict(article.newspaper_appearances or {})
+                if appearances.get(target_date_str) == section:
+                    continue  # already recorded: the row stays as it is
                 appearances[target_date_str] = section
                 article.newspaper_appearances = appearances
                 # Mark as modified for SQLAlchemy to detect JSON change

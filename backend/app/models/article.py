@@ -10,9 +10,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    inspect,
     text,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Session, deferred, relationship, undefer
 
 from app.core.clock import utcnow
 from app.core.database import Base
@@ -23,6 +24,33 @@ class Article(Base):
     __table_args__ = (
         Index("ix_articles_user_published", "user_id", "published_date"),
         Index("ix_articles_user_category", "user_id", "category_id"),
+        # These indexes answer the newspaper's filters without reading the
+        # rows of all kept articles: recent articles and the source
+        # preferences (which read only the columns listed here) ...
+        Index(
+            "ix_articles_user_created",
+            "user_id",
+            "created_at",
+            "feed_id",
+            "opened_at",
+            "user_vote",
+            "vote_updated_at",
+        ),
+        # ... the articles placed in an edition lately (SQLite only: the
+        # appearances are JSON, which PostgreSQL cannot put in such an index,
+        # and Curio runs on SQLite; only the copy of 1.x data uses PostgreSQL)
+        Index(
+            "ix_articles_user_updated",
+            "user_id",
+            "updated_at",
+            "newspaper_appearances",
+        ).ddl_if(dialect="sqlite"),
+        # ... the members of a story, and when they came ...
+        Index(
+            "ix_articles_user_duplicate_of", "user_id", "duplicate_of_id", "created_at"
+        ),
+        # ... and the reader's down-votes, with the time of their last change
+        Index("ix_articles_user_vote", "user_id", "user_vote", "updated_at"),
         # Every user has their own copy of an article, once per link
         UniqueConstraint("user_id", "link", name="uq_articles_user_link"),
     )
@@ -40,7 +68,6 @@ class Article(Base):
     title = Column(String, nullable=False)
     link = Column(String, nullable=False, index=True)
     description = Column(Text)
-    content = Column(Text)
     author = Column(String)
     published_date = Column(DateTime, index=True)
     # The publisher's name, for an article a topic found on another site
@@ -91,13 +118,6 @@ class Article(Base):
     update_of_id = Column(
         Integer, ForeignKey("articles.id", ondelete="SET NULL"), nullable=True
     )
-    # Embeddings as JSON text; compared in Python
-    # Note: Despite the name, this field stores embeddings generated from title+summary
-    # for better duplicate detection accuracy
-    title_embedding = Column(
-        Text, nullable=True
-    )  # OpenAI embedding for similarity (JSON array)
-
     # The source puts the article behind a paywall
     paywalled = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
@@ -110,12 +130,6 @@ class Article(Base):
     paywall_check_attempts = Column(
         Integer, default=0, nullable=False, server_default=text("0")
     )
-    # The main text of the article's page, plain text, when the feed sent only
-    # a teaser. Only for the AI's rating: never part of an API response.
-    full_text = Column(Text, nullable=True)
-    # A newsletter issue that is one long text: its sanitised HTML, shown in
-    # Curio's reading view (no page at a source; the link is internal)
-    newsletter_html = Column(Text, nullable=True)
 
     # Newspaper tracking
     # Format: {"2025-01-15": "today", "2025-01-16": "technology"}
@@ -143,6 +157,20 @@ class Article(Base):
     seen_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utcnow, index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+    # The large texts come last in a row, so that reading the columns above
+    # never reads them too. The ones marked deferred are loaded only when
+    # used (use ``undefer`` in a query that needs them for many articles).
+    # A newsletter issue that is one long text: its sanitised HTML, shown in
+    # Curio's reading view (no page at a source; the link is internal)
+    newsletter_html = Column(Text, nullable=True)
+    content = deferred(Column(Text))
+    # The main text of the article's page, plain text, when the feed sent only
+    # a teaser. Only for the AI's rating: never part of an API response.
+    full_text = deferred(Column(Text, nullable=True))
+    # The embedding (JSON array) of the subject line, else title and summary,
+    # for matching stories and down-votes; compared in Python
+    title_embedding = deferred(Column(Text, nullable=True))
 
     # Relationships
     user = relationship("User", back_populates="articles")
@@ -189,3 +217,28 @@ class Article(Base):
     @property
     def has_reading_view(self) -> bool:
         return self.newsletter_html is not None
+
+
+# The large texts an API response with the whole article carries
+RESPONSE_TEXTS = (Article.content, Article.title_embedding)
+
+
+def with_texts(*columns) -> tuple:
+    """Loader options that read these deferred columns with the articles
+    (all of ``RESPONSE_TEXTS`` when none are named)."""
+    return tuple(undefer(column) for column in columns or RESPONSE_TEXTS)
+
+
+def load_texts(db: Session, articles, *columns) -> None:
+    """Read deferred columns of articles already loaded, in one statement,
+    instead of one statement per article when they are first used."""
+    missing = [
+        a
+        for a in articles
+        if a.id is not None
+        and inspect(a).unloaded & {c.key for c in (columns or RESPONSE_TEXTS)}
+    ]
+    if missing:
+        db.query(Article).options(*with_texts(*columns)).filter(
+            Article.id.in_([a.id for a in missing])
+        ).all()

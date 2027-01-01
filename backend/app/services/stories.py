@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from sqlalchemy import select, union_all
 from sqlalchemy.orm import Session
 
 from app.core.clock import utcnow
@@ -217,10 +218,16 @@ def load_stories(
     ids = list(story_ids)
     for i in range(0, len(ids), 500):
         chunk = ids[i : i + 500]
-        query = db.query(Article).filter(
-            Article.user_id == user_id,
-            Article.id.in_(chunk) | Article.duplicate_of_id.in_(chunk),
+        # The roots and the members of the stories: the ids come from two
+        # index searches in one statement; as one condition joined with "or",
+        # SQLite would read every article of the reader
+        ids_in_stories = union_all(
+            select(Article.id).where(Article.user_id == user_id, Article.id.in_(chunk)),
+            select(Article.id).where(
+                Article.user_id == user_id, Article.duplicate_of_id.in_(chunk)
+            ),
         )
+        query = db.query(Article).filter(Article.id.in_(ids_in_stories))
         if processed_only:
             query = query.filter(Article.summary.isnot(None))
         for a in query.all():

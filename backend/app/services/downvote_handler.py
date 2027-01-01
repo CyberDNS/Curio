@@ -6,11 +6,40 @@ from sklearn.cluster import KMeans
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.article import Article
+from app.models.article import Article, with_texts
 from app.services import ai_usage
 from app.services.llm_client import create_chat_client
 
 logger = logging.getLogger(__name__)
+
+# The prototypes last computed per reader, with the down-votes they were
+# computed from (id and time of the last change of each). Clustering all
+# down-votes again for every newspaper would cost more the more a reader
+# votes down; as long as these are the same, the result is the same.
+_prototype_cache: dict[int, tuple[tuple, int, list[np.ndarray]]] = {}
+
+
+def warm_prototypes() -> int:
+    """Compute the down-vote prototypes of every active reader, so that the
+    first newspaper after a start does not wait for them. Runs in the
+    background at startup, in a session of its own; returns the readers done."""
+    from app.core.database import SessionLocal
+    from app.models.user import User, UserState
+
+    db = SessionLocal()
+    try:
+        user_ids = [
+            user_id
+            for (user_id,) in db.query(User.id).filter(User.state == UserState.ACTIVE)
+        ]
+        for user_id in user_ids:
+            DownvoteHandler(db, user_id).get_prototypes()
+        return len(user_ids)
+    except Exception as e:
+        logger.warning(f"Could not prepare the down-vote prototypes: {e!r}")
+        return 0
+    finally:
+        db.close()
 
 
 class DownvoteHandler:
@@ -39,6 +68,7 @@ class DownvoteHandler:
         """Load all downvoted articles with embeddings for this user."""
         return (
             self.db.query(Article)
+            .options(*with_texts(Article.title_embedding))
             .filter(
                 Article.user_id == self.user_id,
                 Article.user_vote == -1,
@@ -46,6 +76,32 @@ class DownvoteHandler:
             )
             .all()
         )
+
+    def _downvote_versions(self) -> tuple:
+        """The reader's down-votes as (id, time of the last change), read from
+        an index alone: whether the prototypes can be reused."""
+        return tuple(
+            sorted(
+                self.db.query(Article.id, Article.updated_at)
+                .filter(Article.user_id == self.user_id, Article.user_vote == -1)
+                .all()
+            )
+        )
+
+    def _cached_prototypes(self, force_rebuild: bool = False) -> list[np.ndarray]:
+        """The prototypes, computed again only when the down-votes changed."""
+        versions = self._downvote_versions()
+        cached = _prototype_cache.get(self.user_id)
+        if cached is not None and cached[0] == versions and not force_rebuild:
+            self._downvote_count = cached[1]
+            return list(cached[2])
+        prototypes = self._compute_prototypes()
+        _prototype_cache[self.user_id] = (
+            versions,
+            self._downvote_count,
+            list(prototypes),
+        )
+        return prototypes
 
     def _compute_prototypes(self, max_prototypes: int = 10) -> list[np.ndarray]:
         """
@@ -120,11 +176,11 @@ class DownvoteHandler:
         """
         Get prototype vectors, computing them if needed.
 
-        Prototypes are cached in memory for the lifetime of the handler instance.
-        Call with force_rebuild=True to recompute after new downvotes.
+        Prototypes are kept in memory, and computed again when the reader's
+        down-votes change. Call with force_rebuild=True to recompute anyway.
         """
         if self._prototypes is None or force_rebuild:
-            self._prototypes = self._compute_prototypes()
+            self._prototypes = self._cached_prototypes(force_rebuild)
         return self._prototypes
 
     def cosine_similarity(self, vec1: np.ndarray, vec2: np.ndarray) -> float:

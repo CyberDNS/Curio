@@ -12,7 +12,7 @@ import openai
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
-from app.models.article import Article
+from app.models.article import Article, with_texts
 from app.models.category import Category
 from app.models.settings import UserSettings
 from app.models.user import User, UserState
@@ -336,7 +336,12 @@ class LLMProcessor:
         async with _article_lock(article_id):
             try:
                 with self.session_factory() as session:
-                    article = session.get(Article, article_id)
+                    # Detached for the AI call: what it reads is loaded now
+                    article = session.get(
+                        Article,
+                        article_id,
+                        options=with_texts(Article.content, Article.full_text),
+                    )
                     if (
                         article is None
                         or article.summary is not None
