@@ -76,7 +76,9 @@ describe("Newspaper (home page)", () => {
   });
 
   it("falls back to the latest articles while no newspaper exists", async () => {
-    vi.mocked(api.getTodayNewspaper).mockRejectedValue(new Error("404"));
+    vi.mocked(api.getTodayNewspaper).mockRejectedValue(
+      Object.assign(new Error("Not found"), { response: { status: 404 } })
+    );
     vi.mocked(api.getArticles).mockResolvedValue([
       buildArticle({ llm_title: "Fresh unsorted story" }),
     ]);

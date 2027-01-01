@@ -1,21 +1,22 @@
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router";
+import { useAuth } from "../contexts/AuthContext";
 
 const AuthCallbackPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    // Auth token is now set via HttpOnly cookie by the backend
-    // No need to extract from URL or store in localStorage
-
-    // Dispatch custom event to notify AuthContext to check auth
+    // Auth token is now set via HttpOnly cookie by the backend; the
+    // AuthContext checks it again
     window.dispatchEvent(new Event("authUpdate"));
+  }, []);
 
-    // Navigate to home after a short delay to allow auth check
-    setTimeout(() => {
-      navigate("/", { replace: true });
-    }, 500);
-  }, [navigate]);
+  useEffect(() => {
+    // Signed in, the AuthContext opens the page the reader asked for;
+    // without a session, back to the login page
+    if (!isLoading && !user) navigate("/login", { replace: true });
+  }, [user, isLoading, navigate]);
 
   return (
     <div className="min-h-screen flex items-center justify-center">

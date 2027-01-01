@@ -86,6 +86,21 @@ function announceRefusal(reason: AccessRefusal) {
   window.dispatchEvent(new CustomEvent("authRefused", { detail: reason }));
 }
 
+/** A refresh that gets no answer in this time fails, without a sign-out */
+const REFRESH_TIMEOUT_MS = 15_000;
+
+/**
+ * An edition or its articles that take longer than this are asked again
+ * instead of being waited for without end
+ */
+export const EDITION_TIMEOUT_MS = 30_000;
+
+/** The server answered the refresh with a clear no (401 or 403) */
+function refreshRefused(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  return status === 401 || status === 403;
+}
+
 // Response interceptor to handle token refresh on 401 errors
 api.interceptors.response.use(
   (response) => response,
@@ -126,7 +141,7 @@ api.interceptors.response.use(
         await axios.post(
           `${API_BASE_URL}/auth/refresh`,
           {},
-          { withCredentials: true }
+          { withCredentials: true, timeout: REFRESH_TIMEOUT_MS }
         );
 
         // Token refreshed successfully, process queued requests
@@ -139,11 +154,13 @@ api.interceptors.response.use(
         // Refresh failed, process queue with error
         processQueue(refreshError);
 
-        // Dispatch event to trigger logout/redirect to login
+        // Dispatch event to trigger logout/redirect to login. Only the
+        // server saying no ends the session: a network gap, a timeout or a
+        // server error only fails this request
         const refusal = refusalOf(refreshError);
         if (refusal) {
           announceRefusal(refusal);
-        } else {
+        } else if (refreshRefused(refreshError)) {
           window.dispatchEvent(new Event("authExpired"));
         }
 
@@ -459,12 +476,15 @@ export const getTodayNewspaper = async (
   if (section) params.section = section;
   const { data } = await api.get("/newspapers/today", {
     params: Object.keys(params).length ? params : undefined,
+    timeout: EDITION_TIMEOUT_MS,
   });
   return data;
 };
 
 export const getNewspaperByDate = async (date: string): Promise<Newspaper> => {
-  const { data } = await api.get(`/newspapers/date/${date}`);
+  const { data } = await api.get(`/newspapers/date/${date}`, {
+    timeout: EDITION_TIMEOUT_MS,
+  });
   return data;
 };
 
@@ -503,6 +523,7 @@ export const getNewspaperArticles = async (
 ): Promise<Article[]> => {
   const { data } = await api.get(`/newspapers/${newspaperId}/articles`, {
     params: { section },
+    timeout: EDITION_TIMEOUT_MS,
   });
   return data;
 };

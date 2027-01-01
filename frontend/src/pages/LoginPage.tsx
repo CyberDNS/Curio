@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../contexts/AuthContext";
 import { LogIn } from "lucide-react";
+import { takeReturnTarget } from "../services/returnTarget";
 
 const LoginPage: React.FC = () => {
   const { user, login, isLoading } = useAuth();
@@ -13,9 +14,9 @@ const LoginPage: React.FC = () => {
   const pending = error === "pending";
 
   useEffect(() => {
-    // If user is already logged in, redirect to home
+    // Already signed in: on to the page the reader asked for, or home
     if (user) {
-      navigate("/", { replace: true });
+      navigate(takeReturnTarget() ?? "/", { replace: true });
     }
   }, [user, navigate]);
 
