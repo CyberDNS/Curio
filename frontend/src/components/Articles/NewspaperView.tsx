@@ -15,6 +15,7 @@ import { MENU_COUNTS_KEY, refreshMenuCounts } from "../../hooks/articleCache";
 import { useNewspaper } from "../../contexts/NewspaperContext";
 import { ArticleLayoutView } from "./index";
 import type { ViewMode } from "./useViewMode";
+import type { Article, Newspaper } from "../../types";
 import {
   ServiceNotices,
   ReaderHints,
@@ -68,32 +69,18 @@ export default function NewspaperView({
     ? { staleTime: Infinity, gcTime: 0, refetchOnReconnect: false }
     : {};
 
-  const {
-    data: newspaper,
-    isLoading: isLoadingNewspaper,
-    refetch: rebuildNewspaper,
-  } = useQuery({
-    queryKey: isToday ? ["newspaper", dateKey, visit] : ["newspaper", dateKey],
-    queryFn: () =>
-      isToday ? getTodayNewspaper(true) : getNewspaperByDate(dateKey),
-    retry: false,
-    ...holdStill,
-  });
-
-  // Get articles for the newspaper (filtered by section if categorySlug provided)
   const section = categorySlug || "today";
-  const { data: articles = [], isLoading: isLoadingArticles } = useQuery({
-    // A rebuilt edition keeps its id, so its time tells the versions apart
-    queryKey: [
-      "newspaper",
-      "articles",
-      newspaper?.id,
-      section,
-      newspaper?.updated_at,
-    ],
-    queryFn: async () => {
-      const list = await getNewspaperArticles(newspaper!.id, section);
-      // The saved state comes with the articles: no card asks on its own
+  // A rebuilt edition keeps its id, so its time tells the versions apart
+  const articlesKey = (paper?: Newspaper) => [
+    "newspaper",
+    "articles",
+    paper?.id,
+    section,
+    paper?.updated_at,
+  ];
+  /** The saved state comes with the articles: no card asks on its own */
+  const rememberSavedState = useCallback(
+    (list: Article[]) => {
       for (const article of list) {
         if (article.is_saved === undefined) continue;
         queryClient.setQueryData(savedStateKey(article.id), {
@@ -101,6 +88,38 @@ export default function NewspaperView({
           saved_article_id: article.saved_article_id ?? null,
         });
       }
+    },
+    [queryClient]
+  );
+
+  const {
+    data: newspaper,
+    isLoading: isLoadingNewspaper,
+    refetch: rebuildNewspaper,
+  } = useQuery({
+    queryKey: isToday ? ["newspaper", dateKey, visit] : ["newspaper", dateKey],
+    queryFn: async () => {
+      if (!isToday) return getNewspaperByDate(dateKey);
+      // Today's edition comes with this page's articles in one request, so
+      // the first article shows without a second round trip
+      const paper = await getTodayNewspaper(true, section);
+      if (Array.isArray(paper.articles)) {
+        rememberSavedState(paper.articles);
+        queryClient.setQueryData(articlesKey(paper), paper.articles);
+      }
+      return paper;
+    },
+    retry: false,
+    ...holdStill,
+  });
+
+  // Get articles for the newspaper (filtered by section if categorySlug
+  // provided); for today's edition they usually came with it already
+  const { data: articles = [], isLoading: isLoadingArticles } = useQuery({
+    queryKey: articlesKey(newspaper),
+    queryFn: async () => {
+      const list = await getNewspaperArticles(newspaper!.id, section);
+      rememberSavedState(list);
       return list;
     },
     enabled: !!newspaper,

@@ -83,7 +83,7 @@ describe("The front page holds still", () => {
   it("puts the edition together when it opens", async () => {
     await renderFrontPage();
 
-    expect(api.getTodayNewspaper).toHaveBeenCalledWith(true);
+    expect(api.getTodayNewspaper).toHaveBeenCalledWith(true, "today");
     expect(freshCalls()).toBe(1);
     expect(articleListCalls()).toBe(1);
   });
@@ -162,5 +162,42 @@ describe("The front page holds still", () => {
     renderPage(<HomePage />, { queryClient: view.queryClient });
     await screen.findByText("Story that arrived later");
     expect(freshCalls()).toBe(2);
+  });
+});
+
+describe("Today's edition brings its articles along", () => {
+  beforeEach(() => {
+    // As the server answers: a fresh edition asked for with a section
+    // carries that section's articles
+    vi.mocked(api.getTodayNewspaper).mockImplementation(async (fresh, section) => {
+      if (fresh) {
+        rebuilds += 1;
+        stored = { ...stored, updated_at: `2026-12-27T10:0${rebuilds}:00Z` };
+      }
+      return section ? { ...stored, articles: frontPage } : stored;
+    });
+  });
+
+  it("shows the first article without a second request", async () => {
+    await renderFrontPage();
+
+    expect(api.getTodayNewspaper).toHaveBeenCalledWith(true, "today");
+    expect(titles()).toEqual(["First story", "Second story"]);
+    expect(articleListCalls()).toBe(0);
+  });
+
+  it("holds still, and coming back shows what is new in one request", async () => {
+    const { user } = await renderFrontPage();
+
+    newerEditionArrives();
+    await act(() => vi.advanceTimersByTimeAsync(NEWER_EDITION_CHECK_MS + 1000));
+    expect(titles()).toEqual(["First story", "Second story"]);
+
+    await user.click(await screen.findByRole("button", { name: /New articles/ }));
+
+    expect(await screen.findByText("Story that arrived later")).toBeInTheDocument();
+    expect(freshCalls()).toBe(2);
+    expect(articleListCalls()).toBe(0);
+    expect(titles()).toEqual(["Story that arrived later", "First story", "Second story"]);
   });
 });

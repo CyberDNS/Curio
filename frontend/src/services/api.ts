@@ -445,11 +445,20 @@ export const runFullUpdate = async (): Promise<{
  * Today's edition. With `fresh` the server puts it together again first,
  * which the front page asks for when the reader comes back.
  */
+/**
+ * Today's edition; ``fresh`` puts it together again first. With a ``section``
+ * the answer also carries that section's articles, so the page needs no
+ * second request before it can show them.
+ */
 export const getTodayNewspaper = async (
-  fresh: boolean = false
+  fresh: boolean = false,
+  section?: string
 ): Promise<Newspaper> => {
+  const params: Record<string, string | boolean> = {};
+  if (fresh) params.fresh = true;
+  if (section) params.section = section;
   const { data } = await api.get("/newspapers/today", {
-    params: fresh ? { fresh: true } : undefined,
+    params: Object.keys(params).length ? params : undefined,
   });
   return data;
 };
