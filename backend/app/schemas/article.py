@@ -192,3 +192,15 @@ class LearnedSubject(BaseModel):
     last_opened_at: UTCDateTime
     example_titles: list[str]  # Newest first
     sources: list[str]
+
+
+class NewspaperArticle(Article):
+    """An article as the newspaper pages show it: without what the cards
+    never read (the embedding, the full text, the edition history), and with
+    whether the reader saved it, so no card has to ask on its own."""
+
+    content: str | None = Field(default=None, exclude=True)
+    title_embedding: str | None = Field(default=None, exclude=True)
+    newspaper_appearances: dict[str, str] | None = Field(default=None, exclude=True)
+    is_saved: bool = False
+    saved_article_id: int | None = None

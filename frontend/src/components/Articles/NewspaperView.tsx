@@ -10,6 +10,7 @@ import {
   getFeeds,
   getUnreadCounts,
 } from "../../services/api";
+import { savedStateKey } from "./savedState";
 import { MENU_COUNTS_KEY, refreshMenuCounts } from "../../hooks/articleCache";
 import { useNewspaper } from "../../contexts/NewspaperContext";
 import { ArticleLayoutView } from "./index";
@@ -50,6 +51,7 @@ export default function NewspaperView({
 }: NewspaperViewProps) {
   const { selectedDate, followsToday, catchUpWithToday } = useNewspaper();
   const status = useAppStatus();
+  const queryClient = useQueryClient();
   const dateKey = format(selectedDate, "yyyy-MM-dd");
   // Today stays Today past midnight until the reader comes back: a re-render
   // never swaps the page for the stored edition of that date
@@ -89,7 +91,18 @@ export default function NewspaperView({
       section,
       newspaper?.updated_at,
     ],
-    queryFn: () => getNewspaperArticles(newspaper!.id, section),
+    queryFn: async () => {
+      const list = await getNewspaperArticles(newspaper!.id, section);
+      // The saved state comes with the articles: no card asks on its own
+      for (const article of list) {
+        if (article.is_saved === undefined) continue;
+        queryClient.setQueryData(savedStateKey(article.id), {
+          is_saved: article.is_saved,
+          saved_article_id: article.saved_article_id ?? null,
+        });
+      }
+      return list;
+    },
     enabled: !!newspaper,
     ...holdStill,
   });
@@ -125,7 +138,6 @@ export default function NewspaperView({
   }, [isToday, comeBack]);
 
   // The page was put together again: the menu's counts follow it
-  const queryClient = useQueryClient();
   useEffect(() => {
     if (isToday && newspaper) refreshMenuCounts(queryClient);
   }, [isToday, newspaper, queryClient]);

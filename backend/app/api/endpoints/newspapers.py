@@ -8,9 +8,9 @@ from app.core.database import get_db
 from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
+from app.models.saved_article import SavedArticle
 from app.models.user import User
-from app.schemas.article import Article as ArticleSchema
-from app.schemas.article import StorySource
+from app.schemas.article import NewspaperArticle, StorySource
 from app.schemas.newspaper import Newspaper as NewspaperSchema
 from app.services.newspaper_generator import NewspaperGenerator
 from app.services.stories import load_stories, was_seen
@@ -121,7 +121,7 @@ async def regenerate_today_newspaper(
     }
 
 
-@router.get("/{newspaper_id}/articles", response_model=list[ArticleSchema])
+@router.get("/{newspaper_id}/articles", response_model=list[NewspaperArticle])
 async def get_newspaper_articles(
     newspaper_id: int,
     section: str | None = Query(
@@ -200,6 +200,15 @@ async def get_newspaper_articles(
         )
         .all()
     )
+    # Whether the reader saved each article, in one query for the page
+    saved_ids = dict(
+        db.query(SavedArticle.article_id, SavedArticle.id)
+        .filter(
+            SavedArticle.user_id == current_user.id,
+            SavedArticle.article_id.in_([a.id for a in articles]),
+        )
+        .all()
+    )
     result = []
     listed_stories = set()
     for article in articles:
@@ -208,7 +217,9 @@ async def get_newspaper_articles(
         listed_stories.add(article.story_id)
         story = stories[article.story_id]
         story.lead = article  # as chosen when the edition was put together
-        data = ArticleSchema.model_validate(article)
+        data = NewspaperArticle.model_validate(article)
+        data.saved_article_id = saved_ids.get(article.id)
+        data.is_saved = data.saved_article_id is not None
         earlier = story.earlier_ids
         data.story_sources = [
             StorySource.model_validate(a).model_copy(

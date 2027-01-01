@@ -154,6 +154,9 @@ export interface Article {
   widens_view?: boolean;
   /** The section of such a story, if it has one */
   widens_view_section?: string | null;
+  /** Only on the newspaper pages: whether the reader saved it */
+  is_saved?: boolean;
+  saved_article_id?: number | null;
   created_at: string;
   updated_at: string;
 }
