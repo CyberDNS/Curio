@@ -8,13 +8,15 @@ Also removes orphaned image files and opens past their retention.
 """
 
 import logging
+import time
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, not_, or_, select
+from sqlalchemy import and_, delete, exists, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import as_utc, utcnow
 from app.core.config import settings
+from app.core.database import begin_write
 from app.models.article import Article
 from app.models.article_open import ArticleOpen
 from app.models.saved_article import SavedArticle
@@ -29,6 +31,13 @@ from app.services.image_storage import (
 from app.services.subject_learning import prune_opens
 
 logger = logging.getLogger(__name__)
+
+# Articles deleted in one write transaction. Small enough that the lock is
+# held for a few milliseconds, large enough that many go quickly.
+PORTION_SIZE = 200
+# The pause between two portions, in seconds: SQLite's busy handler is not
+# fair, so without it a waiting writer might not get the lock in between
+PAUSE_SECONDS = 0.05
 
 
 def _deletable(cutoff_date):
@@ -72,45 +81,32 @@ class ArticleCleanupService:
         )
 
         cutoff_date = utcnow() - timedelta(days=days_to_keep)
+        deletable = _deletable(cutoff_date)
 
-        # Articles older than the cutoff that are neither saved nor a recent
-        # down-vote of their reader
-        articles_to_delete = (
-            self.db.query(Article).filter(_deletable(cutoff_date)).all()
-        )
+        # The candidates, read without holding the write lock
+        candidate_ids = [
+            article_id
+            for (article_id,) in self.db.query(Article.id)
+            .filter(deletable)
+            .order_by(Article.id)
+            .all()
+        ]
 
-        # Collect image URLs before deletion
-        image_urls_to_clean = []
-        for article in articles_to_delete:
-            if article.image_urls:
-                image_urls_to_clean.extend(article.image_urls)
+        # Deleted in portions, each in a short write transaction of its own,
+        # so that readers building their edition never wait long for the lock
+        article_ids: list[int] = []
+        image_urls_to_clean: list[str] = []
+        for start in range(0, len(candidate_ids), PORTION_SIZE):
+            if start:
+                # Let the writers that waited meanwhile go first
+                time.sleep(PAUSE_SECONDS)
+            portion = candidate_ids[start : start + PORTION_SIZE]
+            deleted, image_urls = self._delete_portion(portion, deletable)
+            article_ids.extend(deleted)
+            image_urls_to_clean.extend(image_urls)
 
-        deleted_count = len(articles_to_delete)
-        article_ids = [a.id for a in articles_to_delete]
-
-        # Delete articles
-        if deleted_count > 0:
-            # First, break circular dependencies by setting duplicate_of_id
-            # and update_of_id to NULL for any articles that reference
-            # articles being deleted
-            article_ids_set = set(article_ids)
-            self.db.query(Article).filter(
-                Article.duplicate_of_id.in_(article_ids_set)
-            ).update({"duplicate_of_id": None}, synchronize_session=False)
-            self.db.query(Article).filter(
-                Article.update_of_id.in_(article_ids_set)
-            ).update({"update_of_id": None}, synchronize_session=False)
-            # Opens stay, without their article
-            self.db.query(ArticleOpen).filter(
-                ArticleOpen.article_id.in_(article_ids_set)
-            ).update({"article_id": None}, synchronize_session=False)
-            self.db.commit()
-
-            # Now delete the articles
-            for article in articles_to_delete:
-                self.db.delete(article)
-
-            self.db.commit()
+        deleted_count = len(article_ids)
+        if deleted_count:
             logger.info(f"Deleted {deleted_count} old articles")
         else:
             logger.info("No old articles to delete")
@@ -130,6 +126,41 @@ class ArticleCleanupService:
             "cleaned_images": cleaned_images,
             "pruned_opens": pruned_opens,
         }
+
+    def _delete_portion(self, ids: list[int], deletable) -> tuple[list[int], list]:
+        """Delete these articles if they may still go, in one transaction.
+
+        Returns the ids deleted and their image URLs. Whatever pointed at them
+        stays without the link: other articles of their story or update, and
+        the reader's opens.
+        """
+        try:
+            begin_write(self.db)
+            # Checked again under the lock: one may have been saved meanwhile
+            rows = (
+                self.db.query(Article.id, Article.image_urls)
+                .filter(Article.id.in_(ids), deletable)
+                .all()
+            )
+            deleted = [row.id for row in rows]
+            if deleted:
+                self.db.query(Article).filter(
+                    Article.duplicate_of_id.in_(deleted)
+                ).update({"duplicate_of_id": None}, synchronize_session=False)
+                self.db.query(Article).filter(Article.update_of_id.in_(deleted)).update(
+                    {"update_of_id": None}, synchronize_session=False
+                )
+                # Opens stay, without their article
+                self.db.query(ArticleOpen).filter(
+                    ArticleOpen.article_id.in_(deleted)
+                ).update({"article_id": None}, synchronize_session=False)
+                self.db.execute(delete(Article).where(Article.id.in_(deleted)))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        image_urls = [url for row in rows for url in (row.image_urls or [])]
+        return deleted, image_urls
 
     def cleanup_orphaned_images(self, candidate_urls: list[str] | None = None) -> int:
         """

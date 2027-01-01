@@ -51,6 +51,9 @@ class Article(Base):
         ),
         # ... and the reader's down-votes, with the time of their last change
         Index("ix_articles_user_vote", "user_id", "user_vote", "updated_at"),
+        # Deleting an article makes SQLite look for the rows that point at it
+        Index("ix_articles_duplicate_of", "duplicate_of_id"),
+        Index("ix_articles_update_of", "update_of_id"),
         # Every user has their own copy of an article, once per link
         UniqueConstraint("user_id", "link", name="uq_articles_user_link"),
     )

@@ -13,7 +13,11 @@ class ArticleOpen(Base):
     """
 
     __tablename__ = "article_opens"
-    __table_args__ = (Index("ix_article_opens_user_opened", "user_id", "opened_at"),)
+    __table_args__ = (
+        Index("ix_article_opens_user_opened", "user_id", "opened_at"),
+        # Deleting an article makes SQLite look for the opens that point at it
+        Index("ix_article_opens_article", "article_id"),
+    )
 
     id = Column(Integer, primary_key=True)
     user_id = Column(
