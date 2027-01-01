@@ -299,8 +299,8 @@ describe("Dismiss", () => {
       expect(api.downvoteArticle).not.toHaveBeenCalled();
       expect(titles()).toEqual(["Unread story", "Story already read"]);
       expect(articleElement("Unread story")).toHaveAttribute("data-dismissed", "true");
-      // Dismissing is not opening: the badge stays
-      expect(articleWith("Unread story").getByText("New")).toBeInTheDocument();
+      // Dismissing needs the article on screen: it is seen, no longer new
+      expect(articleWith("Unread story").getByText("New")).not.toBeVisible();
 
       await user.click(articleWith("Unread story").getByRole("button", { name: "Undo" }));
 

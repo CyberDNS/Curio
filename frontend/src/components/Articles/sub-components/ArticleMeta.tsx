@@ -45,7 +45,12 @@ export default function ArticleMeta({
 
   const isRecommended = article.relevance_score >= 0.6;
 
-  const showsBadge = config.newBadge && !article.is_shown && !article.is_read;
+  // New: not seen, opened or dismissed (the server tells for the whole story)
+  const showsBadge =
+    config.newBadge &&
+    !article.is_shown &&
+    !article.is_read &&
+    !article.is_dismissed;
   // Once the badge was drawn, its space stays until the article is opened
   const [badgeWasShown, setBadgeWasShown] = useState(false);
   if (showsBadge && !badgeWasShown) setBadgeWasShown(true);

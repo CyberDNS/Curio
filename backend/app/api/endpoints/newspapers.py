@@ -13,7 +13,7 @@ from app.schemas.article import Article as ArticleSchema
 from app.schemas.article import StorySource
 from app.schemas.newspaper import Newspaper as NewspaperSchema
 from app.services.newspaper_generator import NewspaperGenerator
-from app.services.stories import load_stories
+from app.services.stories import load_stories, was_seen
 
 router = APIRouter()
 
@@ -223,6 +223,9 @@ async def get_newspaper_articles(
         current = story.current
         counted = current if article in current else story.members
         data.is_dismissed = any(a.is_dismissed for a in counted)
+        # Seen counts for the whole story too: a story seen through another
+        # article is no longer new when this one leads it
+        data.is_shown = was_seen(counted)
         # A story that came back as an update links to what the reader saw
         seen = story.seen_before_update
         if seen is not None and article.id not in earlier:

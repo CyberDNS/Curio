@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Loader2, AlertCircle, ArrowUp } from "lucide-react";
 import {
@@ -8,7 +8,9 @@ import {
   getNewspaperArticles,
   getArticles,
   getFeeds,
+  getUnreadCounts,
 } from "../../services/api";
+import { MENU_COUNTS_KEY, refreshMenuCounts } from "../../hooks/articleCache";
 import { useNewspaper } from "../../contexts/NewspaperContext";
 import { ArticleLayoutView } from "./index";
 import type { ViewMode } from "./useViewMode";
@@ -122,22 +124,47 @@ export default function NewspaperView({
       document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [isToday, comeBack]);
 
+  // The page was put together again: the menu's counts follow it
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (isToday && newspaper) refreshMenuCounts(queryClient);
+  }, [isToday, newspaper, queryClient]);
+
   // Whether a newer edition has articles this page does not show. It reads
   // the stored edition (article ids only), never the article list.
   const { data: latestEdition } = useQuery({
     queryKey: ["front-page-check", newspaper?.id, newspaper?.updated_at],
     queryFn: () => getTodayNewspaper(),
-    enabled: isFrontPage && !!newspaper,
+    enabled: isToday && !!newspaper,
     refetchInterval: NEWER_EDITION_CHECK_MS,
     staleTime: NEWER_EDITION_CHECK_MS,
     gcTime: 0,
     retry: false,
   });
-  const onPage = new Set(newspaper?.structure.today ?? []);
-  const hasNewerEdition =
-    isFrontPage &&
+  const sectionIds = (paper: typeof newspaper) =>
+    (categorySlug
+      ? paper?.structure.categories?.[categorySlug]
+      : paper?.structure.today) ?? [];
+  const onPage = new Set(sectionIds(newspaper));
+  const hasMoreInEdition =
+    isToday &&
     !!latestEdition &&
-    latestEdition.structure.today.some((id) => !onPage.has(id));
+    sectionIds(latestEdition).some((id) => !onPage.has(id));
+
+  // A section also gets stories that only left Today, so it offers the newer
+  // edition only when the menu counts stories not yet seen that this page
+  // does not show
+  const { data: menuCounts } = useQuery({
+    queryKey: MENU_COUNTS_KEY,
+    queryFn: () => getUnreadCounts(),
+    enabled: hasMoreInEdition && !!categorySlug,
+  });
+  const newOnPage = articles.filter(
+    (a) => !a.is_shown && !a.is_read && !a.is_dismissed
+  ).length;
+  const hasNewerEdition =
+    hasMoreInEdition &&
+    (!categorySlug || (menuCounts?.[categorySlug] ?? 0) > newOnPage);
 
   // Fallback: fetch all articles if no newspaper exists (homepage only)
   const { data: fallbackArticles = [] } = useQuery({
