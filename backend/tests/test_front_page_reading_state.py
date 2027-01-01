@@ -215,56 +215,6 @@ class TestGenerator:
         assert a.newspaper_appearances[yesterday.isoformat()] == "today"
 
     @pytest.mark.asyncio
-    async def test_seen_on_an_earlier_day_fills_places_after_unseen_ones(
-        self, db_session, test_user, tech
-    ):
-        yesterday = date.today() - timedelta(days=1)
-        seen = make_article(db_session, test_user, tech, "seen", 0.8)
-        unseen = make_article(db_session, test_user, tech, "unseen", 0.75)
-        await generate(db_session, test_user, yesterday)
-        seen.is_shown = True
-        db_session.commit()
-
-        paper = await generate(db_session, test_user)
-
-        assert paper.structure["today"] == [unseen.id, seen.id]
-
-    @pytest.mark.asyncio
-    async def test_seen_on_an_earlier_day_without_a_place_stays_away(
-        self, db_session, test_user, tech
-    ):
-        yesterday = date.today() - timedelta(days=1)
-        seen = make_article(db_session, test_user, tech, "seen", 0.78)
-        await generate(db_session, test_user, yesterday)
-        seen.is_shown = True
-        db_session.commit()
-        unseen = [
-            make_article(db_session, test_user, tech, f"unseen-{i}", 0.72)
-            for i in range(4)
-        ]
-
-        paper = await generate(db_session, test_user)
-
-        assert set(paper.structure["today"]) == {a.id for a in unseen}
-        assert seen.id not in paper.structure["categories"].get("tech", [])
-
-    @pytest.mark.asyncio
-    async def test_opened_on_an_earlier_day_does_not_come_back(
-        self, db_session, test_user, tech
-    ):
-        yesterday = date.today() - timedelta(days=1)
-        opened = make_article(db_session, test_user, tech, "opened", 0.8)
-        unseen = make_article(db_session, test_user, tech, "unseen", 0.75)
-        await generate(db_session, test_user, yesterday)
-        opened.is_read = True
-        db_session.commit()
-
-        paper = await generate(db_session, test_user)
-
-        assert paper.structure["today"] == [unseen.id]
-        assert opened.id not in paper.structure["categories"].get("tech", [])
-
-    @pytest.mark.asyncio
     async def test_section_lists_opened_and_dismissed_after_open_ones(
         self, db_session, test_user, tech
     ):

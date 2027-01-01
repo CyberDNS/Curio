@@ -7,6 +7,7 @@ import {
   getTodayNewspaper,
   getNewspaperArticles,
   getArticles,
+  getFeeds,
 } from "../../services/api";
 import { useNewspaper } from "../../contexts/NewspaperContext";
 import { ArticleLayoutView } from "./index";
@@ -145,6 +146,18 @@ export default function NewspaperView({
     enabled: showFallback && !newspaper && !isLoadingNewspaper,
   });
 
+  // An empty front page of a reader with sources means they are up to date;
+  // without sources they still have to add some
+  const frontPageEmpty =
+    isFrontPage && !!newspaper && !isLoadingArticles && articles.length === 0;
+  const { data: feeds, isFetched: feedsChecked } = useQuery({
+    queryKey: ["feeds"],
+    queryFn: getFeeds,
+    enabled: frontPageEmpty,
+    retry: false,
+  });
+  const upToDate = frontPageEmpty && (feeds?.length ?? 0) > 0;
+
   const displayArticles =
     articles.length > 0 ? articles : showFallback ? fallbackArticles : [];
   const isLoading = isLoadingNewspaper || isLoadingArticles;
@@ -231,8 +244,23 @@ export default function NewspaperView({
         />
       )}
 
+      {/* Nothing left to see: a calm line, not an error */}
+      {isEmpty && upToDate && (
+        <div className="text-center py-12">
+          <p className="text-xl font-serif text-newspaper-600">
+            You&rsquo;re up to date.
+          </p>
+          <p className="text-sm text-newspaper-500 mt-2">
+            New stories appear here as they come in.
+          </p>
+        </div>
+      )}
+
       {/* No articles message - Newspaper-style centered text */}
-      {isEmpty && (newspaper || showingFallback) && (
+      {isEmpty &&
+        !upToDate &&
+        (!frontPageEmpty || feedsChecked) &&
+        (newspaper || showingFallback) && (
         <div className="text-center py-12">
           <p className="text-xl font-serif text-newspaper-600">
             {categorySlug

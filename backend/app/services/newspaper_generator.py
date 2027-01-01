@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.core.clock import utcnow
+from app.core.clock import local_day_start, utcnow
 from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
@@ -170,9 +170,11 @@ class NewspaperGenerator:
           score of its stories that were not opened or dismissed, seen ones
           included, so a second look finds as many stories as the first
         - Stories not yet seen fill the places first, then stories that were
-          only seen (on screen for a moment), each the best first: new
-          stories push the lowest rated seen ones off
-        - Never a story that was opened or dismissed
+          only seen (on screen for a moment) on the edition's day, each the
+          best first: new stories push the lowest rated seen ones off
+        - Never a story that was opened or dismissed, and never one that was
+          seen, opened or dismissed on an earlier day: with few new stories
+          Today is shorter
         - Sorted: not yet seen first, then seen, each by importance
 
         Category Sections:
@@ -216,6 +218,9 @@ class NewspaperGenerator:
         if target_date is None:
             target_date = datetime.now().date()
         target_date_str = target_date.isoformat()
+        # What the reader dealt with before the edition's day (the server's
+        # local day) stays out of it
+        day_start = local_day_start(target_date)
 
         existing_articles = []
         if existing_article_ids:
@@ -246,8 +251,8 @@ class NewspaperGenerator:
         # Loosely related stories already on Today stay there like any other
         # story, with two exceptions. Down-votes win: one that is now similar
         # to the reader's down-votes leaves the edition, and so do all of them
-        # when the reader set ``widen_view`` to off. Opened or dismissed, one
-        # goes to its section like any other story. Only seen, one keeps its
+        # when the reader set ``widen_view`` to off. Opened or dismissed, or
+        # seen on an earlier day, one goes to its section like any other story. Only seen, one keeps its
         # place until a new loosely related story needs it.
         widen_choice = widen_view(self.db, user_id)
         downvotes = DownvoteGuard(self.db, user_id)
@@ -262,7 +267,9 @@ class NewspaperGenerator:
             if not any(a.id in placed_widening_ids for a in story.members):
                 continue
             rejected = downvotes.rejects(story.members)
-            if story.opened_or_dismissed and not rejected:
+            if (
+                story.opened_or_dismissed or story.left_front_page_before(day_start)
+            ) and not rejected:
                 continue  # it goes to its section, as a regular story
             widening_story_ids.add(story.id)
             if widen_choice == WIDEN_OFF or rejected:
@@ -276,22 +283,10 @@ class NewspaperGenerator:
 
         # STEP 2: Apply base filters
         # - Must meet minimum score threshold (OR be already in today's edition)
-        # - Exclude stories that appeared in PREVIOUS editions AND were opened
-        #   or dismissed. One that was only seen may fill places left over on
-        #   Today, after every story not yet seen, but does not come back to
-        #   a section.
-
-        # A story that came back as an update counts from the update on: the
-        # earlier part the reader already saw does not keep it out
-        def appeared_before(story: Story) -> bool:
-            return any(
-                d != target_date_str
-                for a in story.current
-                for d in (a.newspaper_appearances or {})
-            )
-
+        # - Exclude stories that were seen, opened or dismissed before the
+        #   edition's day: they are neither on Today nor in a section. A story
+        #   that came back as an update counts from the update on.
         eligible_stories = []
-        carried_over_ids: set[int] = set()
         for story in stories.values():
             if story.id in widening_story_ids:
                 continue  # widening stories are only placed on Today
@@ -303,16 +298,14 @@ class NewspaperGenerator:
             if story.score < MIN_NEWSPAPER_SCORE:
                 continue
 
-            if story.left_front_page and appeared_before(story):
-                if story.opened_or_dismissed:
-                    continue
-                carried_over_ids.add(story.id)
+            if story.left_front_page_before(day_start):
+                continue
 
             eligible_stories.append(story)
 
         logger.info(
             f"After filtering: {len(eligible_stories)} eligible stories "
-            f"(score >= {MIN_NEWSPAPER_SCORE}, not previously opened or dismissed)"
+            f"(score >= {MIN_NEWSPAPER_SCORE}, not dealt with on an earlier day)"
         )
 
         if not eligible_stories and not kept_widening:
@@ -340,8 +333,8 @@ class NewspaperGenerator:
         stories_uncategorized.sort(key=by_importance, reverse=True)
 
         # STEP 4: Select stories for Today section based on quality tiers.
-        # The number of places comes from every story not opened or
-        # dismissed; stories not yet seen take them first, the best first,
+        # The number of places comes from every story that may be on Today
+        # (not opened or dismissed, not seen on an earlier day); stories not yet seen take them first, the best first,
         # and seen ones fill what is left, the best first. A story below the
         # score threshold (one already in the edition, such as a loosely
         # related story that was pushed off) stays in its section only.
@@ -352,7 +345,9 @@ class NewspaperGenerator:
             return [
                 s
                 for s in candidates
-                if not s.opened_or_dismissed and s.score >= MIN_NEWSPAPER_SCORE
+                if not s.opened_or_dismissed
+                and not s.left_front_page_before(day_start)
+                and s.score >= MIN_NEWSPAPER_SCORE
             ]
 
         def fill_places(candidates: list[Story], places: int) -> list[Story]:
@@ -455,7 +450,7 @@ class NewspaperGenerator:
             cat_remaining = [
                 s
                 for s in stories_by_category.get(category.id, [])
-                if s.id not in today_story_ids and s.id not in carried_over_ids
+                if s.id not in today_story_ids
             ]
 
             # Sort: not yet seen first, then seen, then opened or dismissed,

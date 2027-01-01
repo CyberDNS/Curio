@@ -443,6 +443,8 @@ class DuplicateDetector:
                 member.duplicate_of_id = root.id
             if dismissed:
                 member.is_dismissed = True
+                if member.seen_at is None:
+                    member.seen_at = utcnow()
 
     def start_update(self, article: Article, matches: list[Article]) -> None:
         """Bring the stories of the matches back with the article as an update.

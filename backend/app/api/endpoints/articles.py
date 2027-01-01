@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, desc, exists
+from sqlalchemy import and_, desc, exists, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.validation import (
@@ -409,6 +409,8 @@ def update_article(
         setattr(article, key, value)
         if key == "is_read" and value:
             article.is_shown = True  # read implies seen
+        if value and article.seen_at is None:
+            article.seen_at = utcnow()
 
     db.commit()
     db.refresh(article)
@@ -497,6 +499,8 @@ def open_article(
     article.is_shown = True
     if article.opened_at is None:
         article.opened_at = utcnow()
+    if article.seen_at is None:
+        article.seen_at = utcnow()
     record_open(db, article)
     db.commit()
     db.refresh(article)
@@ -516,7 +520,14 @@ def mark_all_read(
     if category_id:
         query = query.filter(Article.category_id == category_id)
 
-    count = query.update({"is_read": True, "is_shown": True})
+    count = query.update(
+        {
+            "is_read": True,
+            "is_shown": True,
+            "seen_at": func.coalesce(Article.seen_at, utcnow()),
+        },
+        synchronize_session=False,
+    )
     db.commit()
     return {"message": f"Marked {count} articles as read"}
 
@@ -539,7 +550,10 @@ def mark_shown(
             Article.id.in_(shown.article_ids),
             Article.is_shown.is_(False),
         )
-        .update({"is_shown": True}, synchronize_session=False)
+        .update(
+            {"is_shown": True, "seen_at": func.coalesce(Article.seen_at, utcnow())},
+            synchronize_session=False,
+        )
     )
     db.commit()
     return {"updated": count}

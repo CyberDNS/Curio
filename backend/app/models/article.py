@@ -137,6 +137,10 @@ class Article(Base):
     is_shown = Column(
         Boolean, default=False, nullable=False, server_default=text("false")
     )
+    # When the article was first seen, opened or dismissed (UTC). A story the
+    # reader dealt with on an earlier day than an edition's stays out of it.
+    # Bringing a dismissed article back keeps the time.
+    seen_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utcnow, index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 

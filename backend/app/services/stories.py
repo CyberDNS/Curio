@@ -10,9 +10,11 @@ counts for the whole story.
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utcnow
 from app.models.article import Article
 from app.models.settings import UserSettings
 from app.services.duplicate_detector import (
@@ -146,6 +148,17 @@ class Story:
     def opened_or_dismissed(self) -> bool:
         return any(a.is_read or a.is_dismissed for a in self.current)
 
+    def left_front_page_before(self, moment: datetime) -> bool:
+        """Seen, opened or dismissed before this moment (naive UTC). Since an
+        update, only the update and what joined it count. An article without
+        a time counts as dealt with now."""
+        return any(
+            (a.is_shown or a.is_read or a.is_dismissed)
+            and a.seen_at is not None
+            and a.seen_at < moment
+            for a in self.current
+        )
+
     @property
     def score(self) -> float:
         return max(score(a) for a in self.current)
@@ -231,3 +244,5 @@ def set_story_dismissed(db: Session, article: Article, dismissed: bool) -> None:
     stories = load_stories(db, article.user_id, [article], processed_only=False)
     for member in stories[article.story_id].members:
         member.is_dismissed = dismissed
+        if dismissed and member.seen_at is None:
+            member.seen_at = utcnow()
