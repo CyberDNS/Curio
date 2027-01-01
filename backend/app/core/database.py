@@ -20,6 +20,7 @@ commit before it awaits something slow.
 
 import logging
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event
@@ -35,6 +36,9 @@ DATABASE_FILE = "curio.db"
 
 # How long a writer waits for the one before it, in seconds
 BUSY_TIMEOUT_SECONDS = 30
+
+# Marks a connection whose busy timeout short_busy_wait shortened
+_SHORT_BUSY_WAIT = "short_busy_wait"
 
 # Statements that only read; everything else starts a write transaction first
 _READ_PREFIXES = ("SELECT", "PRAGMA", "EXPLAIN")
@@ -78,6 +82,12 @@ def install_sqlite_transactions(engine: Engine, foreign_keys: bool = True) -> En
     def on_connect(dbapi_connection, connection_record):
         configure_sqlite_connection(dbapi_connection, foreign_keys=foreign_keys)
 
+    @event.listens_for(engine, "checkin")
+    def on_checkin(dbapi_connection, connection_record):
+        # A connection a short busy wait was set on gets the usual one back
+        if connection_record.info.pop(_SHORT_BUSY_WAIT, False):
+            _restore_busy_timeout(dbapi_connection)
+
     @event.listens_for(engine, "begin")
     def on_begin(connection):
         # Nothing yet: reads run without a transaction, the first write starts one
@@ -91,6 +101,39 @@ def install_sqlite_transactions(engine: Engine, foreign_keys: bool = True) -> En
         dbapi_connection.execute("BEGIN IMMEDIATE")
 
     return engine
+
+
+def begin_write(db) -> None:
+    """Start the session's write transaction now, as its first write would,
+    so that what it reads next is read under the write lock."""
+    dbapi_connection = db.connection().connection.dbapi_connection
+    if not dbapi_connection.in_transaction:
+        dbapi_connection.execute("BEGIN IMMEDIATE")
+
+
+@contextmanager
+def short_busy_wait(db, seconds: float):
+    """Let the session's writes wait only this long for the writer before
+    them, instead of the busy timeout; then they fail with "database is
+    locked". The connection gets its busy timeout back when it goes back to
+    the pool, or at the end of the block if the session still holds it."""
+    connection = db.connection().connection
+    connection.dbapi_connection.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
+    connection.info[_SHORT_BUSY_WAIT] = True
+    try:
+        yield
+    finally:
+        if connection.info.pop(_SHORT_BUSY_WAIT, False):
+            _restore_busy_timeout(connection.dbapi_connection)
+
+
+def _restore_busy_timeout(dbapi_connection) -> None:
+    dbapi_connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_SECONDS * 1000}")
+
+
+def is_locked_error(error: Exception) -> bool:
+    """Whether a database error means another writer held the lock too long."""
+    return "database is locked" in str(error) or "database is busy" in str(error)
 
 
 def create_db_engine(url: str, foreign_keys: bool = True, **kwargs) -> Engine:

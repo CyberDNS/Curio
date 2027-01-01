@@ -1,10 +1,13 @@
+import logging
+import sqlite3
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auth import get_current_user
-from app.core.database import get_db
+from app.core.database import get_db, is_locked_error, short_busy_wait
 from app.models.article import Article
 from app.models.category import Category
 from app.models.newspaper import Newspaper
@@ -16,7 +19,13 @@ from app.schemas.newspaper import NewspaperWithArticles
 from app.services.newspaper_generator import NewspaperGenerator
 from app.services.stories import load_stories, was_seen
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+# How long a fresh edition waits for another writer before the reader gets
+# the stored edition, in seconds
+EDITION_LOCK_WAIT_SECONDS = 1.5
 
 
 @router.get("/today", response_model=NewspaperWithArticles)
@@ -42,23 +51,44 @@ def get_today_newspaper(
     """
     today = datetime.now().date()
 
-    newspaper = None
-    if not fresh:
-        newspaper = (
-            db.query(Newspaper)
-            .filter(Newspaper.user_id == current_user.id, Newspaper.date == today)
-            .first()
-        )
+    stored = (
+        db.query(Newspaper)
+        .filter(Newspaper.user_id == current_user.id, Newspaper.date == today)
+        .first()
+    )
+    newspaper = stored if not fresh else None
 
     if not newspaper:
-        # Generate newspaper for today
-        generator = NewspaperGenerator(db)
-        newspaper = generator.build_newspaper_for_user(current_user.id, today)
+        newspaper = _build_or_stored(db, current_user.id, today, stored)
 
     result = NewspaperWithArticles.model_validate(newspaper)
     if section is not None:
         result.articles = section_articles(db, current_user.id, newspaper, section)
     return result
+
+
+def _build_or_stored(
+    db: Session, user_id: int, today: date, stored: Newspaper | None
+) -> Newspaper:
+    """Put today's edition together again, or give the stored one when the
+    database is busy with another writer (the clean-up of old articles, a
+    fetch): the reader sees the edition at once instead of waiting. Without
+    a stored edition the build waits its turn."""
+    if stored is None:
+        return NewspaperGenerator(db).build_newspaper_for_user(user_id, today)
+    try:
+        with short_busy_wait(db, EDITION_LOCK_WAIT_SECONDS):
+            return NewspaperGenerator(db).build_newspaper_for_user(user_id, today)
+    except (OperationalError, sqlite3.OperationalError) as error:
+        if not is_locked_error(error):
+            raise
+        db.rollback()
+        logger.info(f"Database busy: the stored edition for user {user_id}")
+        return (
+            db.query(Newspaper)
+            .filter(Newspaper.user_id == user_id, Newspaper.date == today)
+            .one()
+        )
 
 
 @router.get("/date/{newspaper_date}", response_model=NewspaperSchema)
