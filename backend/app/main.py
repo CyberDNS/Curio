@@ -19,6 +19,7 @@ from app.api.endpoints import (
     auth,
     categories,
     feeds,
+    first_steps,
     learned,
     newsletters,
     newspapers,
@@ -225,6 +226,7 @@ app.include_router(
 )
 app.include_router(tags.router, prefix="/api/tags", tags=["tags"])
 app.include_router(status.router, prefix="/api/status", tags=["status"])
+app.include_router(first_steps.router, prefix="/api/first-steps", tags=["first-steps"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(learned.router, prefix="/api/learned", tags=["learned"])
 app.include_router(newsletters.router, prefix="/api/newsletters", tags=["newsletters"])

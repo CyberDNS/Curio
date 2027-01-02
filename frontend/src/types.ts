@@ -533,3 +533,26 @@ export interface FeedListSummary {
   topics: number;
   news_sitemaps: number;
 }
+
+/** Where the reader is in the first steps on the front page */
+export interface FirstSteps {
+  /** setup: the three steps; making: the first newspaper is being made */
+  step: "setup" | "making" | "none";
+  sources: number;
+  /** While the first newspaper is being made: the reader's articles so far */
+  articles: number;
+  rated: number;
+  /** Why the first newspaper is not coming */
+  problem?:
+    | "ai_failing"
+    | "limit_reached"
+    | "sources_unreadable"
+    | "no_articles"
+    | "not_rated"
+    | "edition_empty"
+    | null;
+  /** Only for administrators, with ai_failing */
+  ai_error_kind?: AIErrorKind | null;
+  /** With limit_reached: when rating continues */
+  resets_at?: string | null;
+}

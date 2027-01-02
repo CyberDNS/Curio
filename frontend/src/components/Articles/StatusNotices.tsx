@@ -23,7 +23,7 @@ export function useAppStatus() {
   return data;
 }
 
-const AI_PROBLEMS: Record<AIErrorKind, string> = {
+export const AI_PROBLEMS: Record<AIErrorKind, string> = {
   key_rejected: "The AI provider rejects the API key.",
   model_unavailable:
     "The AI model was not found. The provider may have retired it.",
