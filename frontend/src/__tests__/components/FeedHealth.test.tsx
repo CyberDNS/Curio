@@ -16,7 +16,7 @@ vi.mock("../../services/api", () => ({
   deleteFeed: vi.fn(),
   fetchFeeds: vi.fn(),
   getTopicOptions: vi.fn().mockResolvedValue({
-    service: { name: "GDELT", url: "https://www.gdeltproject.org/" },
+    service: { name: "Bing News", url: "https://www.bing.com/news", provider: "Microsoft" },
     languages: [],
     regions: [],
     default_language: null,

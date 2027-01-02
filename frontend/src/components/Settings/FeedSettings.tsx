@@ -119,13 +119,20 @@ function FeedHealth({ feed }: { feed: Feed }) {
         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
         <div className="min-w-0 break-words">
           <p className="font-semibold">
-            Failing for {durationSince(feed.failing_since)}
-            {feed.last_error && `: ${feed.last_error}`}
+            {topic
+              ? `The search did not work${feed.last_error ? `: ${feed.last_error}` : ""}`
+              : `Failing for ${durationSince(feed.failing_since)}${feed.last_error ? `: ${feed.last_error}` : ""}`}
           </p>
           <p className="text-xs">
-            {feed.last_fetched
-              ? `Last successful fetch ${durationSince(feed.last_fetched)} ago. `
-              : "Never fetched successfully. "}
+            {topic
+              ? `Not working for ${durationSince(feed.failing_since)}. ${
+                  feed.last_fetched
+                    ? `Last searched successfully ${durationSince(feed.last_fetched)} ago. `
+                    : "Never searched successfully. "
+                }`
+              : feed.last_fetched
+                ? `Last successful fetch ${durationSince(feed.last_fetched)} ago. `
+                : "Never fetched successfully. "}
             {topic
               ? "Curio tries again at the next update. Check the search words, or delete the topic."
               : personal
@@ -166,22 +173,6 @@ function TopicHealth({ feed }: { feed: Feed }) {
   const lastSearched = feed.last_fetched
     ? `Last searched ${durationSince(feed.last_fetched)} ago.`
     : "Not searched successfully yet.";
-  if (feed.search_busy) {
-    return (
-      <p
-        className="mt-1 text-xs text-amber-800"
-        role="status"
-        title={
-          feed.last_error_at
-            ? parseServerDate(feed.last_error_at).toLocaleString()
-            : undefined
-        }
-      >
-        The search service is busy and asks to search less often. Curio searches again{" "}
-        {nextSearch(feed)}. {lastSearched}
-      </p>
-    );
-  }
   if (!feed.last_fetched && feed.fetching_now) {
     return (
       <p className="mt-1 text-xs text-newspaper-600" role="status">

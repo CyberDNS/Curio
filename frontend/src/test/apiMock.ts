@@ -17,7 +17,7 @@ export const quietStatus: AppStatus = {
 };
 
 export const topicOptions: TopicOptions = {
-  service: { name: "GDELT", url: "https://www.gdeltproject.org/" },
+  service: { name: "Bing News", url: "https://www.bing.com/news", provider: "Microsoft" },
   languages: [
     { code: "en", name: "English" },
     { code: "de", name: "German" },

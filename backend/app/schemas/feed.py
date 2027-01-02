@@ -68,10 +68,7 @@ class Feed(FeedBase):
     is_personal: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
-    # A topic whose search service asked to search less often: temporary,
-    # not a failure
-    search_busy: bool = False
-    # When a topic that is busy or not searched yet is searched next
+    # When a topic that was not searched yet is searched next
     next_search_at: UTCDateTime | None = None
     # Just added: being fetched (or searched) and rated right now
     fetching_now: bool = False
@@ -90,10 +87,7 @@ class Feed(FeedBase):
     def _topic_state(self):
         if self.source_type != "topic":
             return self
-        from app.services.topic_search import BUSY
-
-        self.search_busy = self.last_error == BUSY
-        if self.search_busy or self.last_fetched is None:
+        if self.last_fetched is None:
             from app.services.scheduler import scheduler
 
             self.next_search_at = scheduler.next_fetch_at()
@@ -164,7 +158,7 @@ class TopicPreviewArticle(BaseModel):
 
 
 class TopicPreviewResponse(BaseModel):
-    # found, nothing_found, failed
+    # found, nothing_found; unreachable or failed: the search did not work
     status: str
     message: str
     articles: list[TopicPreviewArticle]
@@ -180,6 +174,8 @@ class Choice(BaseModel):
 class SearchServiceInfo(BaseModel):
     name: str
     url: str
+    # Who runs the service, when its name does not say it
+    provider: str | None = None
 
 
 class TopicOptions(BaseModel):

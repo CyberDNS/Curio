@@ -126,7 +126,8 @@ export function SearchServiceNote({ options }: { options?: TopicOptions }) {
       >
         {options.service.name}
       </a>
-      , the news search of this Curio. Each topic brings at most{" "}
+      {options.service.provider && ` (${options.service.provider})`}, the news search of
+      this Curio. Each topic brings at most{" "}
       {options.daily_articles} new articles a day.
     </p>
   );
@@ -138,10 +139,8 @@ const STILL_SEARCHING_AFTER_MS = 5000;
 const PREVIEW_TONE: Record<TopicPreview["status"], string> = {
   found: "border-newspaper-300 bg-white",
   nothing_found: "border-newspaper-300 bg-white",
-  busy: "border-amber-300 bg-amber-50 text-amber-900",
   unreachable: "border-amber-300 bg-amber-50 text-amber-900",
   failed: "border-amber-300 bg-amber-50 text-amber-900",
-  refused: "border-red-200 bg-red-50 text-red-800",
 };
 
 function PreviewList({ preview }: { preview: TopicPreview }) {
@@ -194,7 +193,7 @@ export default function TopicForm({ onClose }: { onClose: () => void }) {
     mutationFn: previewTopic,
     onSuccess: setPreview,
   });
-  // A busy search service makes Curio wait for its turn: say so
+  // Other searches may be under way: Curio waits for its turn, say so
   const [stillSearching, setStillSearching] = useState(false);
   const searching = previewMutation.isPending;
   useEffect(() => {
@@ -202,12 +201,8 @@ export default function TopicForm({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(() => setStillSearching(true), STILL_SEARCHING_AFTER_MS);
     return () => clearTimeout(timer);
   }, [searching]);
-  // Following needs a preview, unless the preview itself could not be done;
-  // only search words the service refuses cannot be followed
-  const canFollow =
-    (!!preview || previewMutation.isError) &&
-    preview?.status !== "refused" &&
-    !preview?.already_added;
+  // Following needs a preview, unless the preview itself could not be done
+  const canFollow = (!!preview || previewMutation.isError) && !preview?.already_added;
   const addMutation = useMutation({
     mutationFn: () =>
       createFeed({
@@ -255,8 +250,8 @@ export default function TopicForm({ onClose }: { onClose: () => void }) {
       )}
       {searching && stillSearching && (
         <p className="text-sm text-newspaper-600" role="status">
-          Still searching. {options.service.name} can be slow, and when it asks to
-          search less often, Curio waits for its turn and tries again.
+          Still searching. Curio asks {options.service.name} one search at a time, so
+          this preview may wait for other searches.
         </p>
       )}
       {preview && <PreviewList preview={preview} />}
@@ -283,11 +278,7 @@ export default function TopicForm({ onClose }: { onClose: () => void }) {
           onClick={() => addMutation.mutate()}
           disabled={!canFollow || addMutation.isPending}
           title={
-            preview?.status === "refused"
-              ? "Change the search words first"
-              : preview || previewMutation.isError
-                ? undefined
-                : "Preview the topic first"
+            preview || previewMutation.isError ? undefined : "Preview the topic first"
           }
           className="px-4 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors disabled:opacity-50"
         >

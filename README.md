@@ -319,7 +319,7 @@ The more you open and vote down, the better the front page fits you. **Settings 
 | `NEWSLETTER_IMAP_HOST`, `NEWSLETTER_IMAP_PORT`, `NEWSLETTER_IMAP_USER`, `NEWSLETTER_IMAP_PASSWORD`, `NEWSLETTER_IMAP_FOLDER` | No | port `993`, folder `INBOX` | The mailbox newsletters arrive in, see [Newsletters](#newsletters) |
 | `NEWSLETTER_ADDRESS`     | No       | -                        | The readers' personal addresses, with `{token}`, e.g. `curio+{token}@example.org` |
 | `NEWSLETTER_CHECK_INTERVAL` | No    | `5`                      | Minutes between two checks of the newsletter mailbox                             |
-| `TOPIC_SEARCH_SERVICE`   | No       | `gdelt`, or `searxng` with `SEARXNG_URL` | News search for topics: `gdelt`, `searxng` or `off`, see [Topics](#topics) |
+| `TOPIC_SEARCH_SERVICE`   | No       | `bing`, or `searxng` with `SEARXNG_URL` | News search for topics: `bing`, `searxng` or `off`, see [Topics](#topics) |
 | `SEARXNG_URL`            | No       | -                        | Address of your SearXNG instance, e.g. `http://searxng:8080`; topics then use it |
 | `TOPIC_DAILY_ARTICLES`   | No       | `20`                     | New articles each topic takes per day (UTC), before the AI rates them            |
 | `MAX_TOTAL_STORAGE`      | No       | `1073741824` (1 GB)      | Image folder limit in bytes; old images that saved articles don't need make room |
@@ -390,13 +390,22 @@ and a site, instead of a feed. Curio sends these to a news search service once
 per update (once for all readers who follow the same topic) and keeps the
 articles it finds under their publisher's own name and address.
 
-- **GDELT** (default) needs no key. It finds headlines from news sites
-  worldwide; Curio reads the articles' pages for their text.
-- **SearXNG** is used when you set `SEARXNG_URL` to an instance you run. Its
-  `search.formats` setting must include `json`; otherwise topics show as
-  failing with a reason saying so.
+- **Bing News** (default) needs no key and no setup: the search words,
+  language, region and site go to Microsoft's Bing News, which answers with
+  an RSS feed of recent news. Curio keeps each article's own address and
+  reads its page for the text and the picture.
+- **SearXNG** is used instead when you set `SEARXNG_URL` to an instance you
+  run (or `TOPIC_SEARCH_SERVICE=searxng`). Its `search.formats` setting must
+  include `json`; otherwise topics show as failing with a reason saying so.
 - `TOPIC_SEARCH_SERVICE=off` switches topics off: no search words leave the
   server.
+
+Only results that contain every search word in their headline or short
+text are kept (case and accents do not matter, a word also counts at the
+start of a longer one, words in quotes count as one phrase), and none older
+than a week; with a language chosen, results in another script are dropped.
+This happens before anything is stored or rated. A search that fails shows
+with its reason under the topic, and the next update tries again.
 
 Switching the service keeps every topic as it is. Each topic takes at most
 `TOPIC_DAILY_ARTICLES` new articles a day, newest first, after dropping
