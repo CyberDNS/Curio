@@ -73,8 +73,18 @@ class Feed(FeedBase):
     search_busy: bool = False
     # When a topic that is busy or not searched yet is searched next
     next_search_at: UTCDateTime | None = None
+    # Just added: being fetched (or searched) and rated right now
+    fetching_now: bool = False
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _first_fetch(self):
+        if self.last_fetched is None:
+            from app.services.first_fetch import first_fetches
+
+            self.fetching_now = first_fetches.is_queued(self.id)
+        return self
 
     @model_validator(mode="after")
     def _topic_state(self):

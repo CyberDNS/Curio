@@ -412,3 +412,21 @@ def no_real_topic_searches(monkeypatch, search_clock):
     monkeypatch.setattr(topic_search._Pacing, "clock", staticmethod(search_clock))
     monkeypatch.setattr(topic_search._Pacing, "sleep", staticmethod(search_clock.sleep))
     monkeypatch.setattr(topic_search, "_services", {})
+
+
+@pytest.fixture(autouse=True)
+def first_fetch_runs(monkeypatch) -> list[set[int]]:
+    """New sources are queued as in the app, but never fetched for real in
+    tests: each run records the ids it would have fetched."""
+    from app.services.first_fetch import first_fetches
+
+    runs: list[set[int]] = []
+
+    async def record() -> None:
+        runs.append(set(first_fetches._waiting))
+        first_fetches._waiting.clear()
+
+    monkeypatch.setattr(first_fetches, "run", record)
+    yield runs
+    first_fetches._waiting.clear()
+    first_fetches._running.clear()

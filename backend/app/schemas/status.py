@@ -52,6 +52,8 @@ class Status(BaseModel):
     ratings_delayed: bool
     operator: OperatorStatus | None = None
     ai_usage: OwnAIUsage | None = None
+    # New sources of the user are being fetched and rated right now
+    fetching_new_sources: bool = False
     # The server reads a newsletter mailbox: readers can receive newsletters
     newsletters: bool = False
     # The version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012

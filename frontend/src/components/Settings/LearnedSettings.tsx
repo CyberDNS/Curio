@@ -369,6 +369,10 @@ export default function LearnedSettings() {
     mutationFn: ({ name, url }: { name: string; url: string }) =>
       createFeed({ url, is_personal: true, source_title: name || undefined }),
     ...afterSubscriptionChange,
+    onSettled: () => {
+      afterSubscriptionChange.onSettled();
+      queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
   });
   const renewPersonal = useMutation({
     mutationFn: ({ feedId, url }: { feedId: number; url: string }) =>
