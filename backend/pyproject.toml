@@ -23,7 +23,6 @@ dependencies = [
     "scikit-learn",
     "slowapi",
     "sqlalchemy",
-    "tiktoken",
     "trafilatura>=2.4.0",
     "uvicorn[standard]",
 ]
