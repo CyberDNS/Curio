@@ -177,7 +177,7 @@ describe("Checking the sign-in", () => {
 
     expect(await screen.findByText("World story", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(location()).toBe("/category/world");
-    expect(screen.queryByText("Sign in with Pocket ID")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
     expect(authChecks()).toBe(2);
   });
 
@@ -200,7 +200,7 @@ describe("Checking the sign-in", () => {
 
     const { unmount } = renderApp("/category/world?view=list");
 
-    expect(await screen.findByText("Sign in with Pocket ID")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     unmount();
 
     // The login provider sends the reader to the front page of a fresh Curio
@@ -238,7 +238,7 @@ describe("Checking the sign-in", () => {
     act(() => {
       window.dispatchEvent(new Event("authExpired"));
     });
-    expect(await screen.findByText("Sign in with Pocket ID")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
 
     // Signing in again leads back through the front page
     act(() => navigateTo("/"));
