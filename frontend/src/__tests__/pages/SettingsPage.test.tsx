@@ -90,6 +90,7 @@ describe("Feeds", () => {
     expect(firstArg(api.createFeed)).toEqual({
       url: "https://world.example/rss",
       source_type: "rss",
+      title: "World News",
       source_title: "World Times",
     });
     expect(await screen.findByRole("heading", { name: "World News" })).toBeInTheDocument();
