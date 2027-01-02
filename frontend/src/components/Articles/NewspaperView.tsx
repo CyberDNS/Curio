@@ -247,7 +247,33 @@ export default function NewspaperView({
     retry: false,
   });
   // New sources are fetched and rated right after they were added
-  const fetchingNew = isFrontPage && !!status?.fetching_new_sources;
+  const fetchingServer = isFrontPage && !!status?.fetching_new_sources;
+  // When the server is done, the empty page has not asked for the new edition
+  // yet: it keeps saying so until that answer is in, so "up to date" never
+  // shows for an edition the page has not seen
+  const [wasFetching, setWasFetching] = useState(false);
+  const [settling, setSettling] = useState(false);
+  if (fetchingServer !== wasFetching) {
+    setWasFetching(fetchingServer);
+    if (wasFetching && isFrontPage && articles.length === 0) setSettling(true);
+  }
+  useEffect(() => {
+    if (!settling) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      const result = await rebuildNewspaper();
+      if (cancelled) return;
+      if (result.isSuccess) setSettling(false);
+      else timer = setTimeout(ask, ASK_AGAIN_MS);
+    };
+    ask();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [settling, rebuildNewspaper]);
+  const fetchingNew = fetchingServer || (isFrontPage && settling);
   const upToDate = frontPageEmpty && !fetchingNew && (feeds?.length ?? 0) > 0;
 
   const displayArticles =

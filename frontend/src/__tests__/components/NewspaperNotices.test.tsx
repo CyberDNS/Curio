@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import NewspaperView from "../../components/Articles/NewspaperView";
@@ -82,15 +82,18 @@ describe("NewspaperView notices", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    return render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <NewspaperProvider>
-            <NewspaperView showFallback={true} />
-          </NewspaperProvider>
-        </MemoryRouter>
-      </QueryClientProvider>
-    );
+    return {
+      queryClient,
+      ...render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <NewspaperProvider>
+              <NewspaperView showFallback={true} />
+            </NewspaperProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      ),
+    };
   };
 
   it("shows the operator what to fix", async () => {
@@ -331,6 +334,67 @@ describe("NewspaperView notices", () => {
         await screen.findByText("New articles are being fetched and rated.")
       ).toBeInTheDocument();
       expect(await screen.findByText("1 feed is failing")).toBeInTheDocument();
+    });
+
+    describe("when the server is done", () => {
+      const edition = (updated: string, ids: number[]) => ({
+        id: 1,
+        user_id: 1,
+        date: "2026-12-26",
+        structure: { today: ids, categories: {} },
+        created_at: "2026-12-26T00:00:00",
+        updated_at: updated,
+        articles: ids.map((id) => ({
+          ...mockArticle,
+          id,
+          llm_title: `Headline ${id}`,
+        })),
+      });
+
+      it("keeps the line until the new edition answered, then shows its stories", async () => {
+        withFeeds();
+        const { queryClient } = renderView(fetching);
+        expect(
+          await screen.findByText("New articles are being fetched and rated.")
+        ).toBeInTheDocument();
+
+        let answer: (paper: ReturnType<typeof edition>) => void = () => {};
+        vi.mocked(api.getTodayNewspaper).mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              answer = resolve as typeof answer;
+            }) as ReturnType<typeof api.getTodayNewspaper>
+        );
+        vi.mocked(api.getStatus).mockResolvedValue(fine);
+        await queryClient.invalidateQueries({ queryKey: ["status"] });
+
+        await waitFor(() => expect(api.getTodayNewspaper).toHaveBeenCalled());
+        expect(
+          screen.getByText("New articles are being fetched and rated.")
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/up to date/)).not.toBeInTheDocument();
+
+        answer(edition("2026-12-26T01:00:00", [7]));
+        expect(await screen.findByText("Headline 7")).toBeInTheDocument();
+        expect(screen.queryByText(/being fetched/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/up to date/)).not.toBeInTheDocument();
+      });
+
+      it("says up to date when the new edition is really empty", async () => {
+        withFeeds();
+        const { queryClient } = renderView(fetching);
+        expect(
+          await screen.findByText("New articles are being fetched and rated.")
+        ).toBeInTheDocument();
+
+        vi.mocked(api.getStatus).mockResolvedValue(fine);
+        await queryClient.invalidateQueries({ queryKey: ["status"] });
+
+        expect(
+          await screen.findByText("You\u2019re up to date.")
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/being fetched/)).not.toBeInTheDocument();
+      });
     });
   });
 });
