@@ -8,8 +8,12 @@ import {
   rediscoverFeed,
   acceptFeedSuggestion,
   getStatus,
+  exportFeedList,
+  getFeedListSummary,
 } from "../../services/api";
 import AddSourceForm, { SourceKind } from "./AddSourceForm";
+import FeedListImport from "./FeedListImport";
+import { leftOutSentence, saveFile, serverMessage } from "../../utils/feedList";
 import NewsletterSettings from "./NewsletterSettings";
 import {
   SearchServiceNote,
@@ -25,6 +29,8 @@ import {
   Pencil,
   AlertTriangle,
   Search,
+  Upload,
+  Download,
 } from "lucide-react";
 import type { Feed, FetchFeedsResult } from "../../types";
 import { durationSince, parseServerDate } from "../../utils/serverTime";
@@ -239,6 +245,19 @@ export default function FeedSettings() {
     queryFn: getFeeds,
   });
   const { data: topicOptions } = useTopicOptions();
+  // A feed list (OPML file) the reader chose to import
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const { data: feedListSummary } = useQuery({
+    // Under "feeds": refreshed whenever the sources change
+    queryKey: ["feeds", "opml-summary"],
+    queryFn: getFeedListSummary,
+    retry: false,
+  });
+  const exportMutation = useMutation({
+    mutationFn: exportFeedList,
+    onSuccess: (blob) => saveFile(blob, "curio-feeds.opml"),
+  });
+  const leftOut = feedListSummary ? leftOutSentence(feedListSummary) : null;
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Partial<Feed> }) =>
@@ -356,7 +375,7 @@ export default function FeedSettings() {
       <h2 className="newspaper-heading text-2xl">RSS Feeds</h2>
 
       {/* Page Actions */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={() => setShowForm(!showForm)}
           className="flex items-center gap-2 px-4 py-2 bg-newspaper-900 text-white hover:bg-newspaper-700 transition-colors"
@@ -364,9 +383,59 @@ export default function FeedSettings() {
           <Plus className="w-4 h-4" />
           Add Source
         </button>
+        <label className="flex items-center gap-2 px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors cursor-pointer focus-within:outline-2 focus-within:outline-newspaper-900">
+          <Upload className="w-4 h-4" />
+          Import feed list
+          <input
+            type="file"
+            accept=".opml,.xml,text/x-opml,application/xml,text/xml"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) {
+                setShowForm(false);
+                setImportFile(file);
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => exportMutation.mutate()}
+          disabled={exportMutation.isPending || feedListSummary?.exported === 0}
+          className="flex items-center gap-2 px-4 py-2 border border-newspaper-300 hover:bg-newspaper-100 transition-colors disabled:opacity-50"
+        >
+          {exportMutation.isPending ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Download className="w-4 h-4" />
+          )}
+          Export feed list
+        </button>
       </div>
+      {(leftOut || exportMutation.isError) && (
+        <div className="-mt-3 space-y-1">
+          {leftOut && <p className="text-xs text-newspaper-600">{leftOut}</p>}
+          {exportMutation.isError && (
+            <p className="text-sm text-red-800" role="alert">
+              {serverMessage(
+                exportMutation.error,
+                "The export failed. Try again."
+              )}
+            </p>
+          )}
+        </div>
+      )}
 
       {showForm && <AddSourceForm onClose={() => setShowForm(false)} />}
+      {importFile && (
+        <FeedListImport
+          key={`${importFile.name}-${importFile.lastModified}-${importFile.size}`}
+          file={importFile}
+          onClose={() => setImportFile(null)}
+        />
+      )}
 
       {/* Fetch Dialog */}
       {showFetchDialog && (

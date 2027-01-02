@@ -17,6 +17,9 @@ import type {
   WorthSubscribing,
   AppStatus,
   DiscoverResult,
+  FeedListImportResult,
+  FeedListPreview,
+  FeedListSummary,
   TopicOptions,
   TopicPreview,
   TopicRequest,
@@ -340,6 +343,34 @@ export const getWorthSubscribing =
 
 export const deleteFeed = async (id: number): Promise<void> => {
   await api.delete(`/feeds/${id}`);
+};
+
+/** What a feed list (OPML file) would add; adds nothing */
+export const previewFeedList = async (file: Blob): Promise<FeedListPreview> => {
+  const { data } = await api.post("/feeds/opml/preview", file, {
+    headers: { "Content-Type": "application/xml" },
+  });
+  return data;
+};
+
+/** Add the sources the reader confirmed from a feed list */
+export const importFeedList = async (
+  sources: { url: string; name: string }[]
+): Promise<FeedListImportResult> => {
+  const { data } = await api.post("/feeds/opml/import", { sources });
+  return data;
+};
+
+/** The reader's feeds as an OPML file */
+export const exportFeedList = async (): Promise<Blob> => {
+  const { data } = await api.get("/feeds/opml", { responseType: "blob" });
+  return data;
+};
+
+/** How many feeds an export holds, and what it leaves out */
+export const getFeedListSummary = async (): Promise<FeedListSummary> => {
+  const { data } = await api.get("/feeds/opml/summary");
+  return data;
 };
 
 /** Find the feeds and news sitemaps of a site (or check one address) */

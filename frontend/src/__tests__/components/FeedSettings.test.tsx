@@ -23,6 +23,16 @@ vi.mock("../../services/api", () => ({
     daily_articles: 20,
   }),
   previewTopic: vi.fn(),
+  getFeedListSummary: vi.fn().mockResolvedValue({
+    exported: 2,
+    personal: 0,
+    newsletters: 0,
+    topics: 0,
+    news_sitemaps: 0,
+  }),
+  exportFeedList: vi.fn(),
+  previewFeedList: vi.fn(),
+  importFeedList: vi.fn(),
 }));
 
 describe("FeedSettings", () => {

@@ -1,9 +1,11 @@
+import asyncio
 import logging
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -15,6 +17,10 @@ from app.schemas.feed import (
     DiscoverRequest,
     DiscoverResponse,
     FeedCreate,
+    FeedListImport,
+    FeedListImportResult,
+    FeedListPreview,
+    FeedListSummary,
     FeedUpdate,
     TopicOptions,
     TopicPreviewResponse,
@@ -23,6 +29,8 @@ from app.schemas.feed import (
 )
 from app.schemas.feed import Feed as FeedSchema
 from app.services import (
+    ai_usage,
+    feed_list,
     feed_repair,
     personal_feeds,
     source_discovery,
@@ -43,17 +51,40 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-async def refuse_internal_address(url: str) -> None:
-    """Refuse a feed address on an internal network the operator did not allow.
+async def internal_address_problem(url: str) -> str | None:
+    """Why a feed address on an internal network the operator did not allow
+    is refused, or None.
 
     Other problems (a host that does not resolve yet) show up at the first fetch.
     """
     try:
         await checked_address(parse_url(url), allow_internal=True)
     except BlockedAddressError as e:
-        raise HTTPException(status_code=400, detail=internal_address_refusal(e.host))
+        return internal_address_refusal(e.host)
     except FetchError:
         pass
+    return None
+
+
+async def refuse_internal_address(url: str) -> None:
+    """Refuse a feed address on an internal network the operator did not allow."""
+    problem = await internal_address_problem(url)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+
+
+def has_source(db: Session, user_id: int, url: str) -> bool:
+    """The reader already has a source with this address."""
+    return (
+        db.query(Feed.id).filter(Feed.url == url, Feed.user_id == user_id).first()
+        is not None
+    )
+
+
+def subscribed_through_personal_address(db: Session, user_id: int, url: str) -> bool:
+    """An ordinary feed of a site the reader has a personal address for is
+    subscribed, like the site's other feeds."""
+    return personal_feeds.has_personal_feed_for(db, user_id, url)
 
 
 # A search makes many requests to another site: keep searches rare
@@ -169,11 +200,12 @@ async def discover_feeds(
 @router.get("/", response_model=list[FeedSchema])
 def get_feeds(
     skip: int = 0,
-    limit: int = 100,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get all RSS feeds and news sitemaps of the current user.
+    """Get all RSS feeds, news sitemaps and topics of the current user, all of
+    them unless a limit is given.
 
     Newsletters are listed by /api/newsletters."""
     feeds = (
@@ -217,10 +249,7 @@ async def create_feed(
             raise HTTPException(status_code=400, detail="Enter the feed's address")
         url = feed.url
     # Check if feed already exists for this user
-    existing = (
-        db.query(Feed).filter(Feed.url == url, Feed.user_id == current_user.id).first()
-    )
-    if existing:
+    if has_source(db, current_user.id, url):
         raise HTTPException(status_code=400, detail="Feed already exists")
 
     values = feed.model_dump(
@@ -235,7 +264,7 @@ async def create_feed(
     if db_feed.is_personal:
         db_feed.is_subscribed = True
         _follow_personal_feed(db, db_feed)
-    elif topic is None and personal_feeds.has_personal_feed_for(
+    elif topic is None and subscribed_through_personal_address(
         db, current_user.id, url
     ):
         db_feed.is_subscribed = True
@@ -359,6 +388,221 @@ async def preview_topic(
             for item in items[:8]
         ],
         already_added=already,
+    )
+
+
+# The feed list as an OPML file: import from another RSS reader, export
+
+# Checking a long list's addresses: a few at a time, each briefly; an address
+# not checked in time is checked again at its first fetch, like one whose
+# host does not resolve yet
+ADDRESS_CHECKS_AT_ONCE = 16
+ADDRESS_CHECK_SECONDS = 5.0
+ADDRESS_CHECKS_SECONDS = 30.0
+
+NOT_A_WEB_ADDRESS = "Not a web address (http or https)"
+LISTED_TWICE = "Listed twice in the file"
+ALREADY_ADDED = "You have this source already"
+
+
+async def _read_body(request: Request, limit: int) -> bytes:
+    """The request's body, refused when it is larger than the limit."""
+    too_big = HTTPException(status_code=413, detail=feed_list.too_big_message())
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise too_big
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise too_big
+    return bytes(body)
+
+
+async def _internal_address_problems(urls: list[str]) -> dict[str, str]:
+    """The refusal of each host on an internal network the operator did not
+    allow, by host (the rule depends on the host only)."""
+    by_host: dict[str, str] = {}
+    for url in urls:
+        by_host.setdefault(feed_list.host_of(url), url)
+    semaphore = asyncio.Semaphore(ADDRESS_CHECKS_AT_ONCE)
+    problems: dict[str, str] = {}
+
+    async def check(host: str, url: str) -> None:
+        async with semaphore:
+            try:
+                problem = await asyncio.wait_for(
+                    internal_address_problem(url), ADDRESS_CHECK_SECONDS
+                )
+            except TimeoutError:
+                return
+        if problem:
+            problems[host] = problem
+
+    tasks = [asyncio.create_task(check(h, u)) for h, u in by_host.items()]
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=ADDRESS_CHECKS_SECONDS)
+        for task in pending:
+            task.cancel()
+    return problems
+
+
+async def _sort_listed(
+    db: Session, user_id: int, listed: list[feed_list.ListedSource]
+) -> list[dict]:
+    """Each listed source with what becomes of it, under the rules of adding
+    a source by hand."""
+    existing = {
+        url for (url,) in db.query(Feed.url).filter(Feed.user_id == user_id).all()
+    }
+    seen: set[str] = set()
+    sorted_sources: list[dict] = []
+    for source in listed:
+        entry = {"url": source.url, "name": source.name, "status": "new"}
+        if not feed_list.is_web_address(source.url):
+            entry.update(status="unusable", reason=NOT_A_WEB_ADDRESS)
+        elif source.url in seen:
+            entry.update(status="unusable", reason=LISTED_TWICE)
+        elif source.url in existing:
+            entry.update(status="already_added", reason=ALREADY_ADDED)
+        seen.add(source.url)
+        sorted_sources.append(entry)
+    problems = await _internal_address_problems(
+        [entry["url"] for entry in sorted_sources if entry["status"] == "new"]
+    )
+    for entry in sorted_sources:
+        if entry["status"] != "new":
+            continue
+        problem = problems.get(feed_list.host_of(entry["url"]))
+        if problem:
+            entry.update(status="unusable", reason=problem)
+    return sorted_sources
+
+
+@router.post("/opml/preview", response_model=FeedListPreview)
+@limiter.limit("10/minute")
+async def preview_feed_list(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """What a feed list (the OPML file as the body) would add. Adds nothing."""
+    data = await _read_body(request, feed_list.MAX_FILE_BYTES)
+    try:
+        listed = feed_list.read_feed_list(data)
+    except feed_list.FeedListError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    sources = await _sort_listed(db, current_user.id, listed)
+    new = sum(1 for source in sources if source["status"] == "new")
+    logger.info(f"Feed list preview: {len(sources)} sources, {new} new")
+    return FeedListPreview(
+        sources=sources, daily_limit=ai_usage.daily_limit(db, current_user.id)
+    )
+
+
+@router.post("/opml/import", response_model=FeedListImportResult)
+@limiter.limit("10/minute")
+async def import_feed_list(
+    request: Request,
+    body: FeedListImport,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Add the sources the reader confirmed from a feed list, each under the
+    rules of adding it by hand; one that cannot be added never stops the rest.
+
+    Nothing is fetched now: the new sources are fetched at the next regular
+    update, like sources added by hand."""
+    listed = [
+        feed_list.ListedSource(
+            url=source.url.strip(),
+            name=feed_list.clean_name(source.name, source.url.strip()),
+        )
+        for source in body.sources
+    ]
+    sources = await _sort_listed(db, current_user.id, listed)
+    added = 0
+    not_added = []
+    for source in sources:
+        if source["status"] != "new":
+            not_added.append(source)
+            continue
+        feed = Feed(
+            url=source["url"],
+            title=source["name"],
+            source_type="rss",
+            user_id=current_user.id,
+        )
+        if subscribed_through_personal_address(db, current_user.id, feed.url):
+            feed.is_subscribed = True
+        db.add(feed)
+        added += 1
+    db.commit()
+    logger.info(f"Feed list import: {added} sources added, {len(not_added)} not")
+    return FeedListImportResult(added=added, not_added=not_added)
+
+
+def _exported_feeds(db: Session, user_id: int):
+    """The reader's feeds another RSS reader can use: ordinary RSS/Atom feeds,
+    not personal addresses (secrets), newsletters, topics or news sitemaps."""
+    return (
+        db.query(Feed)
+        .filter(
+            Feed.user_id == user_id,
+            Feed.source_type == "rss",
+            Feed.is_personal.is_(False),
+        )
+        .order_by(Feed.id)
+        .all()
+    )
+
+
+@router.get("/opml/summary", response_model=FeedListSummary)
+def get_feed_list_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """How many feeds an export holds, and how many sources it leaves out."""
+    counts = {
+        (source_type, bool(personal)): count
+        for source_type, personal, count in db.query(
+            Feed.source_type, Feed.is_personal, func.count(Feed.id)
+        )
+        .filter(Feed.user_id == current_user.id)
+        .group_by(Feed.source_type, Feed.is_personal)
+        .all()
+    }
+
+    def count(source_type: str) -> int:
+        return sum(n for (kind, _), n in counts.items() if kind == source_type)
+
+    return FeedListSummary(
+        exported=counts.get(("rss", False), 0),
+        personal=counts.get(("rss", True), 0),
+        newsletters=count(NEWSLETTER),
+        topics=count(TOPIC),
+        news_sitemaps=count("news_sitemap"),
+    )
+
+
+@router.get("/opml")
+def export_feed_list(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The reader's feeds as an OPML file for another RSS reader."""
+    sources = [
+        feed_list.ListedSource(
+            url=feed.url,
+            name=feed_list.clean_name(feed.source_title or feed.title, feed.url),
+        )
+        for feed in _exported_feeds(db, current_user.id)
+    ]
+    content = feed_list.write_feed_list(sources, title="Feeds from Curio")
+    return Response(
+        content=content,
+        media_type="text/x-opml; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="curio-feeds.opml"'},
     )
 
 

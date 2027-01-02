@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.types import UTCDateTime
 
@@ -182,3 +182,48 @@ class TopicOptions(BaseModel):
     # The reader's story language, the form's default
     default_language: str | None = None
     daily_articles: int
+
+
+# A feed list (OPML) from another RSS reader
+
+# "new": can be added; "already_added": the reader has it; "unusable": see reason
+ListedStatus = Literal["new", "already_added", "unusable"]
+
+
+class ListedSourceSchema(BaseModel):
+    url: str
+    name: str
+    status: ListedStatus
+    reason: str | None = None
+
+
+class FeedListPreview(BaseModel):
+    sources: list[ListedSourceSchema]
+    # The reader's daily AI limit (articles per day), None without one
+    daily_limit: int | None = None
+
+
+class ChosenSource(BaseModel):
+    url: str = Field(max_length=4000)
+    name: str | None = Field(default=None, max_length=1000)
+
+
+class FeedListImport(BaseModel):
+    sources: list[ChosenSource] = Field(max_length=1000)
+
+
+class FeedListImportResult(BaseModel):
+    added: int
+    # Chosen sources that were not added, with the reason
+    not_added: list[ListedSourceSchema]
+
+
+class FeedListSummary(BaseModel):
+    """What an export holds, and what it leaves out because no other reader
+    can use it."""
+
+    exported: int
+    personal: int
+    newsletters: int
+    topics: int
+    news_sitemaps: int
