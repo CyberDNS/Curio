@@ -46,7 +46,7 @@ describe("Following a topic", () => {
   it("previews the headlines with their publishers, then adds the topic", async () => {
     vi.mocked(api.previewTopic).mockResolvedValue({
       status: "found",
-      message: "2 articles in the last day.",
+      message: "2 current articles about the topic.",
       already_added: false,
       articles: [
         {
@@ -67,10 +67,11 @@ describe("Following a topic", () => {
     const { user } = await openTopicForm();
 
     // The form names the service that receives the words
-    expect(screen.getByRole("link", { name: "GDELT" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Bing News" })).toHaveAttribute(
       "href",
-      "https://www.gdeltproject.org/"
+      "https://www.bing.com/news"
     );
+    expect(screen.getByText(/\(Microsoft\), the news search of/)).toBeInTheDocument();
     // The reader's story language is the default
     expect(screen.getByLabelText("Language")).toHaveValue("de");
     const follow = screen.getByRole("button", { name: "Follow topic" });
@@ -119,33 +120,35 @@ describe("Following a topic", () => {
     expect(api.createFeed).toHaveBeenCalled();
   });
 
-  it("cannot follow search words the service refuses", async () => {
+  it("says plainly why a search did not work, and the topic can still be followed", async () => {
     vi.mocked(api.previewTopic).mockResolvedValue({
-      status: "refused",
+      status: "failed",
       message:
-        "GDELT did not accept the search words. Use words of at least three letters.",
-      already_added: false,
-      articles: [],
-    });
-    const { user } = await openTopicForm();
-    await user.type(screen.getByLabelText("Search words *"), "EU");
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText(/at least three letters/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Follow topic" })).toBeDisabled();
-  });
-
-  it("can follow a topic when the search service is busy", async () => {
-    vi.mocked(api.previewTopic).mockResolvedValue({
-      status: "busy",
-      message:
-        "GDELT is busy and asks to search less often. Curio waited, but it is still busy. You can still follow the topic: Curio searches it at the next update.",
+        "The search did not work: the search service refuses searches from this server for now (HTTP 429, too many requests). You can still follow the topic: Curio searches it at every update.",
       already_added: false,
       articles: [],
     });
     const { user } = await openTopicForm();
     await user.type(screen.getByLabelText("Search words *"), "battery");
     await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText(/GDELT is busy/)).toBeInTheDocument();
+    expect(await screen.findByText(/The search did not work: .*HTTP 429/)).toBeInTheDocument();
+    expect(screen.queryByText(/busy/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Follow topic" })).toBeEnabled();
+  });
+
+  it("says when nothing is found, with advice", async () => {
+    vi.mocked(api.previewTopic).mockResolvedValue({
+      status: "nothing_found",
+      message:
+        "Nothing found at the moment. Try fewer or other search words; you can also follow the topic as it is.",
+      already_added: false,
+      articles: [],
+    });
+    const { user } = await openTopicForm();
+    await user.type(screen.getByLabelText("Search words *"), "heat pump garden gnome");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/Nothing found at the moment/)).toBeInTheDocument();
+    expect(screen.getByText(/fewer or other search words/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Follow topic" })).toBeEnabled();
   });
 
@@ -218,22 +221,37 @@ describe("A topic in the feed list", () => {
     ).toBeInTheDocument();
   });
 
-  it("says when the search service is busy, and when Curio tries again", async () => {
+  it("shows a topic whose searches fail with the reason and since when, never as busy", async () => {
     feeds = [
       topicFeed({
         last_fetched: null,
-        search_busy: true,
-        last_error: "the search service is busy and asks to search less often",
+        last_error:
+          "the search service refuses searches from this server for now (HTTP 429, too many requests)",
         last_error_at: hoursAgo(0),
-        next_search_at: new Date(Date.now() + 3600000).toISOString(),
+        failing_since: hoursAgo(3),
       }),
     ];
     renderPage(<FeedSettings />);
-    const status = await screen.findByText(/The search service is busy/);
-    expect(status).toHaveTextContent(/at the next update, around \d/);
-    expect(status).toHaveTextContent("Not searched successfully yet.");
-    // Busy is not a failure
-    expect(screen.queryByText(/Failing for/)).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/The search did not work: the search service refuses searches/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Not working for about 3 hours\. Never searched successfully\./)).toBeInTheDocument();
+    expect(screen.getByText(/Curio tries again at the next update/)).toBeInTheDocument();
+    expect(screen.queryByText(/busy/i)).not.toBeInTheDocument();
+  });
+
+  it("no longer shows the old busy message once the topic was searched", async () => {
+    feeds = [
+      topicFeed({
+        last_fetched: hoursAgo(1),
+        last_error: "the search service is busy and asks to search less often",
+        last_error_at: hoursAgo(5),
+        failing_since: null,
+      }),
+    ];
+    renderPage(<FeedSettings />);
+    expect(await screen.findByText(/Last searched about 1 hour ago/)).toBeInTheDocument();
+    expect(screen.queryByText(/busy/i)).not.toBeInTheDocument();
   });
 
   it("says when a working topic was last searched", async () => {
@@ -253,7 +271,7 @@ describe("A topic in the feed list", () => {
     await user.type(words, "Luxemburg Politik");
     await user.selectOptions(form.getByLabelText("Language"), "");
     await user.type(form.getByLabelText("Only from site"), "wort.lu");
-    expect(form.getByRole("link", { name: "GDELT" })).toBeInTheDocument();
+    expect(form.getByRole("link", { name: "Bing News" })).toBeInTheDocument();
     await user.click(form.getByRole("button", { name: "Save Changes" }));
 
     const [id, update] = vi.mocked(api.updateFeed).mock.calls[0];

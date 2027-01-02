@@ -23,8 +23,7 @@ export interface Feed {
   /** Since when the feed has been failing without a success */
   failing_since?: string | null;
   /** A topic whose search service asks to search less often (temporary) */
-  search_busy?: boolean;
-  /** When a topic that is busy or not searched yet is searched next */
+  /** When a topic that was not searched yet is searched next */
   next_search_at?: string | null;
   /** Just added: being fetched (or searched) and rated right now */
   fetching_now?: boolean;
@@ -375,9 +374,9 @@ export interface TopicPreviewArticle {
 }
 
 export interface TopicPreview {
-  /** busy, unreachable: the topic can still be followed; refused: the search
-   * service does not accept the search words */
-  status: "found" | "nothing_found" | "busy" | "unreachable" | "refused" | "failed";
+  /** unreachable, failed: the search did not work, the topic can still be
+   * followed */
+  status: "found" | "nothing_found" | "unreachable" | "failed";
   message: string;
   articles: TopicPreviewArticle[];
   already_added: boolean;
@@ -391,7 +390,7 @@ export interface Choice {
 /** The search service that receives a topic's words, and the form's choices */
 export interface TopicOptions {
   /** null: topics are switched off on this server */
-  service: { name: string; url: string } | null;
+  service: { name: string; url: string; provider?: string | null } | null;
   languages: Choice[];
   regions: Choice[];
   default_language: string | null;

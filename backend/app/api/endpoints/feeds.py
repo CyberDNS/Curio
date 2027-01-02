@@ -322,15 +322,19 @@ def get_topic_options(
     service = topic_search.search_service()
     language = story_language(db, current_user.id)
     return TopicOptions(
-        service={"name": service.name, "url": service.url} if service else None,
+        service=(
+            {"name": service.name, "url": service.url, "provider": service.provider}
+            if service
+            else None
+        ),
         languages=[
             {"code": code, "name": name}
-            for code, (name, _) in topic_search.LANGUAGES.items()
+            for code, name in topic_search.LANGUAGES.items()
         ],
         regions=[
             {"code": code, "name": name}
-            for code, (name, _) in sorted(
-                topic_search.REGIONS.items(), key=lambda item: item[1][0]
+            for code, name in sorted(
+                topic_search.REGIONS.items(), key=lambda item: item[1]
             )
         ],
         default_language=language if language in topic_search.LANGUAGES else None,
@@ -354,28 +358,20 @@ async def preview_topic(
         .first()
         is not None
     )
+    from app.core.config import settings
+
     service = topic_search.search_service()
     name = service.name if service else "The search service"
-    follow = "You can still follow the topic: Curio searches it at the next update."
+    follow = "You can still follow the topic: Curio searches it at every update."
     try:
         items = await topic_search.search(topic, wait=topic_search.PREVIEW_WAIT)
     except topic_search.TopicSearchError as e:
-        if e.kind == "busy":
-            message = (
-                f"{name} is busy and asks to search less often. Curio waited, "
-                f"but it is still busy. {follow}"
-            )
-        elif e.kind == "unreachable":
+        if e.kind == "unreachable":
             if getattr(e, "timed_out", False):
-                message = f"{name} did not answer in time. {follow}"
+                reason = f"{name} did not answer in time"
             else:
-                message = f"{name} cannot be reached at the moment. {follow}"
-        elif e.kind == "refused":
-            advice = getattr(e, "advice", "try other words")
-            message = (
-                f"{name} did not accept the search words. "
-                f"{advice[:1].upper()}{advice[1:]}."
-            )
+                reason = f"{name} cannot be reached"
+            message = f"The search did not work: {reason}. {follow}"
         else:
             message = f"The search did not work: {e}. {follow}"
         return TopicPreviewResponse(
@@ -395,13 +391,22 @@ async def preview_topic(
     if not items:
         return TopicPreviewResponse(
             status="nothing_found",
-            message="Nothing found in the last day. You can still follow the topic.",
+            message=(
+                "Nothing found at the moment. Try fewer or other search words; "
+                "you can also follow the topic as it is."
+            ),
             articles=[],
             already_added=already,
         )
+    # What following brings at most in one update
+    shown = items[: settings.TOPIC_DAILY_ARTICLES]
     return TopicPreviewResponse(
         status="found",
-        message=f"{len(items)} articles in the last day.",
+        message=(
+            "1 current article about the topic."
+            if len(shown) == 1
+            else f"{len(shown)} current articles about the topic."
+        ),
         articles=[
             {
                 "title": item.title,
@@ -409,7 +414,7 @@ async def preview_topic(
                 "publisher": item.publisher,
                 "published_date": item.published_date,
             }
-            for item in items[:8]
+            for item in shown
         ],
         already_added=already,
     )

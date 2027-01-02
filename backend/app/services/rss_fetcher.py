@@ -57,7 +57,6 @@ from app.services.sitemap_source import (
 )
 from app.services.topic_search import (
     HeadlineIndex,
-    SearchBusyError,
     TopicSearchError,
     clean_link,
     site_name,
@@ -300,12 +299,10 @@ class RSSFetcher:
 
     @staticmethod
     async def _download_topic(feed: Feed, days_back: int | None) -> FeedDownload:
-        """Search the news for a topic; the items carry their publisher."""
+        """Search the news for a topic: only recent results that contain its
+        words come back (topic_search.relevant); they carry their publisher."""
         try:
             items = await topic_search.search(topic_of(feed))
-        except SearchBusyError:
-            # Temporary: recorded apart from real failures
-            raise
         except TopicSearchError as e:
             raise FeedFetchError(str(e)) from e
         cutoff = utcnow() - timedelta(days=days_back) if days_back is not None else None
@@ -330,9 +327,6 @@ class RSSFetcher:
         feed.failing_since = None
 
     def _record_feed_failure(self, feed: Feed, error: BaseException) -> None:
-        if isinstance(error, SearchBusyError):
-            self._record_topic_busy(feed)
-            return
         reason = describe_fetch_error(error)
         logger.error(f"Error fetching feed {feed.safe_url}: {reason}: {error!r}")
         now = utcnow()
@@ -340,15 +334,6 @@ class RSSFetcher:
         feed.last_error_at = now
         if feed.failing_since is None:
             feed.failing_since = now
-
-    @staticmethod
-    def _record_topic_busy(feed: Feed) -> None:
-        """The search service asked to search less often: the topic is
-        searched again at the next run. Only temporary, so it does not count
-        as failing (failing_since stays as it was)."""
-        logger.info(f"Topic {feed.id} waits for the next run: {topic_search.BUSY}")
-        feed.last_error = topic_search.BUSY
-        feed.last_error_at = utcnow()
 
     def _commit(self, feed: Feed) -> None:
         try:

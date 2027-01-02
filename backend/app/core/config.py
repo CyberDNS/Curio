@@ -81,8 +81,9 @@ class Settings(BaseSettings):
     FEED_FETCH_CONCURRENCY: int = 5  # Feeds fetched at the same time
 
     # Topics: sources that are a news search. The service that receives the
-    # search words: "gdelt" (default, no key), "searxng" (needs SEARXNG_URL) or
-    # "off". Empty: SearXNG when SEARXNG_URL is set, else GDELT.
+    # search words: "bing" (Bing News, default, no key), "searxng" (needs
+    # SEARXNG_URL) or "off". Empty: SearXNG when SEARXNG_URL is set, else Bing
+    # News.
     TOPIC_SEARCH_SERVICE: str = ""
     # Address of a SearXNG instance with JSON output switched on
     SEARXNG_URL: str = ""

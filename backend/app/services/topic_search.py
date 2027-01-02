@@ -7,7 +7,9 @@ turns a topic into its own query, so switching the service changes no stored
 topic.
 
 Every service gives back the same normalised items: headline, the publisher's
-own address and name, date and picture where there is one.
+own address and name, date and short text where there is one. Only items that
+contain the topic's words and are recent are kept, whichever service
+answered, so a preview shows what following the topic brings.
 """
 
 import asyncio
@@ -16,95 +18,94 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
+from lxml import etree
 
-from app.core.clock import to_naive_utc
+from app.core.clock import to_naive_utc, utcnow
 from app.services.polite_fetch import user_agent
 
 logger = logging.getLogger(__name__)
 
 SEARCH_TIMEOUT = httpx.Timeout(30.0)
-# Longest wait for one search, in seconds: a preview waits about as long as
-# a reader does, a background run longer
+# Longest wait for a preview's turn, in seconds, while other searches run
 PREVIEW_WAIT = 45.0
-RUN_WAIT = 180.0
-# Answers "busy" one search takes before it gives up
-MAX_ATTEMPTS = 3
-# After a "busy" answer without Retry-After, the service rests a few seconds
-# longer each time, up to a ceiling
-BUSY_STEP = 10.0
-BUSY_CEILING = 60.0
-# A Retry-After longer than this is not believed
-RETRY_AFTER_CEILING = 3600.0
-# A request is only sent with at least this many seconds left to answer
-MIN_REQUEST_TIME = 10.0
-# The reason a topic records while the service asks to search less often
-BUSY = "the search service is busy and asks to search less often"
 # Largest answer read from a search service
 MAX_RESPONSE_SIZE = 5 * 1024 * 1024
+# Results older than this never come in as new: as far back as the scheduled
+# updates look for every other source
+MAX_AGE = timedelta(days=7)
 
-# Languages a topic can be searched in (ISO 639-1), with GDELT's names
-LANGUAGES: dict[str, tuple[str, str]] = {
-    # code: (label, GDELT name)
-    "en": ("English", "english"),
-    "de": ("German", "german"),
-    "fr": ("French", "french"),
-    "nl": ("Dutch", "dutch"),
-    "it": ("Italian", "italian"),
-    "es": ("Spanish", "spanish"),
-    "pt": ("Portuguese", "portuguese"),
-    "da": ("Danish", "danish"),
-    "sv": ("Swedish", "swedish"),
-    "no": ("Norwegian", "norwegian"),
-    "fi": ("Finnish", "finnish"),
-    "pl": ("Polish", "polish"),
-    "cs": ("Czech", "czech"),
-    "hu": ("Hungarian", "hungarian"),
-    "ro": ("Romanian", "romanian"),
-    "el": ("Greek", "greek"),
-    "tr": ("Turkish", "turkish"),
-    "ru": ("Russian", "russian"),
-    "uk": ("Ukrainian", "ukrainian"),
-    "ar": ("Arabic", "arabic"),
-    "ja": ("Japanese", "japanese"),
-    "zh": ("Chinese", "chinese"),
+# Languages a topic can be searched in (ISO 639-1)
+LANGUAGES: dict[str, str] = {
+    "en": "English",
+    "de": "German",
+    "fr": "French",
+    "nl": "Dutch",
+    "it": "Italian",
+    "es": "Spanish",
+    "pt": "Portuguese",
+    "da": "Danish",
+    "sv": "Swedish",
+    "no": "Norwegian",
+    "fi": "Finnish",
+    "pl": "Polish",
+    "cs": "Czech",
+    "hu": "Hungarian",
+    "ro": "Romanian",
+    "el": "Greek",
+    "tr": "Turkish",
+    "ru": "Russian",
+    "uk": "Ukrainian",
+    "ar": "Arabic",
+    "ja": "Japanese",
+    "zh": "Chinese",
 }
 
-# Regions a topic can be limited to (ISO 3166-1 alpha-2), with GDELT's names
-REGIONS: dict[str, tuple[str, str]] = {
-    "at": ("Austria", "austria"),
-    "au": ("Australia", "australia"),
-    "be": ("Belgium", "belgium"),
-    "ca": ("Canada", "canada"),
-    "ch": ("Switzerland", "switzerland"),
-    "cz": ("Czechia", "czechrepublic"),
-    "de": ("Germany", "germany"),
-    "dk": ("Denmark", "denmark"),
-    "es": ("Spain", "spain"),
-    "fi": ("Finland", "finland"),
-    "fr": ("France", "france"),
-    "gb": ("United Kingdom", "unitedkingdom"),
-    "gr": ("Greece", "greece"),
-    "ie": ("Ireland", "ireland"),
-    "in": ("India", "india"),
-    "it": ("Italy", "italy"),
-    "jp": ("Japan", "japan"),
-    "lu": ("Luxembourg", "luxembourg"),
-    "nl": ("Netherlands", "netherlands"),
-    "no": ("Norway", "norway"),
-    "nz": ("New Zealand", "newzealand"),
-    "pl": ("Poland", "poland"),
-    "pt": ("Portugal", "portugal"),
-    "se": ("Sweden", "sweden"),
-    "us": ("United States", "unitedstates"),
+# The scripts a language is written in, where it is not Latin
+_LANGUAGE_SCRIPTS: dict[str, frozenset[str]] = {
+    "el": frozenset({"greek"}),
+    "ru": frozenset({"cyrillic"}),
+    "uk": frozenset({"cyrillic"}),
+    "ar": frozenset({"arabic"}),
+    "ja": frozenset({"han", "kana"}),
+    "zh": frozenset({"han"}),
 }
 
-# Query parameters that only track where a reader came from
+# Regions a topic can be limited to (ISO 3166-1 alpha-2)
+REGIONS: dict[str, str] = {
+    "at": "Austria",
+    "au": "Australia",
+    "be": "Belgium",
+    "ca": "Canada",
+    "ch": "Switzerland",
+    "cz": "Czechia",
+    "de": "Germany",
+    "dk": "Denmark",
+    "es": "Spain",
+    "fi": "Finland",
+    "fr": "France",
+    "gb": "United Kingdom",
+    "gr": "Greece",
+    "ie": "Ireland",
+    "in": "India",
+    "it": "Italy",
+    "jp": "Japan",
+    "lu": "Luxembourg",
+    "nl": "Netherlands",
+    "no": "Norway",
+    "nz": "New Zealand",
+    "pl": "Poland",
+    "pt": "Portugal",
+    "se": "Sweden",
+    "us": "United States",
+}
+
 _TRACKING_PARAMS = re.compile(
     r"^(utm_.*|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid|ocid|cmpid|"
     r"ref|ref_src|ref_url|referrer|src|source|ito|xtor|at_medium|at_campaign|"
@@ -117,18 +118,8 @@ _SITE = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 class TopicSearchError(Exception):
     """A search failed; the message is a short reason for the reader."""
 
-    # busy, unreachable, refused (the search words) or failed
+    # unreachable or failed
     kind = "failed"
-
-
-class SearchBusyError(TopicSearchError):
-    """The service asks to search less often; temporary, tried again later."""
-
-    kind = "busy"
-
-    def __init__(self, message: str = BUSY, retry_after: float | None = None):
-        super().__init__(message)
-        self.retry_after = retry_after
 
 
 class SearchUnreachableError(TopicSearchError):
@@ -139,19 +130,6 @@ class SearchUnreachableError(TopicSearchError):
     def __init__(self, message: str, timed_out: bool = False):
         super().__init__(message)
         self.timed_out = timed_out
-
-
-class SearchRefusedError(TopicSearchError):
-    """The service does not accept the search words; the message says what
-    to change."""
-
-    kind = "refused"
-
-    def __init__(self, advice: str = "try other words"):
-        super().__init__(
-            f"the search service did not accept the search words: {advice}"
-        )
-        self.advice = advice
 
 
 class InvalidTopicError(ValueError):
@@ -262,13 +240,15 @@ class TopicItem:
     publisher: str | None
     published_date: datetime | None = None
     image: str | None = None
+    # The service's short text about the article, until its page says better
+    summary: str = ""
 
     def as_article(self) -> dict:
         """The item as the fetcher's article entry."""
         return {
             "title": self.title,
             "link": self.link,
-            "description": "",
+            "description": self.summary,
             "content": "",
             "author": "",
             "published_date": self.published_date,
@@ -277,7 +257,11 @@ class TopicItem:
         }
 
 
-def _item(title, link, publisher, published, image) -> TopicItem | None:
+# Longest short text kept from a search result
+MAX_SUMMARY = 1000
+
+
+def _item(title, link, publisher, published, image, summary=None) -> TopicItem | None:
     """A normalised item; None without a headline or a publisher address."""
     title = " ".join(str(title or "").split())
     link = str(link or "").strip()
@@ -287,13 +271,160 @@ def _item(title, link, publisher, published, image) -> TopicItem | None:
     image = str(image).strip() if image else None
     if image and not image.lower().startswith(("http://", "https://")):
         image = None
+    publisher = " ".join(str(publisher or "").split())[:80] or None
     return TopicItem(
         title=title,
         link=link,
         publisher=publisher or publisher_from_host(link),
         published_date=published,
         image=image,
+        summary=" ".join(str(summary or "").split())[:MAX_SUMMARY],
     )
+
+
+# --- Only what is about the topic -------------------------------------------
+
+# A search word: a phrase in quotes (perhaps excluded with "-") or a word
+_QUERY_TOKEN = re.compile(r'(-?)"([^"]*)"?|(\S+)')
+_WORD = re.compile(r"\w+")
+
+
+def _fold(text: str) -> str:
+    """Text without case and accents: "Élan" and "elan" are the same."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn").casefold()
+
+
+def _term(text: str) -> re.Pattern | None:
+    """A search word or phrase as a pattern: its words in this order, each at
+    the start of a word; the last may go on ("Elektroauto", "Elektroautos")."""
+    pieces = _WORD.findall(_fold(text))
+    if not pieces:
+        return None
+    return re.compile(r"(?<!\w)" + r"\W+".join(re.escape(p) for p in pieces))
+
+
+@dataclass(frozen=True)
+class WordRule:
+    """Which words a result must contain: one term of each group, and none
+    of the excluded ones."""
+
+    groups: tuple[tuple[re.Pattern, ...], ...]
+    excluded: tuple[re.Pattern, ...] = ()
+
+    def matches(self, text: str) -> bool:
+        text = _fold(text)
+        if any(term.search(text) for term in self.excluded):
+            return False
+        return all(any(term.search(text) for term in group) for group in self.groups)
+
+
+def word_rule(words: str) -> WordRule:
+    """The rule for a topic's search words. Every word counts; words in
+    quotation marks count as one phrase; words joined by OR are
+    alternatives; a word with a leading "-" must be missing; operators such
+    as "site:" are not words of the article."""
+    groups: list[list[re.Pattern]] = []
+    excluded: list[re.Pattern] = []
+    join_next = False
+    for match in _QUERY_TOKEN.finditer(words or ""):
+        negated, phrase, bare = match.groups()
+        if bare is not None:
+            token = bare.strip("()+")
+            if token in ("OR", "|"):
+                join_next = bool(groups)
+                continue
+            negated = token.startswith("-") and len(token) > 1
+            token = token.lstrip("-")
+            if ":" in token:
+                join_next = False
+                continue
+        else:
+            token = phrase
+            negated = bool(negated)
+        term = _term(token)
+        if term is None:
+            continue
+        if negated:
+            excluded.append(term)
+        elif join_next:
+            groups[-1].append(term)
+        else:
+            groups.append([term])
+        join_next = False
+    return WordRule(tuple(tuple(g) for g in groups), tuple(excluded))
+
+
+def _script(char: str) -> str | None:
+    """The script of a letter, as far as topics need to tell them apart."""
+    if not char.isalpha():
+        return None
+    code = ord(char)
+    if code < 0x0250 or 0x1E00 <= code <= 0x1EFF:
+        return "latin"
+    if 0x0370 <= code <= 0x03FF or 0x1F00 <= code <= 0x1FFF:
+        return "greek"
+    if 0x0400 <= code <= 0x052F:
+        return "cyrillic"
+    if 0x0590 <= code <= 0x05FF:
+        return "hebrew"
+    if 0x0600 <= code <= 0x08FF or 0xFB50 <= code <= 0xFEFF:
+        return "arabic"
+    if 0x3040 <= code <= 0x30FF or 0x31F0 <= code <= 0x31FF:
+        return "kana"
+    if 0x3400 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF:
+        return "han"
+    if 0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF:
+        return "hangul"
+    return "other"
+
+
+# Share of letters in another script that makes a text plainly foreign
+FOREIGN_SCRIPT_SHARE = 1 / 3
+
+
+def in_language_script(language: str | None, text: str) -> bool:
+    """Whether a text is written in the script of a topic's language. Latin
+    letters (names, brands) never count against a non-Latin language."""
+    if not language:
+        return True
+    expected = _LANGUAGE_SCRIPTS.get(language, frozenset({"latin"}))
+    allowed = expected | {"latin"}
+    letters = foreign = 0
+    for char in text or "":
+        script = _script(char)
+        if script is None:
+            continue
+        letters += 1
+        if script not in allowed:
+            foreign += 1
+    return not letters or foreign / letters < FOREIGN_SCRIPT_SHARE
+
+
+def relevant(
+    topic: Topic, items: list[TopicItem], now: datetime | None = None
+) -> list[TopicItem]:
+    """The items that are about the topic: recent, with every search word in
+    the headline or short text, in the topic's script. The same for every
+    service and for the preview."""
+    rule = word_rule(topic.words)
+    cutoff = (now or utcnow()) - MAX_AGE
+    kept = []
+    for item in items:
+        if item.published_date is not None and item.published_date < cutoff:
+            continue
+        text = f"{item.title}\n{item.summary}"
+        if not rule.matches(text):
+            continue
+        if not in_language_script(topic.language, text):
+            continue
+        kept.append(item)
+    if len(kept) < len(items):
+        logger.debug(f"Topic {topic.words!r}: kept {len(kept)} of {len(items)} results")
+    return kept
+
+
+# --- Asking the services ----------------------------------------------------
 
 
 class _Pacing:
@@ -302,8 +433,7 @@ class _Pacing:
     loop or thread they run in.
 
     One request at a time; the next one starts at least `interval` seconds
-    after the last one ended. After a "busy" answer the service rests for
-    its Retry-After, or else a few seconds longer each time, up to a ceiling.
+    after the last one ended.
     """
 
     # Seconds between two looks while another request is under way
@@ -317,32 +447,18 @@ class _Pacing:
         self._lock = threading.Lock()
         self._in_flight = False
         self._last: float | None = None
-        self._rest_until = 0.0
-        self._busy_count = 0
-
-    def _ready_at(self) -> float:
-        ready = self._rest_until
-        if self._last is not None:
-            ready = max(ready, self._last + self.interval)
-        return ready
-
-    def retry_in(self) -> float:
-        """Seconds until the service may be asked again."""
-        with self._lock:
-            return max(0.0, self._ready_at() - self.clock())
 
     async def wait(self, deadline: float | None = None) -> None:
-        """Wait for this request's turn; raises SearchBusyError when the turn
-        would come after the deadline (a clock() time)."""
+        """Wait for this request's turn; raises TopicSearchError when the
+        turn would come after the deadline (a clock() time)."""
         while True:
             with self._lock:
                 now = self.clock()
-                ready = self._ready_at()
+                ready = now if self._last is None else self._last + self.interval
                 if self._in_flight:
                     ready = max(ready, now + self.POLL)
-                if deadline is not None and ready + MIN_REQUEST_TIME > deadline:
-                    if ready > now or self._in_flight:
-                        raise SearchBusyError()
+                if deadline is not None and ready > deadline:
+                    raise TopicSearchError("other searches were under way for too long")
                 if not self._in_flight and ready <= now:
                     self._in_flight = True
                     self._last = now
@@ -350,22 +466,11 @@ class _Pacing:
                 delay = ready - now
             await self.sleep(delay)
 
-    def done(self, busy: bool = False, retry_after: float | None = None) -> None:
-        """A request ended: the next waits `interval` from now; after a
-        "busy" answer the service rests too."""
+    def done(self) -> None:
+        """A request ended: the next waits `interval` from now."""
         with self._lock:
-            now = self.clock()
             self._in_flight = False
-            self._last = now
-            if not busy:
-                self._busy_count = 0
-                return
-            self._busy_count += 1
-            if retry_after is not None:
-                rest = min(max(retry_after, 0.0), RETRY_AFTER_CEILING)
-            else:
-                rest = min(BUSY_STEP * self._busy_count, BUSY_CEILING)
-            self._rest_until = max(self._rest_until, now + rest)
+            self._last = self.clock()
 
 
 @dataclass
@@ -373,43 +478,13 @@ class _Answer:
     status: int
     body: bytes
     content_type: str
-    retry_after: float | None
 
 
-def _retry_after(value: str | None) -> float | None:
-    """Seconds from a Retry-After header (seconds or an HTTP date)."""
-    if not value:
-        return None
-    value = value.strip()
-    if value.isdigit():
-        return float(value)
-    try:
-        when = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
-
-
-async def _get(
-    client: httpx.AsyncClient,
-    url: str,
-    params: dict,
-    answer_within: float | None = None,
-) -> _Answer:
+async def _get(client: httpx.AsyncClient, url: str, params: dict) -> _Answer:
     """The answer to a search: its body is at most MAX_RESPONSE_SIZE."""
     try:
         async with client.stream(
-            "GET",
-            url,
-            params=params,
-            headers={"User-Agent": user_agent()},
-            timeout=(
-                httpx.Timeout(answer_within)
-                if answer_within
-                else httpx.USE_CLIENT_DEFAULT
-            ),
+            "GET", url, params=params, headers={"User-Agent": user_agent()}
         ) as response:
             body = b""
             async for chunk in response.aiter_bytes():
@@ -420,7 +495,6 @@ async def _get(
                 status=response.status_code,
                 body=body,
                 content_type=response.headers.get("content-type", ""),
-                retry_after=_retry_after(response.headers.get("retry-after")),
             )
     except httpx.TimeoutException as e:
         raise SearchUnreachableError(
@@ -438,9 +512,24 @@ def _log_unusable(service: str, answer: _Answer) -> None:
     )
 
 
+def _refuse_status(service: str, answer: _Answer) -> None:
+    """Raises the reason for an answer that is an error."""
+    if answer.status == 429:
+        _log_unusable(service, answer)
+        raise TopicSearchError(
+            "the search service refuses searches from this server for now "
+            "(HTTP 429, too many requests)"
+        )
+    if answer.status >= 400:
+        _log_unusable(service, answer)
+        raise TopicSearchError(f"the search service answered HTTP {answer.status}")
+
+
 class SearchService:
     key: str = ""
     name: str = ""
+    # Who runs the service, when its name does not say it
+    provider: str | None = None
     # Seconds between two requests to the service
     interval: float = 0.0
 
@@ -453,169 +542,138 @@ class SearchService:
         raise NotImplementedError
 
     async def search(
-        self, topic: Topic, client: httpx.AsyncClient, wait: float = RUN_WAIT
+        self, topic: Topic, client: httpx.AsyncClient, wait: float | None = None
     ) -> list[TopicItem]:
-        """Search, waiting at most `wait` seconds for the service's turn:
-        a "busy" answer is tried again after the service has rested, until
-        the time is up or MAX_ATTEMPTS answers were "busy"."""
-        deadline = self.pacing.clock() + wait
-        attempts = 0
-        while True:
-            await self.pacing.wait(deadline)
-            answer_within = max(
-                1.0, min(SEARCH_TIMEOUT.read, deadline - self.pacing.clock())
-            )
-            try:
-                items = await self._search(topic, client, answer_within)
-            except SearchBusyError as e:
-                self.pacing.done(busy=True, retry_after=e.retry_after)
-                attempts += 1
-                logger.info(
-                    f"{self.name} asks to search less often; "
-                    f"next search in {self.pacing.retry_in():.0f} s"
-                )
-                if attempts >= MAX_ATTEMPTS:
-                    raise
-                continue
-            except BaseException:
-                self.pacing.done()
-                raise
+        """Search once, after the service's turn has come; with `wait`,
+        give up when the turn does not come within that many seconds. A
+        failed search is not tried again: the next update does."""
+        deadline = None if wait is None else self.pacing.clock() + wait
+        await self.pacing.wait(deadline)
+        try:
+            return await self._search(topic, client)
+        finally:
             self.pacing.done()
-            return items
 
-    async def _search(
-        self,
-        topic: Topic,
-        client: httpx.AsyncClient,
-        answer_within: float | None = None,
-    ) -> list[TopicItem]:
+    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
         raise NotImplementedError
 
 
-# What GDELT says about search words it refuses, and what to change
-_GDELT_REFUSALS = (
-    (
-        "too short",
-        "use words of at least three letters, or put a short one in a phrase in quotes",
-    ),
-    ("too common", "add a less common word"),
-    ("too long", "use fewer search words"),
-    ("or'd", "put words joined by OR in parentheses"),
-    ("parenthes", "check the parentheses"),
-    ("quot", "check the quotation marks"),
+_XML_PARSER_OPTIONS = dict(
+    resolve_entities=False,
+    no_network=True,
+    load_dtd=False,
+    dtd_validation=False,
+    huge_tree=False,
+    remove_comments=True,
+    remove_pis=True,
 )
 
 
-def _gdelt_refusal(text: str) -> str:
-    lowered = text.lower()
-    for clue, advice in _GDELT_REFUSALS:
-        if clue in lowered:
-            return advice
-    return "try other words"
-
-
-_BAD_ESCAPE = re.compile(rb'\\(?!["\\/bfnrtu])')
-
-
-def _gdelt_json(body: bytes):
-    """GDELT's JSON, which at times holds control characters or stray
-    backslashes in headlines; raises ValueError for anything else."""
+def _rss_items(body: bytes) -> list[etree._Element] | None:
+    """The items of an RSS answer; None when it is no RSS."""
     try:
-        return json.loads(body, strict=False)
+        root = etree.fromstring(body, etree.XMLParser(**_XML_PARSER_OPTIONS))
+    except (etree.XMLSyntaxError, ValueError):
+        return None
+    if root is None or etree.QName(root).localname != "rss":
+        return None
+    return list(root.iter("{*}item"))
+
+
+def _child_text(element: etree._Element, name: str) -> str:
+    """The text of a child element by its name, whatever its namespace."""
+    for child in element:
+        if isinstance(child.tag, str) and etree.QName(child).localname == name:
+            return (child.text or "").strip()
+    return ""
+
+
+def _rss_date(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return to_naive_utc(parsedate_to_datetime(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _bing_target(link: str) -> str | None:
+    """The article's own address in Bing's redirecting link (its `url`
+    parameter); None without one."""
+    try:
+        values = parse_qs(urlsplit(link).query).get("url")
     except ValueError:
-        return json.loads(_BAD_ESCAPE.sub(rb"\\\\", body), strict=False)
+        return None
+    if not values:
+        return None
+    target = values[0].strip()
+    try:
+        host = (urlsplit(target).hostname or "").lower()
+    except ValueError:
+        return None
+    if not host or host == "bing.com" or host.endswith(".bing.com"):
+        return None
+    return target
 
 
-class GdeltSearch(SearchService):
-    """The GDELT DOC 2.0 API: free, no key, the publisher's own links,
-    headlines only. It asks for one request every five seconds per address,
-    and answers more often with HTTP 429 and a plain text."""
+class BingNewsSearch(SearchService):
+    """Bing News as RSS: free, no key. Its links lead through Bing; the
+    article's own address is a parameter of them. Its pictures are on an
+    address its robots.txt keeps from programs, so the article's page
+    gives the picture."""
 
-    key = "gdelt"
-    name = "GDELT"
-    interval = 6.0
-    endpoint = "https://api.gdeltproject.org/api/v2/doc/doc"
-    max_records = 75
+    key = "bing"
+    name = "Bing News"
+    provider = "Microsoft"
+    interval = 2.0
+    endpoint = "https://www.bing.com/news/search"
 
     @property
     def url(self) -> str:
-        return "https://www.gdeltproject.org/"
+        return "https://www.bing.com/news"
 
     @staticmethod
-    def query(topic: Topic) -> str:
-        parts = [topic.words]
-        if topic.language:
-            parts.append(f"sourcelang:{LANGUAGES[topic.language][1]}")
-        if topic.region:
-            parts.append(f"sourcecountry:{REGIONS[topic.region][1]}")
+    def params(topic: Topic) -> dict:
+        words = topic.words
         if topic.site:
-            parts.append(f"domain:{topic.site}")
-        return " ".join(parts)
+            words = f"{words} site:{topic.site}"
+        params = {"q": words, "format": "rss"}
+        if topic.language:
+            params["setlang"] = topic.language
+        if topic.region:
+            params["cc"] = topic.region
+        if topic.language and topic.region:
+            params["mkt"] = f"{topic.language}-{topic.region.upper()}"
+        # Newest first; by relevance the results are clearly worse
+        params["qft"] = 'sortbydate="1"+interval="7"'
+        return params
 
-    async def _search(
-        self,
-        topic: Topic,
-        client: httpx.AsyncClient,
-        answer_within: float | None = None,
-    ) -> list[TopicItem]:
-        answer = await _get(
-            client,
-            self.endpoint,
-            {
-                "query": self.query(topic),
-                "mode": "ArtList",
-                "format": "json",
-                "maxrecords": str(self.max_records),
-                "timespan": "1d",
-                "sort": "DateDesc",
-            },
-            answer_within,
-        )
-        text = answer.body[:2000].decode("utf-8", "replace").strip()
-        if answer.status == 429 or "limit requests" in text.lower():
-            _log_unusable(self.name, answer)
-            raise SearchBusyError(retry_after=answer.retry_after)
-        if answer.status >= 400:
-            _log_unusable(self.name, answer)
-            raise TopicSearchError(f"the search service answered HTTP {answer.status}")
-        if not text:
-            return []
-        try:
-            data = _gdelt_json(answer.body)
-        except ValueError as e:
-            _log_unusable(self.name, answer)
-            if "html" in answer.content_type.lower() or text.startswith("<"):
-                raise TopicSearchError(
-                    "the search service gave an answer Curio cannot read"
-                ) from e
-            # GDELT explains a query it refuses in plain text
-            raise SearchRefusedError(_gdelt_refusal(text)) from e
-        if not isinstance(data, dict):
+    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
+        answer = await _get(client, self.endpoint, self.params(topic))
+        _refuse_status(self.name, answer)
+        entries = _rss_items(answer.body)
+        if entries is None:
             _log_unusable(self.name, answer)
             raise TopicSearchError(
                 "the search service gave an answer Curio cannot read"
             )
         items = []
-        for entry in data.get("articles") or []:
-            if not isinstance(entry, dict):
+        for entry in entries:
+            target = _bing_target(_child_text(entry, "link"))
+            if not target:
                 continue
             item = _item(
-                entry.get("title"),
-                entry.get("url"),
+                _child_text(entry, "title"),
+                target,
+                _child_text(entry, "Source"),
+                _rss_date(_child_text(entry, "pubDate")),
                 None,
-                _gdelt_date(entry.get("seendate")),
-                entry.get("socialimage"),
+                _child_text(entry, "description"),
             )
             if item:
                 items.append(item)
+        items.sort(key=lambda i: i.published_date or datetime.min, reverse=True)
         return items
-
-
-def _gdelt_date(value) -> datetime | None:
-    try:
-        return datetime.strptime(str(value), "%Y%m%dT%H%M%SZ")
-    except (TypeError, ValueError):
-        return None
 
 
 class SearxngSearch(SearchService):
@@ -650,23 +708,11 @@ class SearxngSearch(SearchService):
             "time_range": "day",
         }
 
-    async def _search(
-        self,
-        topic: Topic,
-        client: httpx.AsyncClient,
-        answer_within: float | None = None,
-    ) -> list[TopicItem]:
-        answer = await _get(
-            client, f"{self.base_url}/search", self.params(topic), answer_within
-        )
+    async def _search(self, topic: Topic, client: httpx.AsyncClient) -> list[TopicItem]:
+        answer = await _get(client, f"{self.base_url}/search", self.params(topic))
         if answer.status == 403:
             raise TopicSearchError("SearXNG refuses JSON: switch on its json format")
-        if answer.status == 429:
-            _log_unusable(self.name, answer)
-            raise SearchBusyError(retry_after=answer.retry_after)
-        if answer.status >= 400:
-            _log_unusable(self.name, answer)
-            raise TopicSearchError(f"the search service answered HTTP {answer.status}")
+        _refuse_status(self.name, answer)
         try:
             data = json.loads(answer.body)
         except ValueError as e:
@@ -684,6 +730,7 @@ class SearxngSearch(SearchService):
                 None,
                 _iso_date(entry.get("publishedDate")),
                 entry.get("img_src") or entry.get("thumbnail"),
+                entry.get("content"),
             )
             if item:
                 items.append(item)
@@ -701,6 +748,9 @@ def _iso_date(value) -> datetime | None:
 
 
 _services: dict[tuple, SearchService] = {}
+# Services that are gone; their setting means the default now
+_RETIRED = ("gdelt",)
+_retired_noted: set[str] = set()
 
 
 def search_service() -> SearchService | None:
@@ -711,8 +761,16 @@ def search_service() -> SearchService | None:
     searxng = (settings.SEARXNG_URL or "").strip()
     if choice in ("off", "none"):
         return None
+    if choice in _RETIRED:
+        if choice not in _retired_noted:
+            _retired_noted.add(choice)
+            logger.warning(
+                f"TOPIC_SEARCH_SERVICE={choice} is no longer offered: "
+                "topics use the default search service"
+            )
+        choice = ""
     if not choice:
-        choice = "searxng" if searxng else "gdelt"
+        choice = "searxng" if searxng else "bing"
     if choice == "searxng" and not searxng:
         logger.error("TOPIC_SEARCH_SERVICE is searxng, but SEARXNG_URL is empty")
         return None
@@ -720,8 +778,8 @@ def search_service() -> SearchService | None:
     if key not in _services:
         if choice == "searxng":
             _services[key] = SearxngSearch(searxng)
-        elif choice == "gdelt":
-            _services[key] = GdeltSearch()
+        elif choice == "bing":
+            _services[key] = BingNewsSearch()
         else:
             logger.error(f"Unknown TOPIC_SEARCH_SERVICE {choice!r}")
             return None
@@ -737,23 +795,20 @@ async def search(
     topic: Topic,
     client: httpx.AsyncClient | None = None,
     service: SearchService | None = None,
-    wait: float = RUN_WAIT,
+    wait: float | None = None,
 ) -> list[TopicItem]:
-    """Search the instance's service for a topic, waiting at most `wait`
-    seconds while it is busy; raises TopicSearchError."""
+    """The instance's results for a topic that are about it (see relevant),
+    newest first; with `wait`, give up when the service has no turn within
+    that many seconds. Raises TopicSearchError."""
     service = service or search_service()
     if service is None:
         raise TopicSearchError("topics are switched off on this server")
     if client is not None:
-        return await service.search(topic, client, wait)
-    async with search_client() as own:
-        return await service.search(topic, own, wait)
-
-
-def retry_in() -> float | None:
-    """Seconds until the instance's service may be asked again."""
-    service = search_service()
-    return service.pacing.retry_in() if service else None
+        items = await service.search(topic, client, wait)
+    else:
+        async with search_client() as own:
+            items = await service.search(topic, own, wait)
+    return relevant(topic, items)
 
 
 def site_name(head: bytes) -> str | None:
