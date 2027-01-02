@@ -36,6 +36,7 @@ from app.core.logging_config import (
     setup_security_logging,
 )
 from app.core.media import MediaFiles
+from app.core.setup_guard import SETUP_PATH, SetupGuardMiddleware, setup_status
 from app.core.site_guard import SiteGuardMiddleware
 from app.core.version import get_version
 from app.services.downvote_handler import warm_prototypes
@@ -124,6 +125,14 @@ async def lifespan(app: FastAPI):
     from app.core.database import SessionLocal
     from app.services.single_user import prepare_sign_in
 
+    reason = auth_mode.current.refusal()
+    if reason:
+        # Curio does not run without a way to sign in. It stays up only to
+        # tell the browser so (see setup_guard): nothing else starts
+        logger.critical(f"Curio cannot start: {reason}")
+        yield
+        return
+
     db = SessionLocal()
     try:
         prepare_sign_in(auth_mode.current, db)
@@ -169,6 +178,9 @@ app.add_middleware(CorrelationIdMiddleware)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+# Without a way to sign in, only the setup status answers
+app.add_middleware(SetupGuardMiddleware)
 
 # Add security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)
@@ -230,6 +242,12 @@ def root():
         "version": get_version(),
         "description": "Personalized News Aggregator",
     }
+
+
+@app.get(SETUP_PATH)
+def setup():
+    """Whether a way to sign in was chosen; read before signing in"""
+    return setup_status(auth_mode.current)
 
 
 @app.get("/health")

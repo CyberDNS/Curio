@@ -722,7 +722,7 @@ export default function FeedSettings() {
         ))}
         {feeds.length === 0 && (
           <p className="text-center text-newspaper-600 py-8">
-            No feeds added yet. Click "Add Feed" to get started!
+            No feeds added yet. Click "Add Source" to get started!
           </p>
         )}
       </div>
