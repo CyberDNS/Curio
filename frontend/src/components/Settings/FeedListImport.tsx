@@ -64,7 +64,7 @@ function ImportDone({
       <p className="text-sm font-medium">
         {result.added === 0
           ? "No sources were added."
-          : `${sources(result.added)} added. Curio fetches them at the next update.`}
+          : `${sources(result.added)} added. Curio is fetching ${result.added === 1 ? "it" : "them"} now.`}
       </p>
       <LeftOutList
         title="Not added"
