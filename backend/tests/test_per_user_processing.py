@@ -2,6 +2,7 @@
 
 import json
 import re
+import socket
 from datetime import timedelta
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -15,7 +16,11 @@ from app.models.settings import UserSettings
 from app.models.user import User
 from app.services import llm_processor
 from app.services.llm_processor import LLMProcessor
-from app.services.rate_limiter import TokenBucketRateLimiter
+from app.services.rate_limiter import (
+    TokenBucketRateLimiter,
+    estimate_request_tokens,
+    estimate_tokens,
+)
 
 
 def answer(content: dict):
@@ -161,6 +166,38 @@ async def test_each_user_gets_own_interests_and_categories(
     for article in db_session.query(Article):
         assert article.summary == "Summary"
         assert article.category_id in categories_of(db_session, article.user)
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Any attempt to open a connection fails, as in a closed network."""
+
+    def refuse(*args, **kwargs):
+        raise OSError("network is unreachable")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+def test_length_estimate_needs_no_download(no_network):
+    short = estimate_tokens("A short sentence.")
+    long = estimate_tokens("A short sentence. " * 100)
+    assert short > 0
+    assert long > short
+    assert estimate_tokens("") == 0
+    assert estimate_request_tokens("system", "user") > 0
+
+
+async def test_rating_works_without_network(
+    db_session, alice, add_articles, no_network
+):
+    add_articles(alice, 2)
+
+    processed, _ = await run(LLMProcessor(db_session), rate_with_first_offered_category)
+
+    assert processed == 2
+    assert all(a.summary == "Summary" for a in db_session.query(Article))
 
 
 async def test_category_of_another_user_is_rejected(

@@ -4,9 +4,11 @@ import asyncio
 import logging
 import time
 
-import tiktoken
-
 logger = logging.getLogger(__name__)
+
+# Rough length of a token in characters; lower than the usual ~4 for English
+# so that other scripts are not under-estimated.
+CHARS_PER_TOKEN = 3
 
 
 class TokenBucketRateLimiter:
@@ -95,23 +97,19 @@ def estimate_tokens(text: str, model: str = "gpt-4") -> int:
     """
     Estimate the number of tokens in a text string.
 
-    Uses tiktoken library for accurate token counting.
+    Counts characters and rounds up. It needs no vocabulary file (and so no
+    download), works for any provider's model, and is a little generous so the
+    limiter does not under-reserve. The provider's reported usage corrects it
+    afterwards.
 
     Args:
         text: The text to count tokens for
-        model: The model name (for encoder selection)
+        model: The model name (unused; kept for callers)
 
     Returns:
-        Estimated token count
+        Estimated token count (at least 1 for a non-empty text)
     """
-    try:
-        # Try to get encoding for the specific model
-        encoding = tiktoken.encoding_for_model(model)
-    except KeyError:
-        # Fall back to cl100k_base (used by GPT-4, GPT-3.5-turbo, etc.)
-        encoding = tiktoken.get_encoding("cl100k_base")
-
-    return len(encoding.encode(text))
+    return -(-len(text) // CHARS_PER_TOKEN)
 
 
 def estimate_request_tokens(
