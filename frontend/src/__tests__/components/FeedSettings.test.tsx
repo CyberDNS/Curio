@@ -84,6 +84,21 @@ describe("FeedSettings", () => {
     );
   };
 
+  describe("Names", () => {
+    it("shows the typed name of a source without its own", async () => {
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        { ...mockFeeds[0], title: null, source_title: "Typed Name" },
+        { ...mockFeeds[1], title: null, source_title: null },
+      ]);
+      renderComponent();
+
+      expect(
+        await screen.findByRole("heading", { name: "Typed Name" })
+      ).toBeInTheDocument();
+      expect(screen.getAllByText("Untitled Feed")).toHaveLength(1);
+    });
+  });
+
   describe("Long addresses", () => {
     it("keeps all buttons and truncates a very long address", async () => {
       const longUrl = "https://example.com/" + "a".repeat(200) + ".xml";

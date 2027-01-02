@@ -87,8 +87,16 @@ describe("Adding a source from a site's address", () => {
 
     await waitFor(() => expect(api.createFeed).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createFeed).mock.calls.map((c) => c[0])).toEqual([
-      { url: "https://gazette.example/sitemaps/fr/news.xml", source_type: "news_sitemap" },
-      { url: "https://gazette.example/sitemaps/de/news.xml", source_type: "news_sitemap" },
+      {
+        url: "https://gazette.example/sitemaps/fr/news.xml",
+        source_type: "news_sitemap",
+        title: "Example Gazette (fr)",
+      },
+      {
+        url: "https://gazette.example/sitemaps/de/news.xml",
+        source_type: "news_sitemap",
+        title: "Example Gazette (de)",
+      },
     ]);
     await waitFor(() => expect(screen.queryByText("Add a Source")).not.toBeInTheDocument());
   });

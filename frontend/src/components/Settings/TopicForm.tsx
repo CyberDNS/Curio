@@ -217,7 +217,10 @@ export default function TopicForm({ onClose }: { onClose: () => void }) {
         topic_region: value.region,
         topic_site: value.site,
       }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["feeds"] }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
     onSuccess: onClose,
   });
 

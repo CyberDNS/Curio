@@ -8,13 +8,15 @@ import type { AIErrorKind, AppStatus, MailboxErrorKind } from "../../types";
 import { durationSince } from "../../utils/serverTime";
 import { localTimeAhead } from "../../utils/aiUsage";
 
-/** Why articles may be missing; refreshed every minute. */
+/** Why articles may be missing; refreshed every minute, and more often while
+ * new sources are being fetched, so the page learns soon that it is done. */
 export function useAppStatus() {
   const { user } = useAuth();
   const { data } = useQuery({
     queryKey: ["status"],
     queryFn: getStatus,
-    refetchInterval: 60000,
+    refetchInterval: (query) =>
+      query.state.data?.fetching_new_sources ? 15000 : 60000,
     retry: false,
     enabled: !!user,
   });

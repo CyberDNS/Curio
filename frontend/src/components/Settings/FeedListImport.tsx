@@ -112,6 +112,7 @@ export default function FeedListImport({
     mutationFn: importFeedList,
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      queryClient.invalidateQueries({ queryKey: ["status"] });
     },
   });
 

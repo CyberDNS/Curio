@@ -421,6 +421,12 @@ class RSSFetcher:
         logger.info(f"Fetched {result.new_articles} new articles from {feed.safe_url}")
         return result
 
+    async def fetch_feeds(
+        self, feeds: list[Feed], days_back: int | None = None
+    ) -> list[FeedFetchResult]:
+        """Fetch just these feeds (one run) and store their articles."""
+        return await self._fetch_feeds(feeds, days_back)
+
     async def fetch_all_feeds(
         self, days_back: int = None, user_id: int | None = None
     ) -> int:

@@ -27,6 +27,13 @@ class FeedScheduler:
         3. Rate all unrated articles with LLM, per user (classify + score + deduplicate)
         4. Generate/update newspapers for all users (rule-based, incremental)
         """
+        # New sources are fetched between two regular updates, never during one
+        from app.services.first_fetch import update_guard
+
+        async with update_guard():
+            await self._fetch_and_process()
+
+    async def _fetch_and_process(self):
         db = SessionLocal()
         try:
             # Fetch new articles from last 7 days (URL-based dedup)

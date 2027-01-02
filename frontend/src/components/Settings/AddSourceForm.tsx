@@ -142,12 +142,16 @@ function SiteSourceForm({ onClose }: { onClose: () => void }) {
         await createFeed({
           url: offer.url,
           source_type: offer.kind,
+          // The name Curio found, until the feed gives its own
+          ...(offer.title ? { title: offer.title } : {}),
           ...(sourceTitle ? { source_title: sourceTitle } : {}),
         });
       }
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      // The front page says at once that the new articles are on their way
+      queryClient.invalidateQueries({ queryKey: ["status"] });
     },
     onSuccess: onClose,
   });

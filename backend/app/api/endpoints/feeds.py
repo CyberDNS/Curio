@@ -2,7 +2,14 @@ import asyncio
 import logging
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import func
@@ -38,6 +45,7 @@ from app.services import (
     topic_search,
 )
 from app.services.duplicate_detector import repick_leads_for_user
+from app.services.first_fetch import first_fetches
 from app.services.safe_fetch import (
     BlockedAddressError,
     FetchError,
@@ -154,6 +162,12 @@ def _release_personal_feed(db: Session, feed: Feed) -> None:
         other.subscribed_before_personal = False
 
 
+def _fetch_now(background_tasks: BackgroundTasks, feeds: list[Feed]) -> None:
+    """Fetch and rate new sources right after the answer is sent."""
+    if first_fetches.add(feeds):
+        background_tasks.add_task(first_fetches.run)
+
+
 def _user_feed(db: Session, user: User, feed_id: int) -> Feed:
     feed = (
         db.query(Feed)
@@ -221,13 +235,16 @@ def get_feeds(
 @router.post("/", response_model=FeedSchema)
 async def create_feed(
     feed: FeedCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Create a new feed, news sitemap or topic for the current user.
 
     With is_personal the address is the reader's own address for a source
-    they pay for: it is kept secret, and the source counts as subscribed."""
+    they pay for: it is kept secret, and the source counts as subscribed.
+
+    The new source is fetched and rated right away, in the background."""
     topic = None
     if feed.is_personal:
         if feed.source_type != "rss":
@@ -261,6 +278,8 @@ async def create_feed(
         db_feed.title = db_feed.title or topic.words
     else:
         await refuse_internal_address(feed.url)
+        # The name found or typed until the feed gives its own at the first fetch
+        db_feed.title = (db_feed.title or "").strip() or db_feed.source_title
     if db_feed.is_personal:
         db_feed.is_subscribed = True
         _follow_personal_feed(db, db_feed)
@@ -274,6 +293,7 @@ async def create_feed(
         # Its site's articles became free: stories may get another lead
         repick_leads_for_user(db, current_user.id)
     db.refresh(db_feed)
+    _fetch_now(background_tasks, [db_feed])
     return db_feed
 
 
@@ -505,14 +525,15 @@ async def preview_feed_list(
 async def import_feed_list(
     request: Request,
     body: FeedListImport,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Add the sources the reader confirmed from a feed list, each under the
     rules of adding it by hand; one that cannot be added never stops the rest.
 
-    Nothing is fetched now: the new sources are fetched at the next regular
-    update, like sources added by hand."""
+    The new sources are fetched and rated right away, in the background,
+    like sources added by hand."""
     listed = [
         feed_list.ListedSource(
             url=source.url.strip(),
@@ -521,7 +542,7 @@ async def import_feed_list(
         for source in body.sources
     ]
     sources = await _sort_listed(db, current_user.id, listed)
-    added = 0
+    added: list[Feed] = []
     not_added = []
     for source in sources:
         if source["status"] != "new":
@@ -536,10 +557,11 @@ async def import_feed_list(
         if subscribed_through_personal_address(db, current_user.id, feed.url):
             feed.is_subscribed = True
         db.add(feed)
-        added += 1
+        added.append(feed)
     db.commit()
-    logger.info(f"Feed list import: {added} sources added, {len(not_added)} not")
-    return FeedListImportResult(added=added, not_added=not_added)
+    logger.info(f"Feed list import: {len(added)} sources added, {len(not_added)} not")
+    _fetch_now(background_tasks, added)
+    return FeedListImportResult(added=len(added), not_added=not_added)
 
 
 def _exported_feeds(db: Session, user_id: int):

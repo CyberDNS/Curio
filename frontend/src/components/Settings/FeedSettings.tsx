@@ -35,6 +35,9 @@ import {
 import type { Feed, FetchFeedsResult } from "../../types";
 import { durationSince, parseServerDate } from "../../utils/serverTime";
 
+/** How often the list asks again while new sources are being fetched */
+const FETCHING_CHECK_MS = 10 * 1000;
+
 function FeedRepair({ feed }: { feed: Feed }) {
   const queryClient = useQueryClient();
   const onSuccess = () =>
@@ -179,6 +182,13 @@ function TopicHealth({ feed }: { feed: Feed }) {
       </p>
     );
   }
+  if (!feed.last_fetched && feed.fetching_now) {
+    return (
+      <p className="mt-1 text-xs text-newspaper-600" role="status">
+        Being searched now.
+      </p>
+    );
+  }
   if (!feed.last_fetched) {
     return (
       <p className="mt-1 text-xs text-newspaper-600" role="status">
@@ -243,6 +253,9 @@ export default function FeedSettings() {
   const { data: feeds = [], isLoading } = useQuery({
     queryKey: ["feeds"],
     queryFn: getFeeds,
+    // New sources being fetched get their name and state when it is done
+    refetchInterval: (query) =>
+      query.state.data?.some((f) => f.fetching_now) ? FETCHING_CHECK_MS : false,
   });
   const { data: topicOptions } = useTopicOptions();
   // A feed list (OPML file) the reader chose to import
@@ -653,7 +666,7 @@ export default function FeedSettings() {
               >
                 <div className="flex-1 min-w-0 break-words">
                   <h4 className="font-semibold">
-                    {feed.title || "Untitled Feed"}
+                    {feed.title || feed.source_title || "Untitled Feed"}
                   </h4>
                   {(feed.source_type === "news_sitemap" ||
                     feed.source_type === "topic") && (

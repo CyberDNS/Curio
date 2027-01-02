@@ -21,6 +21,7 @@ from app.schemas.status import (
     StorageStatus,
 )
 from app.services import ai_usage
+from app.services.first_fetch import first_fetches
 from app.services.system_status import STATUS_ID
 from app.services.users import is_admin
 
@@ -85,6 +86,7 @@ def get_status(
         ratings_delayed=ai_failing,
         operator=operator,
         ai_usage=own_usage,
+        fetching_new_sources=first_fetches.busy_for(current_user.id),
         newsletters=settings.newsletters_enabled,
         version=get_version(),
     )

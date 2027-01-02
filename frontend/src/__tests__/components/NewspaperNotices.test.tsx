@@ -284,4 +284,53 @@ describe("NewspaperView notices", () => {
     expect(screen.getByText("2 feeds are failing")).toBeInTheDocument();
     expect(screen.queryByText(/ratings are delayed/)).not.toBeInTheDocument();
   });
+
+  describe("while new sources are fetched", () => {
+    const fetching = { ...fine, fetching_new_sources: true };
+    const withFeeds = () =>
+      vi.mocked(api.getFeeds).mockResolvedValue([
+        { id: 1 } as Awaited<ReturnType<typeof api.getFeeds>>[number],
+      ]);
+
+    it("says so on an empty front page instead of up to date", async () => {
+      withFeeds();
+      renderView(fetching);
+
+      expect(
+        await screen.findByText("New articles are being fetched and rated.")
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/up to date/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("No articles available yet.")
+      ).not.toBeInTheDocument();
+    });
+
+    it("says so below the stories of a thin front page", async () => {
+      withArticles(2);
+      renderView(fetching);
+
+      expect(await screen.findByText("Headline 1")).toBeInTheDocument();
+      expect(
+        await screen.findByText("New articles are being fetched and rated.")
+      ).toBeInTheDocument();
+    });
+
+    it("leaves a full front page as it is", async () => {
+      withArticles(6);
+      renderView(fetching);
+
+      expect(await screen.findByText("Headline 6")).toBeInTheDocument();
+      expect(screen.queryByText(/being fetched/)).not.toBeInTheDocument();
+    });
+
+    it("keeps the failing feeds hint", async () => {
+      withFeeds();
+      renderView({ ...fetching, failing_feeds: 1 });
+
+      expect(
+        await screen.findByText("New articles are being fetched and rated.")
+      ).toBeInTheDocument();
+      expect(await screen.findByText("1 feed is failing")).toBeInTheDocument();
+    });
+  });
 });

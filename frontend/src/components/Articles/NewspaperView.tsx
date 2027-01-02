@@ -246,7 +246,9 @@ export default function NewspaperView({
     enabled: frontPageEmpty,
     retry: false,
   });
-  const upToDate = frontPageEmpty && (feeds?.length ?? 0) > 0;
+  // New sources are fetched and rated right after they were added
+  const fetchingNew = isFrontPage && !!status?.fetching_new_sources;
+  const upToDate = frontPageEmpty && !fetchingNew && (feeds?.length ?? 0) > 0;
 
   const displayArticles =
     articles.length > 0 ? articles : showFallback ? fallbackArticles : [];
@@ -340,6 +342,22 @@ export default function NewspaperView({
         />
       )}
 
+      {/* New articles are on their way: on an empty page in its place, on a
+          thin one below its stories, so nothing the reader looks at moves */}
+      {fetchingNew && isThin && (
+        <div className={`text-center ${isEmpty ? "py-12" : "pt-10 pb-4"}`}>
+          <p
+            className={`font-serif text-newspaper-600 ${isEmpty ? "text-xl" : "text-base"}`}
+            role="status"
+          >
+            New articles are being fetched and rated.
+          </p>
+          <p className="text-sm text-newspaper-500 mt-2">
+            They appear here in a few minutes.
+          </p>
+        </div>
+      )}
+
       {/* Nothing left to see: a calm line, not an error */}
       {isEmpty && upToDate && (
         <div className="text-center py-12">
@@ -355,6 +373,7 @@ export default function NewspaperView({
       {/* No articles message - Newspaper-style centered text */}
       {isEmpty &&
         !upToDate &&
+        !fetchingNew &&
         (!frontPageEmpty || feedsChecked) &&
         (newspaper || showingFallback) && (
         <div className="text-center py-12">

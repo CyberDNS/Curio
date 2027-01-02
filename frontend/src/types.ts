@@ -26,6 +26,8 @@ export interface Feed {
   search_busy?: boolean;
   /** When a topic that is busy or not searched yet is searched next */
   next_search_at?: string | null;
+  /** Just added: being fetched (or searched) and rated right now */
+  fetching_now?: boolean;
   /** A working address Curio found on the site while the feed was failing */
   suggested_url?: string | null;
   suggested_source_type?: SourceType | null;
@@ -321,6 +323,8 @@ export interface AppStatus {
   ai_usage?: OwnAIUsage | null;
   /** The server reads a newsletter mailbox: readers can receive newsletters */
   newsletters?: boolean;
+  /** New sources of the reader are being fetched and rated right now */
+  fetching_new_sources?: boolean;
   /** Version of the running backend, e.g. 1.10.0 or 1.10.1-dev.20261226153012 */
   version: string;
 }
