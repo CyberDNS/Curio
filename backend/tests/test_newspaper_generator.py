@@ -668,3 +668,64 @@ class TestNewspaperGenerator:
                         f"Category {cat.slug} has {count} articles, expected max {expected_max}"
                     )
                     break
+
+
+def _rated_article(user_id: int, i: int, score: float, category_id=None) -> Article:
+    return Article(
+        user_id=user_id,
+        title=f"Story {i}",
+        link=f"https://example.com/story-{i}",
+        published_date=utcnow(),
+        created_at=utcnow(),
+        relevance_score=score,
+        summary=f"Summary {i}",
+        is_read=False,
+        is_duplicate=False,
+        category_id=category_id,
+    )
+
+
+class TestWithoutSections:
+    @pytest.mark.asyncio
+    async def test_a_reader_without_sections_gets_a_today(self, db_session, test_user):
+        """Sections are optional: Today still shows the best stories."""
+        for i in range(7):
+            db_session.add(_rated_article(test_user.id, i, 0.95))
+        db_session.commit()
+
+        newspaper = await NewspaperGenerator(db_session).generate_newspaper_for_user(
+            test_user.id
+        )
+
+        assert len(newspaper.structure["today"]) == 7
+        assert newspaper.structure["categories"] == {}
+
+    @pytest.mark.asyncio
+    async def test_places_follow_the_best_score_without_sections(
+        self, db_session, test_user
+    ):
+        for i in range(12):
+            db_session.add(_rated_article(test_user.id, i, 0.65))
+        db_session.commit()
+
+        newspaper = await NewspaperGenerator(db_session).generate_newspaper_for_user(
+            test_user.id
+        )
+
+        assert len(newspaper.structure["today"]) == 3
+
+    @pytest.mark.asyncio
+    async def test_stories_of_a_deleted_section_count_as_without_section(
+        self, db_session, test_user, test_category
+    ):
+        test_category.is_deleted = True
+        for i in range(7):
+            db_session.add(_rated_article(test_user.id, i, 0.95, test_category.id))
+        db_session.commit()
+
+        newspaper = await NewspaperGenerator(db_session).generate_newspaper_for_user(
+            test_user.id
+        )
+
+        assert len(newspaper.structure["today"]) == 7
+        assert newspaper.structure["categories"] == {}

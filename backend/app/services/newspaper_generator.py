@@ -155,6 +155,7 @@ class NewspaperGenerator:
         # Curate articles using rule-based algorithm
         # Pass existing article IDs so they are preserved
         newspaper_structure = self._curate_articles_rule_based(
+            user_id,
             categories,
             existing_newspaper,
             target_date,
@@ -171,6 +172,7 @@ class NewspaperGenerator:
 
     def _curate_articles_rule_based(
         self,
+        user_id: int,
         categories: list[Category],
         existing_newspaper: Newspaper | None = None,
         target_date: date | None = None,
@@ -215,13 +217,6 @@ class NewspaperGenerator:
 
         if existing_article_ids is None:
             existing_article_ids = set()
-
-        # Get user_id from categories
-        user_id = categories[0].user_id if categories else None
-
-        if user_id is None:
-            logger.info("No categories available")
-            return structure
 
         # STEP 1: Fetch ALL articles from last 24 hours, members of stories too
         date_threshold = utcnow() - timedelta(hours=24)
@@ -349,8 +344,13 @@ class NewspaperGenerator:
         stories_by_category: dict[int, list[Story]] = {}
         stories_uncategorized: list[Story] = []
 
+        # A story whose section is missing or deleted counts as one without a
+        # section (its article keeps the stored section, so a restored section
+        # gets its stories back)
+        active_category_ids = {c.id for c in categories}
+
         for story in eligible_stories:
-            if story.lead.category_id:
+            if story.lead.category_id in active_category_ids:
                 stories_by_category.setdefault(story.lead.category_id, []).append(story)
             else:
                 stories_uncategorized.append(story)
@@ -389,22 +389,13 @@ class NewspaperGenerator:
             picked = unseen[:places]
             return picked + seen[: places - len(picked)]
 
-        for cat in categories:
-            if cat.id not in stories_by_category:
-                continue
-
-            cat_stories = for_today(stories_by_category[cat.id])
-            if not cat_stories:
-                continue
-
-            # Determine quality tier based on best story score
-            best_score = max(s.score for s in cat_stories)
-
-            # Quality-based scaling:
+        def places_for(group: list[Story]) -> int:
+            # Quality-based scaling by the best story score:
             # 0.9+: exceptional quality → take up to 9 stories
             # 0.8-0.9: high quality → take up to 6 stories
             # 0.7-0.8: good quality → take up to 4 stories
             # 0.6-0.7: acceptable quality → take up to 3 stories
+            best_score = max(s.score for s in group)
             if best_score >= 0.9:
                 max_for_today = 9
             elif best_score >= 0.8:
@@ -413,8 +404,18 @@ class NewspaperGenerator:
                 max_for_today = 4
             else:  # 0.6-0.7
                 max_for_today = 3
+            return min(max_for_today, len(group))
 
-            num_for_today = min(max_for_today, len(cat_stories))
+        for cat in categories:
+            if cat.id not in stories_by_category:
+                continue
+
+            cat_stories = for_today(stories_by_category[cat.id])
+            if not cat_stories:
+                continue
+
+            best_score = max(s.score for s in cat_stories)
+            num_for_today = places_for(cat_stories)
             place_count += num_for_today
             today_stories.extend(fill_places(cat_stories, num_for_today))
 
@@ -426,7 +427,12 @@ class NewspaperGenerator:
         # Add top uncategorized stories to Today (up to 5)
         stories_uncategorized = for_today(stories_uncategorized)
         if stories_uncategorized:
-            num_uncategorized_today = min(5, len(stories_uncategorized))
+            if categories:
+                num_uncategorized_today = min(5, len(stories_uncategorized))
+            else:
+                # Sections are optional: without any, all stories are one
+                # group with the places a section would get
+                num_uncategorized_today = places_for(stories_uncategorized)
             place_count += num_uncategorized_today
             today_stories.extend(
                 fill_places(stories_uncategorized, num_uncategorized_today)
@@ -450,7 +456,6 @@ class NewspaperGenerator:
         new_widening = self._pick_widening(
             stories.values(),
             existing_story_ids,
-            {c.id for c in categories},
             widen_choice,
             widening_places - len(kept_unseen),
             downvotes,
@@ -458,7 +463,7 @@ class NewspaperGenerator:
         seen_places = max(0, widening_places - len(kept_unseen) - len(new_widening))
         widening = kept_unseen + new_widening + kept_seen[:seen_places]
         for story in kept_seen[seen_places:]:
-            if story.lead.category_id:
+            if story.lead.category_id in active_category_ids:
                 stories_by_category.setdefault(story.lead.category_id, []).append(story)
         structure["widening"] = [s.lead.id for s in widening]
         today_stories.extend(widening)
@@ -510,13 +515,12 @@ class NewspaperGenerator:
     def _pick_widening(
         stories: Iterable[Story],
         existing_story_ids: set[int],
-        category_ids: set[int],
         choice: str,
         count: int,
         downvotes: DownvoteGuard,
     ) -> list[Story]:
-        """New loosely related stories for Today: scored in the band, still open, in one of the reader's sections (or
-        none), and not like anything the reader voted down. The best first."""
+        """New loosely related stories for Today: scored in the band, still open (a story of a deleted section counts as
+        one without a section), and not like anything the reader voted down. The best first."""
         if choice == WIDEN_OFF or count <= 0:
             return []
         candidates = sorted(
@@ -526,7 +530,6 @@ class NewspaperGenerator:
                 if s.id not in existing_story_ids
                 and WIDEN_MIN_SCORE <= s.score < MIN_NEWSPAPER_SCORE
                 and not s.left_front_page
-                and (s.lead.category_id is None or s.lead.category_id in category_ids)
             ),
             key=lambda s: s.importance_key,
             reverse=True,
