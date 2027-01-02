@@ -124,9 +124,41 @@ describe("Importing a feed list", () => {
     ]);
     expect(
       await screen.findByText(
-        "1 source added. Curio fetches them at the next update."
+        "1 source added. Curio is fetching it now."
       )
     ).toBeInTheDocument();
+  });
+
+  it("says Curio is fetching several added sources now", async () => {
+    vi.mocked(api.previewFeedList).mockResolvedValue(preview);
+    vi.mocked(api.importFeedList).mockResolvedValue({
+      added: 2,
+      not_added: [],
+    });
+    renderPage();
+    const { user } = await chooseFile();
+
+    await user.click(await screen.findByRole("button", { name: "Add 2 sources" }));
+
+    expect(
+      await screen.findByText("2 sources added. Curio is fetching them now.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/next update/)).not.toBeInTheDocument();
+  });
+
+  it("does not mention fetching when nothing was added", async () => {
+    vi.mocked(api.previewFeedList).mockResolvedValue(preview);
+    vi.mocked(api.importFeedList).mockResolvedValue({
+      added: 0,
+      not_added: [],
+    });
+    renderPage();
+    const { user } = await chooseFile();
+
+    await user.click(await screen.findByRole("button", { name: "Add 2 sources" }));
+
+    expect(await screen.findByText("No sources were added.")).toBeInTheDocument();
+    expect(screen.queryByText(/fetching/)).not.toBeInTheDocument();
   });
 
   it("cannot confirm with nothing ticked", async () => {
