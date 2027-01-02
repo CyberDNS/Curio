@@ -62,23 +62,29 @@ Curio is a self-hosted news aggregator that brings back the joy of reading a mor
 
 ### The Front Page
 
-<img src="assets/screenshot-today.png" alt="Today, the front page: a large headline for a story that came back as an update, with the earlier story it follows, and two more stories below it" width="800"/>
+<img src="assets/screenshot-front-page.png" alt="The front page, Today, under the masthead The Daily Curio: the menu bar with the sections, and a large lead story with a drawn picture of a bridge at sunset, its headline, summary and the other sources that cover it" width="800"/>
 
-*Today: the day's stories in columns, sized by importance. The big one is an update to a story you have already seen.*
+*Today: the newspaper's title and menu on top, then the day's stories sized by importance. The lead story lists the other sources that cover the same subject under it.*
 
-### A Section
+### The Stories
 
-<img src="assets/screenshot-section.png" alt="The Technology section: stories that left the front page, with the other sources that cover the same subject listed under each" width="800"/>
+<img src="assets/screenshot-stories.png" alt="The front page further down: two large stories with drawn pictures of a whale and a car battery, and a row of four smaller stories with a tram, a comet, a library and a market" width="800"/>
 
-*A section holds the stories that left Today. Under each story, the other sources that cover the same subject.*
+*Further down, the columns get narrower as the stories matter less. Each story shows its source, its age, a NEW mark and what the AI thinks of it.*
+
+### On the Phone
+
+<img src="assets/screenshot-phone.png" alt="Curio on a phone: the masthead, a compact menu bar with a More entry, and the first story with its drawn whale picture" width="300"/>
+
+*The same newspaper on a small screen: one column, with the menu folded into a compact bar.*
 
 ### Settings
 
-<img src="assets/screenshot-settings.png" alt="Settings, the RSS Feeds tab: the list of sources with their addresses and when each was last fetched" width="800"/>
+<img src="assets/screenshot-settings-feeds.png" alt="Settings, the RSS Feeds tab: an Add Source button and the list of sources with their addresses and when each was last fetched; tabs for categories, AI, appearance, what Curio learned and users" width="800"/>
 
-*Settings: the sources of your newspaper, with the other tabs for categories, the AI, your taste and what Curio learned.*
+*Settings: the sources of your newspaper, with the other tabs for categories, the AI, your taste, what Curio learned and the users.*
 
-*The screenshots show the development setup with made-up news sites.*
+*The pictures show made-up news sites, made-up stories and drawn illustrations.*
 
 </div>
 
@@ -187,7 +193,7 @@ Updating from Curio 1.x? See [Moving from Curio 1.x](#-moving-from-curio-1x).
 
 ### Option 2: Unraid
 
-1. **Prepare a folder on a local disk** for the database, e.g. `/mnt/cache/appdata/curio`. On Unraid, `/mnt/user/...` is a user share that goes through a layer the database should not sit on: use a pool path such as `/mnt/cache/appdata/...`, or an `appdata` share that is exclusive to one pool.
+1. **Prepare a folder on a local disk** for the database, e.g. `/mnt/cache/appdata/curio`. On Unraid, `/mnt/user/...` is a user share that goes through a layer the database should not sit on: use a pool path such as `/mnt/cache/appdata/...`, or an `appdata` share that is exclusive to one pool. (Curio's Unraid template has to start its folders with `/mnt/user/appdata/...`, a rule for Community Applications templates, and Unraid then fills in your own appdata folder; the pool path below is what you should end up with.)
 
 2. **Add the Curio container:**
 
