@@ -23,6 +23,10 @@ vi.mock("../../services/api", () => ({
     daily_articles: 20,
   }),
   previewTopic: vi.fn(),
+  getFeedListSummary: vi.fn().mockResolvedValue(null),
+  exportFeedList: vi.fn(),
+  previewFeedList: vi.fn(),
+  importFeedList: vi.fn(),
 }));
 
 const daysAgo = (days: number) =>

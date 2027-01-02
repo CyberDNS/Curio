@@ -500,3 +500,32 @@ export interface ReadingView {
   sent_at: string | null;
   html: string;
 }
+
+// A feed list (OPML file) from another RSS reader
+export interface ListedSource {
+  url: string;
+  name: string;
+  // "new": can be added; "already_added": the reader has it; "unusable": see reason
+  status: "new" | "already_added" | "unusable";
+  reason?: string | null;
+}
+
+export interface FeedListPreview {
+  sources: ListedSource[];
+  // The reader's daily AI limit (articles per day), null without one
+  daily_limit: number | null;
+}
+
+export interface FeedListImportResult {
+  added: number;
+  not_added: ListedSource[];
+}
+
+// What an export holds, and what it leaves out
+export interface FeedListSummary {
+  exported: number;
+  personal: number;
+  newsletters: number;
+  topics: number;
+  news_sitemaps: number;
+}
