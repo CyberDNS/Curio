@@ -101,7 +101,7 @@ const LoginPage: React.FC = () => {
               className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-newspaper-900 text-white text-lg font-semibold hover:bg-newspaper-700 transition-colors"
             >
               <LogIn className="w-6 h-6" />
-              Sign in with Pocket ID
+              Sign in
             </button>
 
             <p className="mt-6 text-center text-xs text-newspaper-500 font-serif">
