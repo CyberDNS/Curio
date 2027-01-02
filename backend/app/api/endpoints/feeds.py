@@ -39,6 +39,7 @@ from app.services import (
     ai_usage,
     feed_list,
     feed_repair,
+    first_steps,
     personal_feeds,
     source_discovery,
     subscriptions,
@@ -236,6 +237,7 @@ def get_feeds(
 async def create_feed(
     feed: FeedCreate,
     background_tasks: BackgroundTasks,
+    fetch_later: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -244,7 +246,8 @@ async def create_feed(
     With is_personal the address is the reader's own address for a source
     they pay for: it is kept secret, and the source counts as subscribed.
 
-    The new source is fetched and rated right away, in the background."""
+    The new source is fetched and rated right away, in the background; with
+    fetch_later, in a new reader's setup, only with their first newspaper."""
     topic = None
     if feed.is_personal:
         if feed.source_type != "rss":
@@ -293,7 +296,8 @@ async def create_feed(
         # Its site's articles became free: stories may get another lead
         repick_leads_for_user(db, current_user.id)
     db.refresh(db_feed)
-    _fetch_now(background_tasks, [db_feed])
+    if not (fetch_later and first_steps.hold_back_fetch(db, current_user.id, 1)):
+        _fetch_now(background_tasks, [db_feed])
     return db_feed
 
 
@@ -526,6 +530,7 @@ async def import_feed_list(
     request: Request,
     body: FeedListImport,
     background_tasks: BackgroundTasks,
+    fetch_later: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -533,7 +538,7 @@ async def import_feed_list(
     rules of adding it by hand; one that cannot be added never stops the rest.
 
     The new sources are fetched and rated right away, in the background,
-    like sources added by hand."""
+    like sources added by hand (with fetch_later as there)."""
     listed = [
         feed_list.ListedSource(
             url=source.url.strip(),
@@ -560,7 +565,10 @@ async def import_feed_list(
         added.append(feed)
     db.commit()
     logger.info(f"Feed list import: {len(added)} sources added, {len(not_added)} not")
-    _fetch_now(background_tasks, added)
+    if not (
+        fetch_later and first_steps.hold_back_fetch(db, current_user.id, len(added))
+    ):
+        _fetch_now(background_tasks, added)
     return FeedListImportResult(added=len(added), not_added=not_added)
 
 

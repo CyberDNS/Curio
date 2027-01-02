@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
+import { Link } from "react-router";
 import { Loader2, AlertCircle, ArrowUp } from "lucide-react";
 import {
   getNewspaperByDate,
@@ -410,9 +411,20 @@ export default function NewspaperView({
           </p>
           {noticeCount === 0 && (
             <p className="text-sm text-newspaper-500 mt-2">
-              {categorySlug
-                ? "The AI editor hasn't curated any articles for this section in today's edition yet."
-                : "Add some RSS feeds in settings and click refresh to get started!"}
+              {categorySlug ? (
+                "The AI editor hasn't curated any articles for this section in today's edition yet."
+              ) : (
+                <>
+                  Add a news site in{" "}
+                  <Link
+                    to="/settings"
+                    className="underline underline-offset-2 hover:text-newspaper-900"
+                  >
+                    Settings &gt; Feeds
+                  </Link>{" "}
+                  to get started.
+                </>
+              )}
             </p>
           )}
         </div>

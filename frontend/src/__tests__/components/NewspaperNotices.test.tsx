@@ -207,7 +207,7 @@ describe("NewspaperView notices", () => {
     expect(
       await screen.findByText("No articles available yet.")
     ).toBeInTheDocument();
-    expect(await screen.findByText(/Add some RSS feeds/)).toBeInTheDocument();
+    expect(await screen.findByText(/to get started/)).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -223,7 +223,7 @@ describe("NewspaperView notices", () => {
     expect(
       screen.getByText("New stories appear here as they come in.")
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Add some RSS feeds/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/to get started/)).not.toBeInTheDocument();
     expect(
       screen.queryByText("No articles available yet.")
     ).not.toBeInTheDocument();
@@ -249,7 +249,7 @@ describe("NewspaperView notices", () => {
     expect(
       await screen.findByText("No articles available yet.")
     ).toBeInTheDocument();
-    expect(screen.getByText(/Add some RSS feeds/)).toBeInTheDocument();
+    expect(screen.getByText(/to get started/)).toBeInTheDocument();
     expect(screen.queryByText(/up to date/)).not.toBeInTheDocument();
   });
 

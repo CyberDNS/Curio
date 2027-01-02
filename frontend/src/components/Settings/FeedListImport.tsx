@@ -55,16 +55,21 @@ function LeftOutList({
 function ImportDone({
   result,
   onClose,
+  fetchLater,
 }: {
   result: FeedListImportResult;
   onClose: () => void;
+  fetchLater: boolean;
 }) {
+  const them = result.added === 1 ? "it" : "them";
   return (
     <div className="space-y-3" role="status">
       <p className="text-sm font-medium">
         {result.added === 0
           ? "No sources were added."
-          : `${sources(result.added)} added. Curio is fetching ${result.added === 1 ? "it" : "them"} now.`}
+          : fetchLater
+            ? `${sources(result.added)} added. Curio fetches ${them} with your first newspaper.`
+            : `${sources(result.added)} added. Curio is fetching ${them} now.`}
       </p>
       <LeftOutList
         title="Not added"
@@ -90,9 +95,12 @@ function ImportDone({
 export default function FeedListImport({
   file,
   onClose,
+  fetchLater = false,
 }: {
   file: File;
   onClose: () => void;
+  /** In the first steps: fetched only with the first newspaper */
+  fetchLater?: boolean;
 }) {
   const queryClient = useQueryClient();
   const tooBig = file.size > MAX_FEED_LIST_BYTES;
@@ -109,7 +117,8 @@ export default function FeedListImport({
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
 
   const importMutation = useMutation({
-    mutationFn: importFeedList,
+    mutationFn: (sources: { url: string; name: string }[]) =>
+      importFeedList(sources, fetchLater ? { fetchLater } : undefined),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["feeds"] });
       queryClient.invalidateQueries({ queryKey: ["status"] });
@@ -135,7 +144,13 @@ export default function FeedListImport({
 
   let content;
   if (importMutation.data) {
-    content = <ImportDone result={importMutation.data} onClose={onClose} />;
+    content = (
+      <ImportDone
+        result={importMutation.data}
+        onClose={onClose}
+        fetchLater={fetchLater}
+      />
+    );
   } else if (tooBig || preview.isError) {
     content = (
       <p

@@ -18,6 +18,7 @@ import type {
   AppStatus,
   DiscoverResult,
   FeedListImportResult,
+  FirstSteps,
   FeedListPreview,
   FeedListSummary,
   TopicOptions,
@@ -321,8 +322,15 @@ export const getFeeds = async (): Promise<Feed[]> => {
   return data;
 };
 
-export const createFeed = async (feed: FeedCreate): Promise<Feed> => {
-  const { data } = await api.post("/feeds/", feed);
+/** Add a source; with fetchLater, in the first steps, it is fetched only
+ * with the first newspaper */
+export const createFeed = async (
+  feed: FeedCreate,
+  options?: { fetchLater?: boolean }
+): Promise<Feed> => {
+  const { data } = await api.post("/feeds/", feed, {
+    params: options?.fetchLater ? { fetch_later: true } : undefined,
+  });
   return data;
 };
 
@@ -355,9 +363,37 @@ export const previewFeedList = async (file: Blob): Promise<FeedListPreview> => {
 
 /** Add the sources the reader confirmed from a feed list */
 export const importFeedList = async (
-  sources: { url: string; name: string }[]
+  sources: { url: string; name: string }[],
+  options?: { fetchLater?: boolean }
 ): Promise<FeedListImportResult> => {
-  const { data } = await api.post("/feeds/opml/import", { sources });
+  const { data } = await api.post(
+    "/feeds/opml/import",
+    { sources },
+    { params: options?.fetchLater ? { fetch_later: true } : undefined }
+  );
+  return data;
+};
+
+// First steps of a new reader
+export const getFirstSteps = async (): Promise<FirstSteps> => {
+  const { data } = await api.get("/first-steps");
+  return data;
+};
+
+/** Fetch the reader's sources, rate them and make the first newspaper */
+export const startFirstNewspaper = async (): Promise<FirstSteps> => {
+  const { data } = await api.post("/first-steps/start");
+  return data;
+};
+
+export const skipFirstSteps = async (): Promise<FirstSteps> => {
+  const { data } = await api.post("/first-steps/skip");
+  return data;
+};
+
+/** Back to the setup when the first newspaper could not be made */
+export const reopenFirstSteps = async (): Promise<FirstSteps> => {
+  const { data } = await api.post("/first-steps/reopen");
   return data;
 };
 

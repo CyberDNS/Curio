@@ -22,7 +22,7 @@ export function SourceKind({ kind }: { kind?: string }) {
   );
 }
 
-function OfferItem({
+export function OfferItem({
   offer,
   checked,
   onToggle,

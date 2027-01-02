@@ -31,6 +31,12 @@ export function mockApiDefaults() {
   vi.mocked(api.getTopicOptions).mockResolvedValue(topicOptions);
   vi.mocked(api.getProxiedImageUrl).mockImplementation((url) => url ?? null);
   vi.mocked(api.getStatus).mockResolvedValue(quietStatus);
+  vi.mocked(api.getFirstSteps).mockResolvedValue({
+    step: "none",
+    sources: 1,
+    articles: 0,
+    rated: 0,
+  });
   vi.mocked(api.getSetting).mockRejectedValue(new Error("not set"));
   vi.mocked(api.getAvailableNewspaperDates).mockResolvedValue([]);
   vi.mocked(api.checkArticleSaved).mockResolvedValue({
